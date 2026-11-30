@@ -1700,6 +1700,11 @@ releases:
 
   - version: unreleased
     changes:
+      - id: resource-ui-preset-yaml
+        kind: informational
+        area: scaffold
+        summary: "`gombit make resource` reads the UI preset as YAML and reports unknown presets before writing files."
+        refs: [735]
       - id: dev-http-addr-normalised
         kind: informational
         area: cli

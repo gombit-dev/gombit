@@ -12,6 +12,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
+- `gombit make resource` reads the UI preset as YAML and reports unknown presets before writing files. (`resource-ui-preset-yaml`, scaffold, [#735](https://github.com/gombit-dev/gombit/issues/735))
+
 - `gombit dev --http` validates the address it hands the backend: a bare port (`8080`) reaches `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 is refused before anything starts. (`dev-http-addr-normalised`, cli, [#513](https://github.com/gombit-dev/gombit/issues/513))
 
   The check normalised only for itself and the child environment got

@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/migrations"
 )
@@ -146,7 +148,10 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	ui := readUI(opts.WorkDir)
+	ui, err := readUI(opts.WorkDir)
+	if err != nil {
+		return nil, err
+	}
 	// OpenAPI path keys stay /api/v1 (placeholder client / D8). The generated
 	// SPA rewrites that prefix to the live GOMBIT_API_PREFIX at request time,
 	// so make-resource pages must not bake gombit.yaml api_prefix.
@@ -555,26 +560,30 @@ func modulePathFromGoModLine(line string) string {
 	return strings.Trim(strings.TrimSpace(rest), `"`)
 }
 
-func readUI(workDir string) string {
+func readUI(workDir string) (string, error) {
 	path := filepath.Join(workDir, "gombit.yaml")
 	// #nosec G304 -- optional project file
 	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return defaultUI, nil
+	}
 	if err != nil {
-		return defaultUI
+		return "", fmt.Errorf("resourcegen: read gombit.yaml: %w", err)
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "ui:") {
-			continue
-		}
-		value := strings.TrimSpace(strings.TrimPrefix(line, "ui:"))
-		value = strings.Trim(value, `"'`)
-		if value == "mui" {
-			return "mui"
-		}
-		return defaultUI
+	var settings struct {
+		UI string `yaml:"ui"`
 	}
-	return defaultUI
+	if err := yaml.Unmarshal(data, &settings); err != nil {
+		return "", fmt.Errorf("resourcegen: parse gombit.yaml: %w", err)
+	}
+	switch settings.UI {
+	case "":
+		return defaultUI, nil
+	case defaultUI, "mui":
+		return settings.UI, nil
+	default:
+		return "", fmt.Errorf("resourcegen: unknown ui preset %q in gombit.yaml; use minimal or mui", settings.UI)
+	}
 }
 
 func checkHTTPPathConflict(workDir string, name ResourceName) error {
