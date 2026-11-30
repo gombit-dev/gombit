@@ -64,6 +64,10 @@ version.
 
 ### Fixed
 
+- `gombit make resource` reads the UI preset as YAML, preserving MUI when
+  `ui: mui` has an inline comment. It reports unknown presets before writing
+  files ([#735](https://github.com/gombit-dev/gombit/issues/735)).
+
 - `gombit dev --http` normalises the address it validates, instead of checking
   one value and passing another to the backend. A bare port (`8080`) now reaches
   `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 (`:99999`, `:-1`,
