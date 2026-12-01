@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"text/template"
@@ -62,6 +63,7 @@ func Generate(ctx context.Context, opts Options) error {
 		CacheNamespace:   config.DefaultCacheNamespace(opts.Name, config.EnvironmentDevelopment),
 		GoVersion:        generatedGoVersion,
 		FrameworkVersion: frameworkVersion,
+		ServerBin:        serverBinName(),
 		UpgradeMetadata:  upgrade.MetadataBlock(upgrade.ScaffoldVersion),
 	}
 
@@ -180,6 +182,9 @@ type templateVars struct {
 	CacheNamespace   string
 	GoVersion        string
 	FrameworkVersion string
+	// ServerBin is the host-local server binary name (server, or server.exe on
+	// Windows) used by .air.toml and the scaffold README run path.
+	ServerBin string
 	// UpgradeMetadata is gombit.yaml's upgrade baseline block: the scaffold
 	// conventions this app is generated with (upgrade.ScaffoldVersion).
 	UpgradeMetadata string
@@ -283,6 +288,15 @@ func rewriteTemplateName(rel string) string {
 	default:
 		return rel
 	}
+}
+
+// serverBinName is the host-local binary name for air and the scaffold README.
+// Windows needs the .exe suffix; go build does not add it when -o names a file.
+func serverBinName() string {
+	if runtime.GOOS == "windows" {
+		return "server.exe"
+	}
+	return "server"
 }
 
 func executeTemplate(name, src string, vars templateVars) ([]byte, error) {

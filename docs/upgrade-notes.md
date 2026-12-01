@@ -12,6 +12,14 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
+- On Windows (and when `GOOS=windows`), `gombit build --embed` defaults to `bin/server.exe` and appends `.exe` to an `--out` path with no extension; `gombit new` scaffolds `.air.toml` and the README with the same name. (`build-embed-windows-exe`, cli, [#741](https://github.com/gombit-dev/gombit/issues/741))
+
+  `go build -o` does not append `.exe` when `-o` names a file, so the
+  documented `./bin/server` could not be run on Windows. An existing
+  `--out` that already has an extension is left alone. Apps and scripts
+  that hard-coded the extensionless Windows path should use
+  `bin/server.exe` (or `.\bin\server.exe`).
+
 - `gombit dev --http` validates the address it hands the backend: a bare port (`8080`) reaches `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 is refused before anything starts. (`dev-http-addr-normalised`, cli, [#513](https://github.com/gombit-dev/gombit/issues/513))
 
   The check normalised only for itself and the child environment got

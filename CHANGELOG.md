@@ -64,6 +64,14 @@ version.
 
 ### Fixed
 
+- On Windows (and when `GOOS=windows`), `gombit build --embed` writes
+  `bin/server.exe` by default, and appends `.exe` to an `--out` path that has
+  no extension. `go build -o` does not add the suffix when `-o` names a file,
+  so the documented `./bin/server` could not be run (`is not recognized as an
+  internal or external command`). `gombit new` scaffolds `.air.toml` and the
+  README with the same host-local name
+  ([#741](https://github.com/gombit-dev/gombit/issues/741)).
+
 - `gombit dev --http` normalises the address it validates, instead of checking
   one value and passing another to the backend. A bare port (`8080`) now reaches
   `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 (`:99999`, `:-1`,
