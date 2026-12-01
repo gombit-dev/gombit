@@ -247,6 +247,11 @@ xattr -d com.apple.quarantine /usr/local/bin/gombit
 Use the `windows/amd64` archive, or `go install` with a MinGW-w64 toolchain
 (for example via [MSYS2](https://www.msys2.org/)) if you want SQLite.
 
+`gombit build --embed` writes `bin\server.exe` (Windows needs the extension;
+`go build -o` does not add it when `-o` names a file). Run it as
+`.\bin\server.exe`. `gombit new` scaffolds `.air.toml` and the README with
+the same `.exe` name.
+
 ### WSL2
 
 Treat WSL2 as Linux and install everything **inside** the WSL filesystem.

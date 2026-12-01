@@ -102,6 +102,19 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 		t.Fatal("generated go.mod must not include a replace directive")
 	}
 
+	air := readFile(t, filepath.Join(dest, ".air.toml"))
+	wantBin := "./tmp/" + serverBinName()
+	if !strings.Contains(air, "bin = \""+wantBin+"\"") {
+		t.Fatalf(".air.toml missing bin %q:\n%s", wantBin, air)
+	}
+	if !strings.Contains(air, "go build -o "+wantBin+" ") {
+		t.Fatalf(".air.toml missing go build -o %q:\n%s", wantBin, air)
+	}
+	readme := readFile(t, filepath.Join(dest, "README.md"))
+	if !strings.Contains(readme, "./bin/"+serverBinName()) {
+		t.Fatalf("README.md missing ./bin/%s:\n%s", serverBinName(), readme)
+	}
+
 	yaml := readFile(t, filepath.Join(dest, "gombit.yaml"))
 	for _, want := range []string{"database: sqlite", "cache: memory", "auth: jwt", "ui: minimal"} {
 		if !strings.Contains(yaml, want) {

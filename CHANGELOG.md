@@ -43,6 +43,13 @@ version.
   a nil embedded pointer with a string, time, float or decimal column, and
   writing a model no longer allocates that pointer
   ([#487](https://github.com/gombit-dev/gombit/issues/487)).
+- On Windows (and when `GOOS=windows`), `gombit build --embed` writes
+  `bin/server.exe` by default, and appends `.exe` to an `--out` path that has
+  no extension. `go build -o` does not add the suffix when `-o` names a file,
+  so the documented `./bin/server` could not be run (`is not recognized as an
+  internal or external command`). `gombit new` scaffolds `.air.toml` and the
+  README with the same host-local name
+  ([#741](https://github.com/gombit-dev/gombit/issues/741)).
 - Huma-registered root-API operations now use the framework's 8MiB default
   body limit instead of Huma's 1MiB default, and Huma-generated 413 responses
   use `payload_too_large`
