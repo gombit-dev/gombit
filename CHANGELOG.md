@@ -64,6 +64,9 @@ version.
 
 ### Fixed
 
+- Generated `config/README.md` no longer tells apps to copy `.env.example` over
+  the per-project `.env` JWT secret
+  ([#742](https://github.com/gombit-dev/gombit/issues/742)).
 - `gombit dev --http` normalises the address it validates, instead of checking
   one value and passing another to the backend. A bare port (`8080`) now reaches
   `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 (`:99999`, `:-1`,
