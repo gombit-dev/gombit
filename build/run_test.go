@@ -253,6 +253,41 @@ func TestRunDryRunOmitsInstallWhenNodeModulesPresent(t *testing.T) {
 	}
 }
 
+func TestRunDryRunWindowsTargetUsesExeOut(t *testing.T) {
+	t.Setenv("GOOS", "windows")
+	workDir := writeBuildApp(t)
+	writeFile(t, filepath.Join(workDir, "frontend", "node_modules", ".keep"), "")
+	stdout := new(bytes.Buffer)
+	err := Run(context.Background(), Options{
+		WorkDir: workDir,
+		Embed:   true,
+		DryRun:  true,
+		Stdout:  stdout,
+		LookPath: func(file string) (string, error) {
+			switch file {
+			case "go", "npm":
+				return file, nil
+			default:
+				return "", errors.New("not found")
+			}
+		},
+		Command: func(name string, args ...string) *exec.Cmd {
+			t.Fatalf("dry-run must not exec %s %v", name, args)
+			return exec.Command("false")
+		},
+	})
+	if err != nil {
+		t.Fatalf("Run(dry-run) error = %v", err)
+	}
+	got := stdout.String()
+	if !strings.Contains(got, "-o bin/server.exe ") {
+		t.Fatalf("dry-run stdout missing -o bin/server.exe:\n%s", got)
+	}
+	if strings.Contains(got, "-o bin/server ") {
+		t.Fatalf("dry-run stdout still uses extensionless -o bin/server:\n%s", got)
+	}
+}
+
 func writeBuildApp(t *testing.T) string {
 	t.Helper()
 	workDir := t.TempDir()
