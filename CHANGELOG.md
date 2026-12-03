@@ -64,6 +64,10 @@ version.
 
 ### Fixed
 
+- Huma-registered routes now use the framework's 8MiB default body limit
+  instead of Huma's 1MiB default, and Huma-generated 413 responses use
+  `payload_too_large` ([#499](https://github.com/gombit-dev/gombit/issues/499)).
+
 - `gombit dev --http` normalises the address it validates, instead of checking
   one value and passing another to the backend. A bare port (`8080`) now reaches
   `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 (`:99999`, `:-1`,

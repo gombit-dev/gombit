@@ -1700,6 +1700,21 @@ releases:
 
   - version: unreleased
     changes:
+      - id: huma-body-limit-default
+        kind: informational
+        area: behavior
+        summary: "Huma-registered routes use the framework's 8MiB default body limit, and Huma-generated 413 responses use `payload_too_large`."
+        details: |
+          `contract.HumaConfigFor` raises Huma's default 1MiB per-operation
+          `MaxBodyBytes` to 8MiB (`contract.MaxRequestBodyBytes`) so typed
+          routes match the Gin JSON body-limit middleware. An explicitly
+          configured 1MiB limit is indistinguishable from that default and is
+          raised as well; other explicit limits remain. Huma applies this
+          per-operation limit to non-multipart body types. A Huma 413 now
+          carries `error.code` `payload_too_large` instead of
+          `request_entity_too_large`.
+        refs: [499]
+
       - id: dev-http-addr-normalised
         kind: informational
         area: cli
