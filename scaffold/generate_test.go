@@ -222,6 +222,13 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 	if !strings.Contains(appReadme, "go run ./cmd/server") {
 		t.Fatal("README.md missing go run ./cmd/server")
 	}
+	configReadme := readFile(t, filepath.Join(dest, "config", "README.md"))
+	if strings.Contains(configReadme, "Copy `../.env.example`") || strings.Contains(configReadme, "cp ../.env.example") {
+		t.Fatal("config/README.md must not copy .env.example over the generated .env JWT secret")
+	}
+	if !strings.Contains(configReadme, "Do not copy") {
+		t.Fatal("config/README.md must warn not to copy .env.example over .env")
+	}
 	indexHTML := readFile(t, filepath.Join(dest, "frontend", "index.html"))
 	if !strings.Contains(indexHTML, `content="__GOMBIT_API_PREFIX__"`) {
 		t.Fatal("frontend/index.html missing __GOMBIT_API_PREFIX__ placeholder")
