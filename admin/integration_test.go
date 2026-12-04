@@ -140,6 +140,36 @@ func TestStringKeyAdminMySQL(t *testing.T) {
 	runStringKeyAdmin(t, openAdminDriver(t, config.DatabaseDriverMySQL, *mysqlDSN))
 }
 
+// The string-key helpers below take a database so the slash refusal and the
+// "+" round trip run on the same drivers as the rest of the admin suite.
+func TestSlashKeyAdminSQLite(t *testing.T) {
+	runSlashKeyAdmin(t, openSQLite(t))
+}
+
+func TestSlashKeyAdminPostgres(t *testing.T) {
+	if *postgresDSN == "" {
+		t.Skip("set -admin.postgres-dsn to run Postgres admin integration tests")
+	}
+	db := openAdminDriver(t, config.DatabaseDriverPostgres, *postgresDSN)
+	runSlashKeyAdmin(t, db)
+}
+
+func TestSlashKeyAdminMySQL(t *testing.T) {
+	if *mysqlDSN == "" {
+		t.Skip("set -admin.mysql-dsn to run MySQL admin integration tests")
+	}
+	db := openAdminDriver(t, config.DatabaseDriverMySQL, *mysqlDSN)
+	runSlashKeyAdmin(t, db)
+}
+
+func runSlashKeyAdmin(t *testing.T, db *database.DB) {
+	t.Helper()
+	t.Run("slash-refusal", func(t *testing.T) { runSlashKeyRefusal(t, db) })
+	t.Run("default-key", func(t *testing.T) { runDefaultKeyRefusal(t, db) })
+	t.Run("hook-key", func(t *testing.T) { runHookKeyRefusal(t, db) })
+	t.Run("plus-round-trip", func(t *testing.T) { runPlusKeyRoundTrip(t, db) })
+}
+
 func TestUUIDCaseAdminPostgres(t *testing.T) {
 	if *postgresDSN == "" {
 		t.Skip("set -admin.postgres-dsn to run Postgres admin integration tests")
