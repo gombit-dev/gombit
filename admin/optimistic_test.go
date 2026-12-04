@@ -129,3 +129,89 @@ func TestResourceOptimisticLockingWithoutClientVersion(t *testing.T) {
 		t.Fatalf("stored = %+v, want total 9 version 8 (loaded-version guard bumps)", stored)
 	}
 }
+
+// TestResourceOptimisticLockingVersionNotInFields covers #696: a model with a
+// "version" column keeps optimistic locking even when Options.Fields does not
+// list it — the natural choice, since operators should not edit it. The meta
+// still advertises the guard, so the row has to carry the loaded version
+// (docs/admin.md: an edit sends it "as loaded"), otherwise the SPA's edit body
+// is version-less, the server guards on the version it just loaded inside the
+// PATCH, and a stale edit overwrites a concurrent one with 200 instead of 409.
+func TestResourceOptimisticLockingVersionNotInFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	type Wallet struct {
+		ID      uint `gorm:"primaryKey" json:"id"`
+		Balance int  `json:"balance"`
+		Version int  `json:"version"`
+	}
+	app := newCookieApp(t)
+	if err := app.DB().AutoMigrate(&Wallet{}); err != nil {
+		t.Fatalf("AutoMigrate: %v", err)
+	}
+	if err := admin.Register(app, Wallet{}, admin.Options{
+		Slug: "wallets",
+		Fields: []admin.Field{
+			{Name: "id", Type: admin.TypeInteger, ReadOnly: true},
+			{Name: "balance", Type: admin.TypeInteger},
+		},
+	}); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	wallet := Wallet{Balance: 100, Version: 1}
+	if err := app.DB().Create(&wallet).Error; err != nil {
+		t.Fatalf("create fixture: %v", err)
+	}
+	jar := loginSuperuser(t, app)
+	prefix := apiPrefix(app)
+
+	// The guard is advertised, so the client is told to send the version.
+	meta := doRequest(app, jar, http.MethodGet, fmt.Sprintf("%s/admin/meta/wallets", prefix), "")
+	if meta.Code != http.StatusOK {
+		t.Fatalf("meta status = %d; body: %s", meta.Code, meta.Body.String())
+	}
+	var metaEnv struct {
+		Data struct {
+			Version string `json:"version"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(meta.Body.Bytes(), &metaEnv); err != nil {
+		t.Fatalf("decode meta: %v", err)
+	}
+	if metaEnv.Data.Version != "version" {
+		t.Fatalf("meta version = %q, want %q", metaEnv.Data.Version, "version")
+	}
+
+	// The detail row carries the loaded version even though Fields omits it.
+	detailPath := fmt.Sprintf("%s/admin/resources/wallets/%d", prefix, wallet.ID)
+	detail := doRequest(app, jar, http.MethodGet, detailPath, "")
+	if detail.Code != http.StatusOK {
+		t.Fatalf("detail status = %d; body: %s", detail.Code, detail.Body.String())
+	}
+	var detailEnv struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(detail.Body.Bytes(), &detailEnv); err != nil {
+		t.Fatalf("decode detail: %v", err)
+	}
+	if got := asInt(detailEnv.Data["version"]); got != 1 {
+		t.Fatalf("detail version = %v, want 1; the row must carry the loaded version so the edit body does. body: %s",
+			detailEnv.Data["version"], detail.Body.String())
+	}
+
+	// B saves on version 1 and bumps to 2; A's form holds version 1 from before
+	// that save and must lose with 409 rather than overwrite B.
+	saved := doRequest(app, jar, http.MethodPatch, detailPath, `{"balance":120,"version":1}`)
+	if saved.Code != http.StatusOK {
+		t.Fatalf("B patch status = %d; body: %s", saved.Code, saved.Body.String())
+	}
+	stale := doRequest(app, jar, http.MethodPatch, detailPath, `{"balance":110,"version":1}`)
+	assertError(t, stale, http.StatusConflict, "conflict")
+
+	var stored Wallet
+	if err := app.DB().First(&stored, wallet.ID).Error; err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if stored.Balance != 120 || stored.Version != 2 {
+		t.Fatalf("stored = %+v, want balance 120 version 2 (the stale edit must not win)", stored)
+	}
+}
