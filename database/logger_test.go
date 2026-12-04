@@ -67,11 +67,11 @@ func migrateLogged(t *testing.T, db *DB) {
 	t.Cleanup(func() { _ = db.Migrator().DropTable(&loggedUser{}, &loggedStock{}, &loggedNote{}) })
 }
 
-// exercise runs what issue #439 reproduced, plus server-side failures: a lookup
-// that finds nothing, a duplicate insert carrying a password hash (a 409), a
-// NOT NULL violation (a 422), a CHECK violation (a 500), a statement on a
-// missing table, and the same through Scan, which GORM traces through its
-// recorder rather than the session logger.
+// exercise runs what issue #439 reproduced, plus client and server-side
+// failures: a lookup that finds nothing, a duplicate insert carrying a
+// password hash (a 409), a NOT NULL violation (a 422), a CHECK violation (a
+// 422), a statement on a missing table, and the same through Scan, which GORM
+// traces through its recorder rather than the session logger.
 func exercise(t *testing.T, db *DB) {
 	t.Helper()
 	if err := db.Create(&loggedUser{Email: "a@example.com", PasswordHash: secretHash}).Error; err != nil {
@@ -87,8 +87,8 @@ func exercise(t *testing.T, db *DB) {
 	if err := db.Create(&loggedNote{}).Error; !IsNotNullViolation(err) {
 		t.Fatalf("NULL insert = %v, want a NOT NULL violation", err)
 	}
-	if err := db.Create(&loggedStock{Qty: -7}).Error; err == nil {
-		t.Fatal("CHECK violation was accepted")
+	if err := db.Create(&loggedStock{Qty: -7}).Error; !IsCheckViolation(err) {
+		t.Fatalf("CHECK violation = %v, want a check violation", err)
 	}
 	if err := db.Exec("SELECT * FROM missing_table WHERE email = ?", "c@example.com").Error; err == nil {
 		t.Fatal("query on a missing table succeeded")
@@ -104,9 +104,10 @@ func exercise(t *testing.T, db *DB) {
 }
 
 // testLoggerOnDriver proves the zap logger's contract on a real driver: the
-// 409 and the not-found lookup are debug, the CHECK violation and the missing
-// table are errors, and no entry carries a parameter value or a mangled
-// placeholder. The integration tests run it on Postgres and MySQL.
+// 409, the not-found lookup, the NOT NULL violation and the CHECK violation
+// are debug, the missing table and Scan failure are errors, and no entry
+// carries a parameter value or a mangled placeholder. The integration tests
+// run it on Postgres and MySQL.
 func testLoggerOnDriver(t *testing.T, db *DB) {
 	t.Helper()
 	migrateLogged(t, db)
@@ -115,6 +116,7 @@ func testLoggerOnDriver(t *testing.T, db *DB) {
 	exercise(t, db)
 
 	var failures []string
+	var sawCheckDebug bool
 	for _, e := range logs.All() {
 		sql, _ := e.ContextMap()["sql"].(string)
 		errText, _ := e.ContextMap()["error"].(string)
@@ -126,29 +128,39 @@ func testLoggerOnDriver(t *testing.T, db *DB) {
 		if strings.Contains(sql, "$1$") {
 			t.Errorf("logged SQL has a mangled Postgres placeholder: %s", sql)
 		}
-		if errText != "" && isNormalTraffic(errText) && e.Level != zapcore.DebugLevel {
-			t.Errorf("a not-found, duplicate or NOT NULL statement is normal traffic, got %v: %v", e.Level, e.ContextMap())
+		if errText != "" && isNormalTraffic(errText) {
+			if e.Level != zapcore.DebugLevel {
+				t.Errorf("a not-found, duplicate, NOT NULL or CHECK statement is normal traffic, got %v: %v", e.Level, e.ContextMap())
+			}
+			if strings.Contains(strings.ToLower(sql), "logged_stocks") {
+				sawCheckDebug = true
+			}
 		}
 		if e.Level == zapcore.ErrorLevel {
 			failures = append(failures, sql)
 		}
 	}
-	if len(failures) != 3 ||
-		!strings.Contains(strings.ToLower(failures[0]), "logged_stocks") ||
-		!strings.Contains(failures[1], "missing_table") ||
-		!strings.Contains(failures[2], "missing_scan_table") {
-		t.Fatalf("error entries = %q, want the CHECK violation, the missing table, and the Scan on a missing table", failures)
+	if !sawCheckDebug {
+		t.Errorf("expected CHECK violation on logged_stocks to be logged at debug level")
 	}
-	if !strings.Contains(failures[2], "?") && !strings.Contains(failures[2], "$1") {
-		t.Errorf("the Scan statement lost its placeholder: %s", failures[2])
+	if len(failures) != 2 ||
+		!strings.Contains(failures[0], "missing_table") ||
+		!strings.Contains(failures[1], "missing_scan_table") {
+		t.Fatalf("error entries = %q, want the missing table and the Scan on a missing table", failures)
+	}
+	if !strings.Contains(failures[1], "?") && !strings.Contains(failures[1], "$1") {
+		t.Errorf("the Scan statement lost its placeholder: %s", failures[1])
 	}
 }
 
 // isNormalTraffic recognises the driver texts of the statements exercise
-// expects at debug: not found, duplicate key, NOT NULL.
+// expects at debug: not found, duplicate key, NOT NULL, CHECK constraint.
 func isNormalTraffic(errText string) bool {
 	lower := strings.ToLower(errText)
-	for _, s := range []string{"record not found", "duplicate", "not null", "not-null", "cannot be null"} {
+	if strings.Contains(lower, "check constraint '") && strings.Contains(lower, "' is violated") {
+		return true
+	}
+	for _, s := range []string{"record not found", "duplicate", "not null", "not-null", "cannot be null", "check constraint failed", "violates check constraint"} {
 		if strings.Contains(lower, s) {
 			return true
 		}
@@ -230,14 +242,23 @@ func TestLoggerDemotesOnlyStructuredClientErrors(t *testing.T) {
 	if sqliteExtendedCode(sqliteNotNull) != sqliteConstraintNotNull {
 		t.Fatalf("NULL insert = %#v, want SQLite extended code %d", sqliteNotNull, sqliteConstraintNotNull)
 	}
+	sqliteCheck := db.Create(&loggedStock{Qty: -7}).Error
+	if sqliteExtendedCode(sqliteCheck) != sqliteConstraintCheck {
+		t.Fatalf("CHECK insert = %#v, want SQLite extended code %d", sqliteCheck, sqliteConstraintCheck)
+	}
 	for name, err := range map[string]error{
 		"translated duplicate": gorm.ErrDuplicatedKey,
 		"translated FK":        gorm.ErrForeignKeyViolated,
+		"translated CHECK":     gorm.ErrCheckConstraintViolated,
 		"validation":           &ValidationError{Message: "bad"},
 		"postgres NOT NULL":    &pgconn.PgError{Code: "23502", Message: `null value in column "name" violates not-null constraint`},
+		"postgres CHECK":       &pgconn.PgError{Code: "23514", Message: `new row for relation "logged_stocks" violates check constraint "logged_stock_qty_positive"`},
 		"mysql NOT NULL":       &mysqldriver.MySQLError{Number: 1048, Message: "Column 'name' cannot be null"},
+		"mysql 3819 CHECK":     &mysqldriver.MySQLError{Number: 3819, Message: "Check constraint 'logged_stock_qty_positive' is violated."},
 		"sqlite NOT NULL":      sqliteNotNull,
+		"sqlite CHECK":         sqliteCheck,
 		"wrapped duplicate":    fmt.Errorf("create user: %w", gorm.ErrDuplicatedKey),
+		"wrapped CHECK":        fmt.Errorf("create stock: %w", gorm.ErrCheckConstraintViolated),
 		// Codes gorm's translators leave untranslated: the mappers answer
 		// them with a 4xx, so the logger must not report them as failures.
 		"mysql 1586 duplicate":   &mysqldriver.MySQLError{Number: 1586, Message: "Duplicate entry 'a' for key 'uniq_sku'"},
@@ -259,7 +280,8 @@ func TestLoggerDemotesOnlyStructuredClientErrors(t *testing.T) {
 		"mysql join alias":         &mysqldriver.MySQLError{Number: 1066, Message: "Not unique table/alias: 'users'"},
 		"sqlite NOT NULL DDL":      errors.New("Cannot add a NOT NULL column with default value NULL"),
 		"postgres ON CONFLICT":     &pgconn.PgError{Code: "42P10", Message: "there is no unique or exclusion constraint matching the ON CONFLICT specification"},
-		"untranslated check":       gorm.ErrCheckConstraintViolated,
+		"postgres check table DDL": &pgconn.PgError{Code: "42P01", Message: `relation "check_constraints" does not exist`},
+		"untranslated check text":  errors.New("CHECK constraint failed: logged_stock_qty_positive"),
 		"untranslated unique text": errors.New("UNIQUE constraint failed: users.email"),
 		"sqlite app trigger":       fakeSQLiteError{Code: 19, ExtendedCode: sqliteConstraintTrigger, Msg: "duplicate entry refused by trigger"},
 		"connection":               errors.New("connection refused"),

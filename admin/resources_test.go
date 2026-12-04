@@ -1598,3 +1598,46 @@ func TestResourceCreateNotNullOnUniqueNamedColumn(t *testing.T) {
 	rec := doRequest(app, jar, http.MethodPost, "/api/v1/admin/resources/duplicate-codes", `{"name":"first row ever"}`)
 	assertError(t, rec, http.StatusUnprocessableEntity, contract.CodeValidationError)
 }
+
+type checkBooking struct {
+	ID      uint  `gorm:"primaryKey" json:"id"`
+	StartAt int64 `json:"start_at"`
+	EndAt   int64 `gorm:"check:chk_booking_order,end_at > start_at" json:"end_at"`
+}
+
+func TestResourceCheckConstraintReturnsValidationError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	app := newCookieApp(t)
+	if err := app.DB().AutoMigrate(&checkBooking{}); err != nil {
+		t.Fatalf("AutoMigrate(checkBooking): %v", err)
+	}
+	assertCheckConstraintAdmin(t, app)
+}
+
+func assertCheckConstraintAdmin(t *testing.T, app *framework.App) {
+	t.Helper()
+	if err := admin.Register(app, checkBooking{}, admin.Options{Slug: "check-bookings", Fields: []admin.Field{
+		{Name: "id", Type: admin.TypeInteger, ReadOnly: true},
+		{Name: "start_at", Type: admin.TypeInteger, Required: true},
+		{Name: "end_at", Type: admin.TypeInteger, Required: true},
+	}}); err != nil {
+		t.Fatalf("admin.Register: %v", err)
+	}
+	jar := loginSuperuser(t, app)
+
+	badCreate := doRequest(app, jar, http.MethodPost, "/api/v1/admin/resources/check-bookings", `{"start_at":10,"end_at":5}`)
+	assertError(t, badCreate, http.StatusUnprocessableEntity, contract.CodeValidationError)
+
+	okCreate := doRequest(app, jar, http.MethodPost, "/api/v1/admin/resources/check-bookings", `{"start_at":10,"end_at":20}`)
+	if okCreate.Code != http.StatusOK {
+		t.Fatalf("create valid booking status = %d; body: %s", okCreate.Code, okCreate.Body.String())
+	}
+	var created rowEnvelope
+	if err := json.Unmarshal(okCreate.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode create: %v", err)
+	}
+	id := fmt.Sprint(asInt(created.Data["id"]))
+
+	badPatch := doRequest(app, jar, http.MethodPatch, "/api/v1/admin/resources/check-bookings/"+id, `{"end_at":5}`)
+	assertError(t, badPatch, http.StatusUnprocessableEntity, contract.CodeValidationError)
+}
