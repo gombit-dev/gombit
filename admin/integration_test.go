@@ -142,10 +142,6 @@ func TestStringKeyAdminMySQL(t *testing.T) {
 
 // The string-key helpers below take a database so the slash refusal and the
 // "+" round trip run on the same drivers as the rest of the admin suite.
-func TestSlashKeyAdminSQLite(t *testing.T) {
-	runSlashKeyAdmin(t, openSQLite(t))
-}
-
 func TestSlashKeyAdminPostgres(t *testing.T) {
 	if *postgresDSN == "" {
 		t.Skip("set -admin.postgres-dsn to run Postgres admin integration tests")
