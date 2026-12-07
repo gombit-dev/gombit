@@ -8,12 +8,16 @@ import (
 	"go/format"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	// The read-only Program Mode loader uses the generated app's go.sum.
+	// Gin already brings in this parser, so the loader needs no new checksum.
 	"github.com/goccy/go-yaml"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/uipreset"
 	"github.com/gombit-dev/gombit/migrations"
 )
 
@@ -576,14 +580,14 @@ func readUI(workDir string) (string, error) {
 	if err := yaml.Unmarshal(data, &settings); err != nil {
 		return "", fmt.Errorf("resourcegen: parse gombit.yaml: %w", err)
 	}
-	switch settings.UI {
-	case "":
+	if settings.UI == "" {
 		return defaultUI, nil
-	case defaultUI, "mui":
-		return settings.UI, nil
-	default:
-		return "", fmt.Errorf("resourcegen: unknown ui preset %q in gombit.yaml; use minimal or mui", settings.UI)
 	}
+	choices := uipreset.Choices()
+	if !slices.Contains(choices, settings.UI) {
+		return "", fmt.Errorf("resourcegen: unknown ui preset %q in gombit.yaml (expected one of %s)", settings.UI, strings.Join(choices, ", "))
+	}
+	return settings.UI, nil
 }
 
 func checkHTTPPathConflict(workDir string, name ResourceName) error {

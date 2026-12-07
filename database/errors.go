@@ -37,8 +37,9 @@ func IsUniqueViolation(err error) bool {
 // The text of gorm's translated sentinels, lower case: what the fallback sees
 // of a translation gorm flattened into a later error (isConstraint).
 var (
-	duplicatedKeyText      = strings.ToLower(gorm.ErrDuplicatedKey.Error())
-	foreignKeyViolatedText = strings.ToLower(gorm.ErrForeignKeyViolated.Error())
+	duplicatedKeyText           = strings.ToLower(gorm.ErrDuplicatedKey.Error())
+	foreignKeyViolatedText      = strings.ToLower(gorm.ErrForeignKeyViolated.Error())
+	checkConstraintViolatedText = strings.ToLower(gorm.ErrCheckConstraintViolated.Error())
 )
 
 // IsForeignKeyViolation reports foreign-key constraint violations, such as a
@@ -80,6 +81,26 @@ func IsNotNullViolation(err error) bool {
 	)
 }
 
+// IsCheckViolation reports CHECK constraint violations. PostgreSQL's GORM
+// dialector translates SQLSTATE 23514 to gorm.ErrCheckConstraintViolated,
+// whereas the MySQL (error 3819) and SQLite (extended code 275) dialectors
+// leave theirs untranslated; driverConstraint classifies all three by driver
+// code, and an error without one falls back to gorm's sentinel wording and
+// the drivers' check-violation messages.
+func IsCheckViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrCheckConstraintViolated) {
+		return true
+	}
+	return isConstraintMatch(err, constraintCheck, func(msg string) bool {
+		return strings.Contains(msg, checkConstraintViolatedText) || // gorm.ErrCheckConstraintViolated (flattened) and PostgreSQL
+			strings.Contains(msg, "check constraint failed") || // SQLite
+			(strings.Contains(msg, "check constraint '") && strings.Contains(msg, "' is violated")) // MySQL
+	})
+}
+
 // constraintKind is the constraint a driver error reports violated.
 type constraintKind int
 
@@ -88,10 +109,12 @@ const (
 	constraintUnique
 	constraintForeignKey
 	constraintNotNull
+	constraintCheck
 )
 
 // SQLite extended result codes (https://www.sqlite.org/rescode.html).
 const (
+	sqliteConstraintCheck      = 275
 	sqliteConstraintForeignKey = 787
 	sqliteConstraintNotNull    = 1299
 	sqliteConstraintPrimaryKey = 1555
@@ -115,23 +138,30 @@ const (
 // partly controls (a value quoted by an earlier, flattened error) still
 // reaches the match, it just has to spell a whole phrase.
 func isConstraint(err error, kind constraintKind, messages ...string) bool {
+	return isConstraintMatch(err, kind, func(msg string) bool {
+		for _, m := range messages {
+			if strings.Contains(msg, m) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func isConstraintMatch(err error, kind constraintKind, match func(msg string) bool) bool {
 	if got, ok := driverConstraint(err); ok {
 		return got == kind
 	}
-	msg := strings.ToLower(err.Error())
-	for _, m := range messages {
-		if strings.Contains(msg, m) {
-			return true
-		}
-	}
-	return false
+	return match(strings.ToLower(err.Error()))
 }
 
 // driverConstraint classifies err by the driver's own code: PostgreSQL
-// SQLSTATE 23505 / 23503 / 23502, MySQL errors 1062, 1586, 1761 and 1762 /
-// 1216, 1217, 1451 and 1452 / 1048 and 1364, SQLite extended codes 2067 and 1555 / 787 (and 1811
-// with SQLite's foreign-key wording) / 1299 (unique / foreign key / NOT NULL). ok is false when err carries none of the
-// three drivers' errors; any other code of theirs is constraintOther.
+// SQLSTATE 23505 / 23503 / 23502 / 23514, MySQL errors 1062, 1586, 1761 and
+// 1762 / 1216, 1217, 1451 and 1452 / 1048 and 1364 / 3819, SQLite extended
+// codes 2067 and 1555 / 787 (and 1811 with SQLite's foreign-key wording) /
+// 1299 / 275 (unique / foreign key / NOT NULL / CHECK). ok is false when err
+// carries none of the three drivers' errors; any other code of theirs is
+// constraintOther.
 func driverConstraint(err error) (kind constraintKind, ok bool) {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
@@ -142,6 +172,8 @@ func driverConstraint(err error) (kind constraintKind, ok bool) {
 			return constraintForeignKey, true
 		case "23502":
 			return constraintNotNull, true
+		case "23514":
+			return constraintCheck, true
 		}
 		return constraintOther, true
 	}
@@ -157,6 +189,8 @@ func driverConstraint(err error) (kind constraintKind, ok bool) {
 			// 1364: an INSERT that omits a NOT NULL column with no default
 			// (Omit, Select, a map Create), under strict mode.
 			return constraintNotNull, true
+		case 3819:
+			return constraintCheck, true
 		}
 		return constraintOther, true
 	}
@@ -175,6 +209,8 @@ func driverConstraint(err error) (kind constraintKind, ok bool) {
 			}
 		case sqliteConstraintNotNull:
 			return constraintNotNull, true
+		case sqliteConstraintCheck:
+			return constraintCheck, true
 		}
 		return constraintOther, true
 	}
@@ -244,11 +280,11 @@ func MapLoadError(ctx context.Context, err error, notFound, internal string) err
 }
 
 // MapPersistError maps a GORM write error to a D10 category error:
-// unique/duplicate becomes conflict; a foreign-key or NOT NULL violation, or
-// a data exception (a value the column cannot hold), becomes validation,
-// since each means the client submitted a value that references, omits or
-// spells something invalid, not that the server failed; any other failure
-// becomes internal.
+// unique/duplicate becomes conflict; a foreign-key, NOT NULL, or CHECK
+// constraint violation, or a data exception (a value the column cannot hold),
+// becomes validation, since each means the client submitted a value that
+// references, omits, violates a constraint on, or spells something invalid,
+// not that the server failed; any other failure becomes internal.
 func MapPersistError(ctx context.Context, err error, conflict, internal string) error {
 	if err == nil {
 		return nil
@@ -267,6 +303,9 @@ func MapPersistError(ctx context.Context, err error, conflict, internal string) 
 	}
 	if IsNotNullViolation(err) {
 		return contract.WithContext(ctx, contract.Validation("The request is missing a required value.", nil))
+	}
+	if IsCheckViolation(err) {
+		return contract.WithContext(ctx, contract.Validation("The request violates a data constraint.", nil))
 	}
 	if IsDataException(err) {
 		return dataExceptionError(ctx)

@@ -579,35 +579,44 @@ func TestGenerateMUIResourcePages(t *testing.T) {
 	}
 }
 
-func TestGenerateRejectsUnknownUIPreset(t *testing.T) {
-	workDir := t.TempDir()
-	if err := scaffold.Generate(context.Background(), scaffold.Options{
-		Name:     "demo",
-		Database: "sqlite",
-		WorkDir:  workDir,
-		Stdout:   ioDiscard{},
-	}); err != nil {
-		t.Fatalf("scaffold: %v", err)
-	}
-	appDir := filepath.Join(workDir, "demo")
-	configPath := filepath.Join(appDir, "gombit.yaml")
-	config := strings.Replace(readFile(t, configPath), "ui: minimal", "ui: unknown", 1)
-	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
-		t.Fatalf("write gombit.yaml: %v", err)
-	}
+func TestGenerateRejectsInvalidUIConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name, config, want string
+	}{
+		{"unknown preset", "ui: unknown", `ui preset "unknown"`},
+		{"malformed YAML", "ui: [mui", "parse gombit.yaml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workDir := t.TempDir()
+			if err := scaffold.Generate(context.Background(), scaffold.Options{
+				Name:     "demo",
+				Database: "sqlite",
+				WorkDir:  workDir,
+				Stdout:   ioDiscard{},
+			}); err != nil {
+				t.Fatalf("scaffold: %v", err)
+			}
+			appDir := filepath.Join(workDir, "demo")
+			configPath := filepath.Join(appDir, "gombit.yaml")
+			config := strings.Replace(readFile(t, configPath), "ui: minimal", tc.config, 1)
+			if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
+				t.Fatalf("write gombit.yaml: %v", err)
+			}
 
-	err := Generate(context.Background(), Options{
-		WorkDir:   appDir,
-		Name:      "Book",
-		Fields:    []string{"title:string"},
-		Stdout:    ioDiscard{},
-		skipAtlas: true,
-	})
-	if err == nil || !strings.Contains(err.Error(), `ui preset "unknown"`) {
-		t.Fatalf("Generate() error = %v, want an error naming the unknown UI preset", err)
-	}
-	if _, err := os.Stat(filepath.Join(appDir, "internal", "book")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("stat generated resource: %v, want no files written", err)
+			err := Generate(context.Background(), Options{
+				WorkDir:   appDir,
+				Name:      "Book",
+				Fields:    []string{"title:string"},
+				Stdout:    ioDiscard{},
+				skipAtlas: true,
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Generate() error = %v, want %q", err, tc.want)
+			}
+			if _, err := os.Stat(filepath.Join(appDir, "internal", "book")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("stat generated resource: %v, want no files written", err)
+			}
+		})
 	}
 }
 
