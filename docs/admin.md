@@ -429,7 +429,13 @@ List query parameters:
 
 Row JSON is keyed by registered field names, plus implicit `created_at` /
 `updated_at` when the GORM model has them and they were omitted from
-`Fields`. Create/update accept only writable (non-readonly) fields.
+`Fields`, plus the model's optimistic-lock `version` column when it has one.
+The lock version is always on the row, whatever `Fields` or the field's
+`WriteOnly` flag says: a lock token is not row data, and a row without it
+produces a version-less `PATCH` that cannot be refused as stale. A `version`
+column hidden from JSON (`json:"-"`) has no name on the wire; it is left off,
+and `meta` advertises no version for that model.
+Create/update accept only writable (non-readonly) fields.
 `PATCH` is partial: omitted keys are left unchanged. The update writes only
 the columns whose value the request, a model hook or a GORM callback
 changed from the row as loaded (`database.ScopeEdit`), so another request's

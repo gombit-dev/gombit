@@ -136,7 +136,7 @@ func (m *registered) pkString(inst any) string {
 }
 
 func (m *registered) toRow(inst any) row {
-	out := make(row, len(m.fields)+len(m.implicit))
+	out := make(row, len(m.fields)+len(m.implicit)+1)
 	for i := range m.fields {
 		f := &m.fields[i]
 		if f.WriteOnly {
@@ -152,6 +152,21 @@ func (m *registered) toRow(inst any) row {
 			continue
 		}
 		out[name] = col.get(inst)
+	}
+	// The optimistic-lock column rides on every row, like the primary key,
+	// whether or not Fields lists it. That is deliberate: the meta advertises
+	// the guard and the SPA keeps the loaded value for its edit body, so a row
+	// without the key produces a version-less PATCH that the server guards on
+	// the version it just loaded — a stale edit then overwrites a concurrent
+	// one instead of getting a 409 (#696). The rule holds for a WriteOnly field
+	// too: the lock token is not row data, and hiding it would take the guard
+	// away from every client. A version column whose JSON name is "-" has no
+	// name on the wire; it is left off (and the meta advertises none) rather
+	// than emitted under a literal "-" key.
+	if m.version != nil && m.version.name != "-" {
+		if _, exists := out[m.version.name]; !exists {
+			out[m.version.name] = m.version.get(inst)
+		}
 	}
 	return out
 }
