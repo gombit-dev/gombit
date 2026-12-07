@@ -49,6 +49,7 @@ func TestMapPersistErrorPostgresConstraintViolations(t *testing.T) {
 		DSN:    *postgresDSN,
 	})
 	testForeignKeyAndNotNullViolations(t, db)
+	testCheckViolations(t, db)
 }
 
 func TestMapPersistErrorMySQLConstraintViolations(t *testing.T) {
@@ -60,6 +61,7 @@ func TestMapPersistErrorMySQLConstraintViolations(t *testing.T) {
 		DSN:    *mysqlDSN,
 	})
 	testForeignKeyAndNotNullViolations(t, db)
+	testCheckViolations(t, db)
 }
 
 func TestTimeRangeWritePathsOnPostgres(t *testing.T) {
@@ -263,6 +265,12 @@ type integrationDuplicateCode struct {
 
 func (integrationDuplicateCode) TableName() string { return "integration_duplicate_codes" }
 
+type integrationCheckBooking struct {
+	ID      uint `gorm:"primaryKey"`
+	StartAt int64
+	EndAt   int64 `gorm:"check:chk_integration_booking_order,end_at > start_at"`
+}
+
 func openIntegrationDB(t *testing.T, cfg config.DatabaseConfig) *DB {
 	t.Helper()
 	db, err := Open(cfg)
@@ -270,7 +278,7 @@ func openIntegrationDB(t *testing.T, cfg config.DatabaseConfig) *DB {
 		t.Fatalf("Open() error = %v, want nil", err)
 	}
 	t.Cleanup(func() {
-		_ = db.Migrator().DropTable(&integrationFKWidget{}, &integrationFKCategory{}, &integrationNotNullWidget{})
+		_ = db.Migrator().DropTable(&integrationFKWidget{}, &integrationFKCategory{}, &integrationNotNullWidget{}, &integrationDuplicateCode{}, &integrationCheckBooking{})
 		if err := db.Close(); err != nil {
 			t.Fatalf("Close() error = %v, want nil", err)
 		}
@@ -344,6 +352,37 @@ func testForeignKeyAndNotNullViolations(t *testing.T, db *DB) {
 	}
 	mapped = MapDeleteError(context.Background(), delErr, "resource is still referenced by other records", "delete widget")
 	assertMapped(t, mapped, delErr, http.StatusConflict, "conflict")
+}
+
+func testCheckViolations(t *testing.T, db *DB) {
+	t.Helper()
+	if err := db.AutoMigrate(&integrationCheckBooking{}); err != nil {
+		t.Fatalf("AutoMigrate(integrationCheckBooking) error = %v", err)
+	}
+
+	createErr := db.Create(&integrationCheckBooking{StartAt: 10, EndAt: 5}).Error
+	if createErr == nil {
+		t.Fatal("Create() violating check constraint error = nil, want check violation")
+	}
+	if !IsCheckViolation(createErr) {
+		t.Fatalf("IsCheckViolation(%v) = false, want true", createErr)
+	}
+	mapped := MapPersistError(context.Background(), createErr, "resource already exists", "create booking")
+	assertMapped(t, mapped, createErr, http.StatusUnprocessableEntity, contract.CodeValidationError)
+
+	booking := integrationCheckBooking{StartAt: 10, EndAt: 20}
+	if err := db.Create(&booking).Error; err != nil {
+		t.Fatalf("Create() valid booking error = %v", err)
+	}
+	updateErr := db.Model(&booking).Updates(map[string]any{"end_at": 5}).Error
+	if updateErr == nil {
+		t.Fatal("Updates() violating check constraint error = nil, want check violation")
+	}
+	if !IsCheckViolation(updateErr) {
+		t.Fatalf("IsCheckViolation(%v) = false, want true", updateErr)
+	}
+	mapped = MapPersistError(context.Background(), updateErr, "resource already exists", "update booking")
+	assertMapped(t, mapped, updateErr, http.StatusUnprocessableEntity, contract.CodeValidationError)
 }
 
 func testOpenRoundTrip(t *testing.T, cfg config.DatabaseConfig, wantDriver Driver) {
