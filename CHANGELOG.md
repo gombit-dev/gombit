@@ -64,6 +64,9 @@ version.
 
 ### Fixed
 
+- `gombit make resource` reads the UI preset as YAML, preserving MUI when
+  `ui: mui` has an inline comment. Unknown presets and malformed
+  `gombit.yaml` files are reported before generation ([#735](https://github.com/gombit-dev/gombit/issues/735)).
 - A CHECK constraint violation on create or update (from a custom `check:` tag
   or the bounds `gombit make resource` emits for `min=` / `max=`) now answers
   `422 validation_error` through `database.MapPersistError` instead of `500
