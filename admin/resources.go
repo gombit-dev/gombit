@@ -472,8 +472,10 @@ func splitM2M(ctx context.Context, m *registered, body map[string]any) (ids map[
 
 // persistWithM2M writes the base row and syncs the many-to-many join tables in
 // a single transaction, so a bad related id (a 422 from the sync) rolls back the
-// parent insert/update instead of leaving an orphan row. A model with no m2m
-// fields writes directly (no transaction needed).
+// parent insert/update instead of leaving an orphan row. An update for a model
+// with no m2m fields writes directly (no transaction needed); a create always
+// runs in a transaction, because the key check after the INSERT has to roll the
+// row back when a model hook wrote a key the admin cannot address.
 // An update leaves the omit columns out of its write (registered.updateOmits)
 // and, for a model with file fields, writes only while the record's file
 // columns still hold the keys it loaded (fence: registered.fileFence), a

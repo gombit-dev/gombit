@@ -1817,9 +1817,9 @@ releases:
           violations as logged query failures sees a 422 `validation_error` now.
         refs: [708]
       - id: admin-slash-in-string-key
-        kind: manual
+        kind: informational
         area: behavior
-        summary: "The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; rows that already carry one need a rename."
+        summary: "The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; rows that already carry one stay unaddressable, with no upgrade step required."
         details: |
           The admin addresses a row by the `{id}` path segment, and the router
           matches on the decoded path. A key such as `foo/bar` therefore reached
