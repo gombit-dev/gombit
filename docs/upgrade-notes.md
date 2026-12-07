@@ -8,40 +8,9 @@ What each release asks of an application moving to it, newest first. This
 page, the release notes, and the upgrade tooling all come from the same
 compatibility manifest (see [upgrade.md](upgrade.md)).
 
-## v0.10.1
-
-### Manual: action required
-
-- The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; rows that already carry one need a rename. (`admin-slash-in-string-key`, behavior, [#695](https://github.com/gombit-dev/gombit/issues/695))
-
-  The admin addresses a row by the `{id}` path segment, and the router
-  matches on the decoded path. A key such as `foo/bar` therefore reached
-  the server as two segments, matched no detail, update or delete route,
-  and left a row that could be created and listed but never opened,
-  edited or deleted ([#695](https://github.com/gombit-dev/gombit/issues/695)).
-  `POST /api/v1/admin/resources/{slug}` now answers 422 with a field
-  error on the primary key instead of storing a row it could never
-  address again. The refusal covers `.` and `..` as well: a URL parser
-  removes a dot segment before sending, so the browser cannot name such
-  a row either. It judges the key the INSERT writes, so a key a field
-  default or a model hook supplies is refused too, and the create is
-  rolled back. Nothing else in the admin or the generated API changes,
-  and apps that never create such keys need no work.
-
-  Rows written outside the admin (app code, seeds, the generated API)
-  can still carry a `/` in a string primary key; the create-only check
-  does not find them, and they stay unaddressable in the admin exactly
-  as before. That makes this cleanup, not an upgrade step: renaming
-  first, later or never changes nothing for the upgrade itself. List
-  them with `SELECT * FROM tags WHERE code LIKE '%/%'` and rename or
-  delete them outside the admin, together with whatever references
-  them — a belongs_to column or a join table pointing at the old key
-  has to move in the same change, or the references are left dangling.
-  A `+` in a key needs no special handling.
+## Unreleased
 
 ### Informational
-
-- Admin rows carry the model's optimistic-lock `version` even when `Options.Fields` does not list it, so an edit sends it as loaded and a stale edit is a 409. (`admin-row-carries-version`, behavior, [#696](https://github.com/gombit-dev/gombit/issues/696))
 
 - `gombit dev --http` validates the address it hands the backend: a bare port (`8080`) reaches `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 is refused before anything starts. (`dev-http-addr-normalised`, cli, [#513](https://github.com/gombit-dev/gombit/issues/513))
 
@@ -122,22 +91,6 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   settings, so it understates the stop time of an app that declares
   longer ones. It keeps working.
 
-- Admin string path IDs, admin string filters, and generated list string/enum filters (database.FilterEq) bind leading and trailing whitespace as sent instead of trimming it. (`admin-string-key-whitespace`, behavior, [#694](https://github.com/gombit-dev/gombit/issues/694))
-
-  A string or text primary key preserves leading and trailing
-  whitespace when created, but `coercePathID`, `applyFilters`, and
-  `database.FilterEq` previously trimmed the input before query lookup.
-  Targeting a string key with surrounding whitespace (e.g. `' sku'`)
-  matched the trimmed row (`'sku'`) instead of the intended row.
-  String/text path IDs, admin string filters, and generated list
-  handlers' `database.FilterEq` (`FilterString`, used for string and
-  enum filters) now bind values as sent, preserving whitespace, with
-  only an empty raw value treated as "not supplied" (equality itself is
-  up to the column's collation; MySQL's default ignores case and
-  accents). On upgrade, generated list handlers change without
-  regenerating: `?status=%20` filters for `" "` instead of returning
-  all rows, and `?status=active%20` no longer matches `"active"`.
-
 - A CHECK constraint violation on create or update returns `422 validation_error` through `database.MapPersistError` instead of `500 internal`, and is logged at debug. (`check-constraint-violations-are-422`, behavior, [#708](https://github.com/gombit-dev/gombit/issues/708))
 
   `database.IsCheckViolation` and `database.MapPersistError` classify
@@ -147,62 +100,32 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   Code matching the old 500 `internal` response or counting CHECK
   violations as logged query failures sees a 422 `validation_error` now.
 
-- The framework requires Go 1.26.10 (`go 1.26.10` in go.mod), and `gombit new` pins it. (`go-1-26-10`, dependency, [#768](https://github.com/gombit-dev/gombit/issues/768))
+- The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; rows that already carry one stay unaddressable, with no upgrade step required. (`admin-slash-in-string-key`, behavior, [#695](https://github.com/gombit-dev/gombit/issues/695))
 
-  huma v2.41.0 and atlas v1.4.0 require it. An app's `go` line is
-  raised to 1.26.10 by `go get` or `go mod tidy` when it moves to
-  this release. With the default `GOTOOLCHAIN=auto` the go command
-  downloads that toolchain; with `GOTOOLCHAIN=local`, or in a build
-  image, install Go 1.26.10 or later first.
+  The admin addresses a row by the `{id}` path segment, and the router
+  matches on the decoded path. A key such as `foo/bar` therefore reached
+  the server as two segments, matched no detail, update or delete route,
+  and left a row that could be created and listed but never opened,
+  edited or deleted ([#695](https://github.com/gombit-dev/gombit/issues/695)).
+  `POST /api/v1/admin/resources/{slug}` now answers 422 with a field
+  error on the primary key instead of storing a row it could never
+  address again. The refusal covers `.` and `..` as well: a URL parser
+  removes a dot segment before sending, so the browser cannot name such
+  a row either. It judges the key the INSERT writes, so a key a field
+  default or a model hook supplies is refused too, and the create is
+  rolled back. Nothing else in the admin or the generated API changes,
+  and apps that never create such keys need no work.
 
-- A JSON request body that repeats an object key, or has a key matching a property only case-insensitively that fails its validation, is refused with a 422 `validation_error` before the handler runs. (`json-body-duplicate-keys-refused`, security, [#768](https://github.com/gombit-dev/gombit/issues/768))
-
-  Validation saw only the last of a repeated key while decoding into
-  the input struct merged them, so a repeated nested object could hand
-  the handler values that were never validated. `contract.JSONFormat`
-  decodes with Huma's own unmarshaller now, which refuses duplicate
-  keys, and huma v2.41.0 validates every key that matches a property
-  case-insensitively. A client that sent either kind of body, which
-  was accepted before, gets a 422 now.
-
-- The framework requires `github.com/golang-jwt/jwt/v5` v5.4.0, which rejects some tokens earlier versions accepted. (`golang-jwt-v5-4-0`, dependency, [#782](https://github.com/gombit-dev/gombit/issues/782))
-
-  jwt v5.4.0 rejects a token with a line break (CR or LF) in any
-  segment as malformed, treats `exp: 0` in `MapClaims` as expired
-  instead of absent, and returns `ErrInvalidType` for an `aud` claim
-  of the wrong type in `MapClaims`. Go's minimal version selection
-  moves an app's build to it with the framework upgrade.
-
-- The framework requires `github.com/shopspring/decimal` v1.6.0 (decimal model fields), up from v1.4.0, which changes some decimal behavior. (`shopspring-decimal-v1-6-0`, dependency, [#758](https://github.com/gombit-dev/gombit/issues/758))
-
-  Decoding (JSON, text, SQL) refuses exponents above
-  `decimal.MaxDecodeExponent` (10000). `Pow` and `Ln` round correctly,
-  so some results differ from v1.4.0, and `Truncate` accepts negative
-  precision. `RoundUp`, `RoundDown`, `RoundCeil` and `RoundFloor`
-  always return exponent `-places`. `%#v` and verbs such as `%d`
-  format a `Decimal` differently. An app that computes with decimals
-  should read the
-  [decimal changelog](https://github.com/shopspring/decimal/blob/v1.6.0/CHANGELOG.md).
-
-- The framework requires newer AWS SDK for Go v2 modules (the S3 storage driver): `github.com/aws/aws-sdk-go-v2` v1.48.2, `/service/s3` v1.116.2 and `github.com/aws/smithy-go` v1.28.11. (`aws-sdk-v1-48-2`, dependency, [#769](https://github.com/gombit-dev/gombit/issues/769))
-
-  Go's minimal version selection moves an app's build to them with the
-  framework upgrade.
-
-- The framework requires `ariga.io/atlas` v1.4.0, `github.com/danielgtaylor/huma/v2` v2.41.0 and `github.com/redis/go-redis/v9` v9.24.1. (`atlas-huma-go-redis-updates`, dependency, [#757](https://github.com/gombit-dev/gombit/issues/757), [#767](https://github.com/gombit-dev/gombit/issues/767), [#768](https://github.com/gombit-dev/gombit/issues/768))
-
-  Go's minimal version selection moves an app's build to them with the
-  framework upgrade.
-
-- The framework requires `github.com/pb33f/libopenapi-validator` v0.16.5 and `github.com/pb33f/libopenapi` v0.43.2. (`libopenapi-validator-v0-16-5`, dependency, [#760](https://github.com/gombit-dev/gombit/issues/760))
-
-  Go's minimal version selection moves an app's build to them with the
-  framework upgrade.
-
-- The framework requires newer `golang.org/x` modules: `crypto` v0.59.0, `net` v0.63.0 and `oauth2` v0.38.0. (`golang-x-net-crypto-oauth2-updates`, dependency, [#759](https://github.com/gombit-dev/gombit/issues/759), [#761](https://github.com/gombit-dev/gombit/issues/761))
-
-  Go's minimal version selection moves an app's build to them with the
-  framework upgrade.
+  Rows written outside the admin (app code, seeds, the generated API)
+  can still carry a `/` in a string primary key; the create-only check
+  does not find them, and they stay unaddressable in the admin exactly
+  as before. That makes this cleanup, not an upgrade step: renaming
+  first, later or never changes nothing for the upgrade itself. List
+  them with `SELECT * FROM tags WHERE code LIKE '%/%'` and rename or
+  delete them outside the admin, together with whatever references
+  them — a belongs_to column or a join table pointing at the old key
+  has to move in the same change, or the references are left dangling.
+  A `+` in a key needs no special handling.
 
 ## v0.10.0
 
