@@ -79,9 +79,9 @@ version.
   detail row omitted the column, so the SPA's edit body went out version-less,
   the server guarded on the version it had just loaded inside the PATCH, and a
   stale edit overwrote a concurrent one with 200 instead of a 409. The version
-  now rides on every row like the primary key
-  ([#696](https://github.com/gombit-dev/gombit/issues/696)).
-
+  now rides on every row like the primary key, and the SPA keeps the loaded
+  value when it builds the edit body, whether or not `Options.Fields` lists the
+  column ([#696](https://github.com/gombit-dev/gombit/issues/696)).
 - `gombit dev --http` normalises the address it validates, instead of checking
   one value and passing another to the backend. A bare port (`8080`) now reaches
   `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 (`:99999`, `:-1`,

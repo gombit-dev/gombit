@@ -72,7 +72,7 @@ export function ResourceFormPage({ mode }: Props) {
         if (cancelled) {
           return;
         }
-        const values = rowToFormValues(envelope.data, model.fields);
+        const values = rowToFormValues(envelope.data, model.fields, model.version);
         loaded.current = values;
         reset(values);
         setRowLoaded(true);
