@@ -1703,7 +1703,7 @@ releases:
       - id: build-embed-windows-exe
         kind: informational
         area: cli
-        summary: "On Windows (and when `GOOS=windows`), `gombit build --embed` defaults to `bin/server.exe` and appends `.exe` to an `--out` path with no extension; `gombit new` scaffolds `.air.toml` and the README with the same name."
+        summary: "When the build target is Windows, `gombit build --embed` defaults to `bin/server.exe` and appends `.exe` to an `--out` path with no extension; `gombit new` scaffolds `.air.toml` and the README with the same name."
         details: |
           `go build -o` does not append `.exe` when `-o` names a file, so the
           documented `./bin/server` could not be run on Windows. An existing

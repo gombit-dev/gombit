@@ -12,7 +12,7 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
-- On Windows (and when `GOOS=windows`), `gombit build --embed` defaults to `bin/server.exe` and appends `.exe` to an `--out` path with no extension; `gombit new` scaffolds `.air.toml` and the README with the same name. (`build-embed-windows-exe`, cli, [#741](https://github.com/gombit-dev/gombit/issues/741))
+- When the build target is Windows, `gombit build --embed` defaults to `bin/server.exe` and appends `.exe` to an `--out` path with no extension; `gombit new` scaffolds `.air.toml` and the README with the same name. (`build-embed-windows-exe`, cli, [#741](https://github.com/gombit-dev/gombit/issues/741))
 
   `go build -o` does not append `.exe` when `-o` names a file, so the
   documented `./bin/server` could not be run on Windows. An existing
