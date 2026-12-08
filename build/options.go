@@ -4,16 +4,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
 const (
-	// DefaultOut is the server binary path when --out is omitted on non-Windows
-	// targets. Prefer DefaultOutPath when the resolved Windows name matters.
+	// DefaultOut is the default --out: a target-independent stem. When --out is
+	// omitted, Run appends the build target's executable suffix from the Go
+	// toolchain, so a Windows target writes bin/server.exe. An explicit --out is
+	// taken literally, the way go build -o takes it.
 	DefaultOut = "bin/server"
 
 	frontendPkgRel  = "frontend/package.json"
@@ -41,32 +41,20 @@ type Options struct {
 	Stderr   io.Writer
 	LookPath LookPathFunc
 	Command  CommandFunc
+
+	// outDefaulted records that Out was empty and took DefaultOut. Only that
+	// default gains the target's executable suffix; an explicit --out never does.
+	outDefaulted bool
 }
 
-// DefaultOutPath is the default --out for the current build target: bin/server
-// on non-Windows, bin/server.exe when GOOS (or the host OS) is windows.
-func DefaultOutPath() string {
-	return withWindowsExe(DefaultOut)
-}
-
-// targetGOOS is the go build target OS: GOOS when set, otherwise the host.
-func targetGOOS() string {
-	if v := strings.TrimSpace(os.Getenv("GOOS")); v != "" {
-		return v
-	}
-	return runtime.GOOS
-}
-
-// withWindowsExe appends .exe when the target is Windows and path has no
-// extension. go build only adds .exe when -o names a directory, never a file.
-func withWindowsExe(path string) string {
-	if targetGOOS() != "windows" {
+// withGOEXE appends the toolchain's executable suffix to the default output.
+// Explicit --out values never pass through here: rewriting them turned
+// `--out bin/` into `bin/.exe` and broke the directory form go build handles.
+func withGOEXE(path, goexe string) string {
+	if goexe == "" {
 		return path
 	}
-	if filepath.Ext(path) != "" {
-		return path
-	}
-	return path + ".exe"
+	return path + goexe
 }
 
 func (opts *Options) normalize() error {
@@ -92,8 +80,8 @@ func (opts *Options) normalize() error {
 	opts.WorkDir = abs
 	if strings.TrimSpace(opts.Out) == "" {
 		opts.Out = DefaultOut
+		opts.outDefaulted = true
 	}
-	opts.Out = withWindowsExe(opts.Out)
 	return nil
 }
 

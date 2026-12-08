@@ -53,7 +53,10 @@ has no index.html, so the runtime does not install SPA fallback.
 		},
 	})
 	cmd.Flags().BoolVar(&embed, "embed", false, "embed the Vite frontend into the server binary (required to run this command; split deploy stays the default)")
-	cmd.Flags().StringVar(&out, "out", build.DefaultOutPath(), "output binary path")
+	cmd.Flags().StringVar(&out, "out", "", "output binary path; the default is bin/server (bin/server.exe when the build target is Windows)")
+	// Keep the default visible in --help while leaving out empty, so build.Run can
+	// tell an omitted --out from an explicit one and suffix only the default.
+	cmd.Flags().Lookup("out").DefValue = build.DefaultOut
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the plan without writing or compiling")
 	return cmd
 }

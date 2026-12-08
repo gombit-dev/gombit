@@ -303,7 +303,8 @@ production build:
    do not delete `internal/web/embed.go`). Fail if `frontend/dist/index.html`
    is missing after the Vite build.
 4. `go build ./cmd/server` to `--out` (default `bin/server`, or
-   `bin/server.exe` when the build target is Windows).
+   `bin/server.exe` when the build target is Windows — the suffix comes from
+   `go env GOEXE`).
 
 The compiled binary serves Huma `/api/*`, `/openapi.json`, `/docs`,
 `/livez`, `/readyz`, `/metrics`, real files from the embed FS, and
@@ -316,7 +317,7 @@ The compiled binary serves Huma `/api/*`, `/openapi.json`, `/docs`,
 | Flag | Default | Role |
 | --- | --- | --- |
 | `--embed` | off (required to run this command; split deploy stays the default) | Opt in to collectstatic + `go:embed` |
-| `--out` | `bin/server` (`bin/server.exe` when the build target is Windows) | Output binary path; `.exe` is appended when the build target is Windows and the path has no extension |
+| `--out` | `bin/server` (`bin/server.exe` when the build target is Windows) | Output binary path, taken literally like `go build -o`; only the default gains the target's executable suffix |
 | `--dry-run` | | Print the plan without writing or compiling |
 
 `frontend/package.json` is required. `--dry-run` writes nothing.

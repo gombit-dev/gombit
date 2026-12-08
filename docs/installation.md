@@ -248,10 +248,11 @@ Use the `windows/amd64` archive, or `go install` with a MinGW-w64 toolchain
 (for example via [MSYS2](https://www.msys2.org/)) if you want SQLite.
 
 When the build target is Windows, `gombit build --embed` writes
-`bin\server.exe` (Windows needs the extension;
-`go build -o` does not add it when `-o` names a file). Run it as
-`.\bin\server.exe`. `gombit new` scaffolds `.air.toml` and the README with
-the same `.exe` name.
+`bin\server.exe` (Windows needs the extension; `go build -o` does not add it
+when `-o` names a file). Run it as `.\bin\server.exe`. `gombit new` writes
+`.air.toml` with `./tmp/server.exe` on every platform, so a scaffold cloned
+onto Windows still works, and the README keeps `./bin/server` (PowerShell
+resolves it through `PATHEXT`).
 
 ### WSL2
 
