@@ -66,6 +66,10 @@ const (
 const WorkerCommand = "worker"
 
 // Documented build defaults (build plan M5-5; build.DefaultOut = "bin/server").
+//
+// DefaultBuildArtifact is the target-independent artifact stem, not a file
+// name: gombit build writes the stem plus the build target's executable suffix
+// (".exe" on Windows), and a host resolves the file the same way.
 const (
 	DefaultBuildCommand  = "gombit build --embed"
 	DefaultBuildArtifact = "bin/server"

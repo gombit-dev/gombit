@@ -2,8 +2,8 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-  bin = "./tmp/server"
-  cmd = "go build -o ./tmp/server ./cmd/server"
+  bin = "./tmp/server.exe"
+  cmd = "go build -o ./tmp/server.exe ./cmd/server"
   delay = 200
   exclude_dir = ["tmp", "frontend", "node_modules", "vendor", "database", "testdata"]
   exclude_regex = ["_test.go"]
