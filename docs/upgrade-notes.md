@@ -99,6 +99,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   settings, so it understates the stop time of an app that declares
   longer ones. It keeps working.
 
+- A CHECK constraint violation on create or update returns `422 validation_error` through `database.MapPersistError` instead of `500 internal`, and is logged at debug. (`check-constraint-violations-are-422`, behavior, [#708](https://github.com/gombit-dev/gombit/issues/708))
+
+  `database.IsCheckViolation` and `database.MapPersistError` classify
+  PostgreSQL SQLSTATE `23514` (`gorm.ErrCheckConstraintViolated`),
+  MySQL error `3819`, and SQLite extended code `275`, and the database
+  logger demotes those structured client errors from error to debug.
+  Code matching the old 500 `internal` response or counting CHECK
+  violations as logged query failures sees a 422 `validation_error` now.
+
 ## v0.10.0
 
 ### Manual: action required
