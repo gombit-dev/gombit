@@ -53,7 +53,7 @@ gombit build --embed --out bin/server
 gombit build --embed --dry-run
 ```
 
-On Windows (and when `GOOS=windows`), the default `--out` is `bin/server.exe`
+When the build target is Windows, the default `--out` is `bin/server.exe`
 — `go build -o` does not append `.exe` when the path names a file. Run the
 artifact as `.\bin\server.exe`. An `--out` without an extension gets `.exe`
 the same way.
