@@ -1816,3 +1816,16 @@ releases:
           longer ones. It keeps working.
         refs: [684]
         deprecates: [framework.WorkerKillAfter]
+
+      - id: check-constraint-violations-are-422
+        kind: informational
+        area: behavior
+        summary: "A CHECK constraint violation on create or update returns `422 validation_error` through `database.MapPersistError` instead of `500 internal`, and is logged at debug."
+        details: |
+          `database.IsCheckViolation` and `database.MapPersistError` classify
+          PostgreSQL SQLSTATE `23514` (`gorm.ErrCheckConstraintViolated`),
+          MySQL error `3819`, and SQLite extended code `275`, and the database
+          logger demotes those structured client errors from error to debug.
+          Code matching the old 500 `internal` response or counting CHECK
+          violations as logged query failures sees a 422 `validation_error` now.
+        refs: [708]
