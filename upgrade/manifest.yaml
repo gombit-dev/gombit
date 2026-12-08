@@ -1700,6 +1700,23 @@ releases:
 
   - version: unreleased
     changes:
+      - id: config-readme-no-env-example-copy
+        kind: informational
+        area: scaffold
+        summary: "Generated docs tell apps to edit `.env` and not to copy `.env.example` over the per-project JWT secret."
+        details: |
+          The root README already warned against that copy after #126; the
+          scaffolded `config/README.md` and the generated `.env.example`
+          header still told apps to copy `../.env.example` onto `.env`, which
+          replaced the random secret with the public development placeholder
+          production rejects. `config/README.md` and `.env.example` are
+          app-owned, so nothing regenerates them — not `gombit generate`, not
+          an upgrade action. In an existing app, replace the copy instruction
+          in `config/README.md` and the header of `.env.example` (and of any
+          `.env` created from it) by hand. New scaffolds get the corrected
+          wording.
+        refs: [742]
+
       - id: dev-http-addr-normalised
         kind: informational
         area: cli

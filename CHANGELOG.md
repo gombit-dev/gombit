@@ -64,6 +64,11 @@ version.
 
 ### Fixed
 
+- Generated docs no longer tell apps to copy `.env.example` over the
+  per-project `.env` JWT secret: `config/README.md` and the `.env.example`
+  header (and so a `.env` created from it) say to edit `.env` instead
+  ([#742](https://github.com/gombit-dev/gombit/issues/742)).
+
 - A CHECK constraint violation on create or update (from a custom `check:` tag
   or the bounds `gombit make resource` emits for `min=` / `max=`) now answers
   `422 validation_error` through `database.MapPersistError` instead of `500
