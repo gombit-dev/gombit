@@ -64,13 +64,16 @@ version.
 
 ### Fixed
 
-- When the build target is Windows, `gombit build --embed` writes
-  `bin/server.exe` by default, and appends `.exe` to an `--out` path that
-  has no extension. `go build -o` does not add the suffix when `-o` names
-  a file, so the documented `./bin/server` could not be run (`is not
-  recognized as an internal or external command`). `gombit new`
-  scaffolds `.air.toml` and the README with the same host-local name
-  ([#741](https://github.com/gombit-dev/gombit/issues/741)).
+- When the build target is Windows, the default `--out` for `gombit build
+  --embed` is `bin/server.exe`: the suffix comes from the toolchain's
+  `go env GOEXE`, so `GOOS`, `go env -w` and the toolchain default resolve as
+  they do for `go build`. An explicit `--out` keeps `go build -o` semantics
+  and is never rewritten, so `--out bin/` and `--out dist/app-v1.2` mean what
+  they always meant. `go build -o` does not add the suffix when `-o` names a
+  file, so the documented `./bin/server` could not be run (`is not recognized
+  as an internal or external command`). `gombit new` now writes `.air.toml`
+  with `./tmp/server.exe` on every platform, so a scaffold cloned onto Windows
+  works ([#741](https://github.com/gombit-dev/gombit/issues/741)).
 
 - A CHECK constraint violation on create or update (from a custom `check:` tag
   or the bounds `gombit make resource` emits for `min=` / `max=`) now answers

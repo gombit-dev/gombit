@@ -10,15 +10,31 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ## Unreleased
 
-### Informational
+### Manual: action required
 
-- When the build target is Windows, `gombit build --embed` defaults to `bin/server.exe` and appends `.exe` to an `--out` path with no extension; `gombit new` scaffolds `.air.toml` and the README with the same name. (`build-embed-windows-exe`, cli, [#741](https://github.com/gombit-dev/gombit/issues/741))
+- When the build target is Windows, the default `--out` gains the target's executable suffix (`bin/server.exe`); an explicit `--out` is still taken literally, and `gombit new` writes a host-independent `.air.toml`. (`build-embed-windows-exe`, cli, [#741](https://github.com/gombit-dev/gombit/issues/741))
 
   `go build -o` does not append `.exe` when `-o` names a file, so the
-  documented `./bin/server` could not be run on Windows. An existing
-  `--out` that already has an extension is left alone. Apps and scripts
-  that hard-coded the extensionless Windows path should use
-  `bin/server.exe` (or `.\bin\server.exe`).
+  documented `./bin/server` could not be run on Windows. The default
+  `--out` now takes its suffix from the Go toolchain's `GOEXE`, so
+  `GOOS`, a `go env -w` setting and the toolchain default all resolve
+  the way they do for `go build`. An explicit `--out` is unchanged:
+  `--out bin/` and `--out dist/app-v1.2` keep the meaning `go build -o`
+  gives them.
+
+- `gombit new` writes `.air.toml` with `./tmp/server.exe` on every platform; existing apps keep their old `.air.toml` until a Windows developer edits it. (`scaffold-air-windows-exe`, scaffold, [#741](https://github.com/gombit-dev/gombit/issues/741))
+
+  A file named `server.exe` runs on Linux and macOS too, so the
+  scaffold no longer depends on the host that generated it: an app
+  generated on one host and cloned onto Windows works with `gombit dev`
+  unchanged, and the README keeps `./bin/server` (PowerShell resolves
+  it through `PATHEXT`).
+
+  Applications scaffolded before this release are not rewritten. A
+  Windows developer on an existing app changes `bin` and `cmd` in
+  `.air.toml` from `./tmp/server` to `./tmp/server.exe`.
+
+### Informational
 
 - `gombit dev --http` validates the address it hands the backend: a bare port (`8080`) reaches `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 is refused before anything starts. (`dev-http-addr-normalised`, cli, [#513](https://github.com/gombit-dev/gombit/issues/513))
 

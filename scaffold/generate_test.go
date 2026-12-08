@@ -103,7 +103,7 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 	}
 
 	air := readFile(t, filepath.Join(dest, ".air.toml"))
-	wantBin := "./tmp/" + serverBinName()
+	wantBin := "./tmp/server.exe"
 	if !strings.Contains(air, "bin = \""+wantBin+"\"") {
 		t.Fatalf(".air.toml missing bin %q:\n%s", wantBin, air)
 	}
@@ -111,8 +111,8 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 		t.Fatalf(".air.toml missing go build -o %q:\n%s", wantBin, air)
 	}
 	readme := readFile(t, filepath.Join(dest, "README.md"))
-	if !strings.Contains(readme, "./bin/"+serverBinName()) {
-		t.Fatalf("README.md missing ./bin/%s:\n%s", serverBinName(), readme)
+	if !strings.Contains(readme, "./bin/server") {
+		t.Fatalf("README.md missing ./bin/server:\n%s", readme)
 	}
 
 	yaml := readFile(t, filepath.Join(dest, "gombit.yaml"))

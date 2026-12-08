@@ -103,6 +103,13 @@ jobs:
       - name: Run file-replacement tests
         run: go test -count=1 ./internal/atomicfile/... ./upgrade/...
 
+      # build resolves the executable suffix from `go env GOEXE` and
+      # scaffold writes host-independent files, so the Windows-host
+      # branches must run on a Windows host, not only where a
+      # contributor happened to compile them (#741 review).
+      - name: Run build and scaffold tests
+        run: go test -count=1 ./build/... ./scaffold/... ./goldentest/...
+
   ci-scripts:
     name: CI script tests
     # Mirrors the benchmark-scripts job below: hermetic bash tests (stubs
