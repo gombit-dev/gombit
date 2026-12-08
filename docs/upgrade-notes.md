@@ -271,13 +271,17 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
-- Generated `config/README.md` tells apps to edit `.env` and not to copy `.env.example` over the per-project JWT secret. (`config-readme-no-env-example-copy`, scaffold, [#742](https://github.com/gombit-dev/gombit/issues/742))
+- Generated docs tell apps to edit `.env` and not to copy `.env.example` over the per-project JWT secret. (`config-readme-no-env-example-copy`, scaffold, [#742](https://github.com/gombit-dev/gombit/issues/742))
 
   The root README already warned against that copy after #126; the
-  scaffolded `config/README.md` still said to copy `../.env.example`
-  onto `../.env`, which replaced the random secret with the public
-  development placeholder production rejects. Existing apps keep
-  their README until regenerated; new scaffolds get the corrected
+  scaffolded `config/README.md` and the generated `.env.example`
+  header still told apps to copy `../.env.example` onto `.env`, which
+  replaced the random secret with the public development placeholder
+  production rejects. `config/README.md` and `.env.example` are
+  app-owned, so nothing regenerates them — not `gombit generate`, not
+  an upgrade action. In an existing app, replace the copy instruction
+  in `config/README.md` and the header of `.env.example` (and of any
+  `.env` created from it) by hand. New scaffolds get the corrected
   wording.
 
 - `gombit db rollback` and `gombit db seed` split a file by the quoting rules of its database and keep the bodies of triggers and stored programs whole; a file can set another delimiter with `-- atlas:delimiter` or `DELIMITER`. MySQL's `/*! ... */` statements, as `mysqldump` writes them, are no longer skipped. (`seed-and-rollback-compound-sql`, cli, [#488](https://github.com/gombit-dev/gombit/issues/488))

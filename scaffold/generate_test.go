@@ -216,18 +216,31 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 	if strings.Contains(appReadme, "API docs, Admin") {
 		t.Fatal("jwt README.md must not list Admin in the gombit dev service table")
 	}
-	if strings.Contains(appReadme, "cp .env.example .env") {
-		t.Fatal("README.md must not copy .env.example over the generated .env JWT secret")
+	// #742: no generated doc may tell an app to copy .env.example over the
+	// per-project .env written by gombit new — that swaps the random JWT secret
+	// for the development placeholder production rejects. The goldens pin each
+	// file's bytes; this pins the rule across all four files, which no single
+	// golden can do.
+	dotEnvDocs := map[string]string{
+		"README.md":        appReadme,
+		"config/README.md": readFile(t, filepath.Join(dest, "config", "README.md")),
+		".env.example":     readFile(t, filepath.Join(dest, ".env.example")),
+		".env":             readFile(t, filepath.Join(dest, ".env")),
+	}
+	for name, body := range dotEnvDocs {
+		for _, line := range strings.Split(body, "\n") {
+			lower := strings.ToLower(line)
+			if strings.Contains(lower, "copy") && strings.Contains(lower, ".env.example") &&
+				!strings.Contains(lower, "not") {
+				t.Fatalf("%s tells apps to copy .env.example over .env: %q", name, line)
+			}
+		}
+		if !strings.Contains(strings.ToLower(body), "do not copy") {
+			t.Fatalf("%s must warn not to copy .env.example over the generated .env JWT secret", name)
+		}
 	}
 	if !strings.Contains(appReadme, "go run ./cmd/server") {
 		t.Fatal("README.md missing go run ./cmd/server")
-	}
-	configReadme := readFile(t, filepath.Join(dest, "config", "README.md"))
-	if strings.Contains(configReadme, "Copy `../.env.example`") || strings.Contains(configReadme, "cp ../.env.example") {
-		t.Fatal("config/README.md must not copy .env.example over the generated .env JWT secret")
-	}
-	if !strings.Contains(configReadme, "Do not copy") {
-		t.Fatal("config/README.md must warn not to copy .env.example over .env")
 	}
 	indexHTML := readFile(t, filepath.Join(dest, "frontend", "index.html"))
 	if !strings.Contains(indexHTML, `content="__GOMBIT_API_PREFIX__"`) {
