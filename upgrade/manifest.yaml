@@ -1819,7 +1819,7 @@ releases:
       - id: admin-slash-in-string-key
         kind: informational
         area: behavior
-        summary: "The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; rows that already carry one stay unaddressable, with no upgrade step required."
+        summary: "The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; a field default or a model hook that builds such keys must change, and rows already stored need cleanup, not an upgrade step."
         details: |
           The admin addresses a row by the `{id}` path segment, and the router
           matches on the decoded path. A key such as `foo/bar` therefore reached
@@ -1840,9 +1840,10 @@ releases:
           does not find them, and they stay unaddressable in the admin exactly
           as before. That makes this cleanup, not an upgrade step: renaming
           first, later or never changes nothing for the upgrade itself. List
-          them with `SELECT * FROM tags WHERE code LIKE '%/%'` and rename or
-          delete them outside the admin, together with whatever references
-          them — a belongs_to column or a join table pointing at the old key
-          has to move in the same change, or the references are left dangling.
+          them with `SELECT * FROM tags WHERE code LIKE '%/%' OR code IN ('.', '..')`
+          and rename or delete them outside the admin, together with whatever
+          references them — a belongs_to column or a join table pointing at the
+          old key has to move in the same change, or the references are left
+          dangling.
           A `+` in a key needs no special handling.
         refs: [695]
