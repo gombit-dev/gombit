@@ -1,7 +1,9 @@
 package contract
 
 import (
+	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -111,6 +113,54 @@ func TestHumaConfigForKeepsExplicitMultipartMaxBodyBytes(t *testing.T) {
 	}
 	if op.MaxBodyBytes != humaDefaultMaxBodyBytes {
 		t.Fatalf("multipart MaxBodyBytes = %d, want explicit %d kept", op.MaxBodyBytes, humaDefaultMaxBodyBytes)
+	}
+}
+
+func TestHumaConfigForEnforcesExplicitMultipartLimit(t *testing.T) {
+	Install(InstallOptions{})
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	api := humagin.New(router, HumaConfigFor("body-limit", "0.0.0", false))
+
+	type uploadBody struct {
+		File huma.FormFile `form:"file"`
+	}
+	type uploadInput struct {
+		RawBody huma.MultipartFormFiles[uploadBody]
+	}
+	type uploadOutput struct {
+		Body Data[struct{}]
+	}
+	huma.Register(api, huma.Operation{
+		OperationID:  "upload-enforced",
+		Method:       http.MethodPost,
+		Path:         "/upload-enforced",
+		MaxBodyBytes: humaDefaultMaxBodyBytes,
+	}, func(_ context.Context, _ *uploadInput) (*uploadOutput, error) {
+		return &uploadOutput{}, nil
+	})
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "big.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(bytes.Repeat([]byte("a"), 2<<20)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/upload-enforced", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("multipart status = %d, want 413 at the explicit 1 MiB cap", rec.Code)
 	}
 }
 
