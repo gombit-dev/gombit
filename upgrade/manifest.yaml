@@ -1710,10 +1710,11 @@ releases:
           routes match the Gin JSON body-limit middleware. For non-multipart
           operations an explicitly configured 1MiB limit is indistinguishable
           from that default and is raised as well; a multipart 1MiB limit is
-          preserved. Other explicit limits remain. Hidden operations and
-          operations registered through `huma.NewGroup` keep Huma's 1MiB
-          default. Huma applies this per-operation limit to non-multipart body
-          types. A Huma 413 now
+          preserved. Other explicit limits remain. A hidden operation keeps Huma's
+          1MiB default. For an operation registered through `huma.NewGroup`,
+          the OpenAPI record is raised to 8MiB but the handler keeps 1MiB;
+          set `MaxBodyBytes` explicitly there. Huma applies this per-operation
+          limit to non-multipart body types. A Huma 413 now
           carries `error.code` `payload_too_large` instead of
           `request_entity_too_large`.
         refs: [499]

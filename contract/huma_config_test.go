@@ -225,6 +225,14 @@ func TestHumaConfigForGroupedOperationKeepsHumaDefault(t *testing.T) {
 		return &createOutput{Body: Data[createBody]{Data: input.Body}}, nil
 	})
 
+	op := api.OpenAPI().Paths["/v1/grouped-big"].Post
+	if op == nil {
+		t.Fatal("registered POST /v1/grouped-big missing from OpenAPI")
+	}
+	if op.MaxBodyBytes != MaxRequestBodyBytes {
+		t.Fatalf("grouped OpenAPI MaxBodyBytes = %d, want %d; the handler still enforces 1 MiB", op.MaxBodyBytes, MaxRequestBodyBytes)
+	}
+
 	twoMiB := `{"x":"` + strings.Repeat("a", 2<<20) + `"}`
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/grouped-big", strings.NewReader(twoMiB))

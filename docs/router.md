@@ -207,9 +207,11 @@ preserved. Other explicit limits are also preserved; use a different value
 operations remain unlimited by Huma unless a limit is set explicitly.
 
 The hook only sees operations that Huma adds to the root API and that are not
-`Hidden`. A `Hidden` operation, or one registered through `huma.NewGroup`,
-keeps Huma's 1MiB default; set `MaxBodyBytes` explicitly on those operations
-to get the 8MiB cap.
+`Hidden`. A `Hidden` operation keeps Huma's 1MiB default. An operation
+registered through `huma.NewGroup` is documented from a copy: its OpenAPI
+record is raised to 8MiB, but its handler keeps the 1MiB default. Do not rely
+on the record for those routes; set `MaxBodyBytes` explicitly to get the 8MiB
+cap in the handler.
 
 Canonical design order (draft §13.3) also includes CORS, rate limiting, and
 auth context; those remain deferred. The request body size limit above is the

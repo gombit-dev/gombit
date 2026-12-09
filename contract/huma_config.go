@@ -39,10 +39,11 @@ func HumaConfig(title, version string) huma.Config {
 // chose it and it is not raised.
 //
 // OnAddOperation only runs for operations that Huma adds to the root API and
-// that are not Hidden. An operation registered through huma.NewGroup is
-// documented from a copy, so the hook raises the OpenAPI record but not the
-// handler's limit; a Hidden operation never reaches the hook. Those routes keep
-// Huma's 1 MiB default; set MaxBodyBytes explicitly to give them the 8 MiB cap.
+// that are not Hidden. A Hidden operation never reaches the hook and keeps
+// Huma's 1 MiB default. An operation registered through huma.NewGroup is
+// documented from a copy: the hook raises its OpenAPI record to 8 MiB, but the
+// handler keeps the 1 MiB default. Set MaxBodyBytes explicitly on those
+// operations to give the handler the 8 MiB cap.
 func HumaConfigFor(title, version string, docsEnabled bool) huma.Config {
 	if title == "" {
 		title = "Gombit"
