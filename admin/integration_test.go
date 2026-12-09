@@ -154,6 +154,30 @@ func TestUUIDCaseAdminMySQL(t *testing.T) {
 	runUUIDCaseAdmin(t, openAdminDriver(t, config.DatabaseDriverMySQL, *mysqlDSN))
 }
 
+func TestCheckConstraintAdminPostgres(t *testing.T) {
+	if *postgresDSN == "" {
+		t.Skip("set -admin.postgres-dsn to run Postgres admin integration tests")
+	}
+	runCheckConstraintAdmin(t, openAdminDriver(t, config.DatabaseDriverPostgres, *postgresDSN))
+}
+
+func TestCheckConstraintAdminMySQL(t *testing.T) {
+	if *mysqlDSN == "" {
+		t.Skip("set -admin.mysql-dsn to run MySQL admin integration tests")
+	}
+	runCheckConstraintAdmin(t, openAdminDriver(t, config.DatabaseDriverMySQL, *mysqlDSN))
+}
+
+func runCheckConstraintAdmin(t *testing.T, db *database.DB) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	t.Cleanup(func() { _ = db.Migrator().DropTable(&checkBooking{}) })
+	if err := db.AutoMigrate(&checkBooking{}); err != nil {
+		t.Fatalf("AutoMigrate(checkBooking): %v", err)
+	}
+	assertCheckConstraintAdmin(t, newCookieAppWithDB(t, db))
+}
+
 func runResourceDriver(t *testing.T, driver config.DatabaseDriver, dsn string) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)

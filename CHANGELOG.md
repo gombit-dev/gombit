@@ -68,6 +68,16 @@ version.
   instead of Huma's 1MiB default, and Huma-generated 413 responses use
   `payload_too_large` ([#499](https://github.com/gombit-dev/gombit/issues/499)).
 
+- A CHECK constraint violation on create or update (from a custom `check:` tag
+  or the bounds `gombit make resource` emits for `min=` / `max=`) now answers
+  `422 validation_error` through `database.MapPersistError` instead of `500
+  internal`, and is logged at debug rather than as a `database: query failed`
+  error, across generated handlers and the admin data plane.
+  `database.IsCheckViolation` and `driverConstraint` classify PostgreSQL
+  SQLSTATE `23514` (`gorm.ErrCheckConstraintViolated`), MySQL error `3819`,
+  and SQLite extended code `275` (`SQLITE_CONSTRAINT_CHECK`), with a wording
+  fallback only when no driver error is present
+  ([#708](https://github.com/gombit-dev/gombit/issues/708)).
 - `gombit dev --http` normalises the address it validates, instead of checking
   one value and passing another to the backend. A bare port (`8080`) now reaches
   `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 (`:99999`, `:-1`,
