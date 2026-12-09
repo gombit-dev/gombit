@@ -16,10 +16,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
   `contract.HumaConfigFor` raises Huma's default 1MiB per-operation
   `MaxBodyBytes` to 8MiB (`contract.MaxRequestBodyBytes`) so typed
-  routes match the Gin JSON body-limit middleware. An explicitly
-  configured 1MiB limit is indistinguishable from that default and is
-  raised as well; other explicit limits remain. Huma applies this
-  per-operation limit to non-multipart body types. A Huma 413 now
+  routes match the Gin JSON body-limit middleware. For non-multipart
+  operations an explicitly configured 1MiB limit is indistinguishable
+  from that default and is raised as well; a multipart 1MiB limit is
+  preserved. Other explicit limits remain. Hidden operations and
+  operations registered through `huma.NewGroup` keep Huma's 1MiB
+  default. Huma applies this per-operation limit to non-multipart body
+  types. A Huma 413 now
   carries `error.code` `payload_too_large` instead of
   `request_entity_too_large`.
 

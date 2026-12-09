@@ -314,10 +314,17 @@ type; the Gin middleware's 8MiB limit remains JSON-only.
 
 Huma normalizes an unset `MaxBodyBytes` and an explicitly configured
 `1 << 20` to the same value before `HumaConfigFor`'s `OnAddOperation` hook
-runs. Therefore an explicit 1MiB limit is raised to 8MiB like the default;
-other explicit values are preserved. Choose a different value to configure a
-per-operation limit (for example, `1<<20 - 1` for just under 1MiB). Multipart
-operations remain unlimited by Huma unless a limit is set explicitly. The
+runs. For non-multipart operations an explicit 1MiB limit is therefore raised
+to 8MiB like the default; other explicit values are preserved. Multipart
+operations are exempt: Huma never applies its default there, so an explicit
+1MiB limit stays 1MiB. Choose a different value to configure a per-operation
+limit (for example, `1<<20 - 1` for just under 1MiB).
+
+`OnAddOperation` does not run for every registration path. A `Hidden`
+operation never reaches it, and an operation registered through
+`huma.NewGroup` is documented from a copy, so the hook changes the OpenAPI
+record but the handler keeps Huma's 1MiB default. Set `MaxBodyBytes`
+explicitly on those operations to get the 8MiB cap. The
 opt-in XSS sanitizer (`GOMBIT_SECURITY_SANITIZE_INPUT=true`) runs after that
 layer with the same cap, so it never produces its own 413; cookie CSRF uses
 `Authorization` (403). An unsupported method on a known route yields

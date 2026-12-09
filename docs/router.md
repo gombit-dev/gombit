@@ -200,10 +200,16 @@ Huma applies this per-operation limit to non-multipart bodies of any content
 type; the Gin middleware above remains JSON-only. A Huma-generated 413 uses
 the same `payload_too_large` envelope. Because Huma normalizes an unset limit
 and an explicit `1 << 20` to the same value before the config hook sees it,
-that exact explicit value is raised too. Other explicit limits are preserved;
-use a different value (for example, `1<<20 - 1` for just under 1MiB) to
-configure one. Multipart operations remain unlimited by Huma unless a limit
-is set explicitly.
+that exact explicit value is raised too, except for multipart operations:
+Huma never applies its default there, so an explicit 1MiB upload cap is
+preserved. Other explicit limits are also preserved; use a different value
+(for example, `1<<20 - 1` for just under 1MiB) to configure one. Multipart
+operations remain unlimited by Huma unless a limit is set explicitly.
+
+The hook only sees operations that Huma adds to the root API and that are not
+`Hidden`. A `Hidden` operation, or one registered through `huma.NewGroup`,
+keeps Huma's 1MiB default; set `MaxBodyBytes` explicitly on those operations
+to get the 8MiB cap.
 
 Canonical design order (draft §13.3) also includes CORS, rate limiting, and
 auth context; those remain deferred. The request body size limit above is the

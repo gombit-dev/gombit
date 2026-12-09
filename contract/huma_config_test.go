@@ -80,6 +80,112 @@ func TestHumaConfigForKeepsExplicitNonDefaultMaxBodyBytes(t *testing.T) {
 	}
 }
 
+func TestHumaConfigForKeepsExplicitMultipartMaxBodyBytes(t *testing.T) {
+	t.Parallel()
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	api := humagin.New(router, HumaConfigFor("body-limit", "0.0.0", false))
+
+	type uploadBody struct {
+		File huma.FormFile `form:"file"`
+	}
+	type uploadInput struct {
+		RawBody huma.MultipartFormFiles[uploadBody]
+	}
+	type uploadOutput struct {
+		Body Data[struct{}]
+	}
+	huma.Register(api, huma.Operation{
+		OperationID:  "upload-capped",
+		Method:       http.MethodPost,
+		Path:         "/upload",
+		MaxBodyBytes: humaDefaultMaxBodyBytes,
+	}, func(_ context.Context, _ *uploadInput) (*uploadOutput, error) {
+		return &uploadOutput{}, nil
+	})
+
+	op := api.OpenAPI().Paths["/upload"].Post
+	if op == nil {
+		t.Fatal("registered POST /upload missing from OpenAPI")
+	}
+	if op.MaxBodyBytes != humaDefaultMaxBodyBytes {
+		t.Fatalf("multipart MaxBodyBytes = %d, want explicit %d kept", op.MaxBodyBytes, humaDefaultMaxBodyBytes)
+	}
+}
+
+func TestHumaConfigForHiddenOperationKeepsHumaDefault(t *testing.T) {
+	Install(InstallOptions{})
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	api := humagin.New(router, HumaConfigFor("body-limit", "0.0.0", false))
+
+	type createBody struct {
+		X string `json:"x"`
+	}
+	type createInput struct {
+		Body createBody
+	}
+	type createOutput struct {
+		Body Data[createBody]
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "hidden-big",
+		Method:      http.MethodPost,
+		Path:        "/hidden-big",
+		Hidden:      true,
+	}, func(_ context.Context, input *createInput) (*createOutput, error) {
+		return &createOutput{Body: Data[createBody]{Data: input.Body}}, nil
+	})
+
+	twoMiB := `{"x":"` + strings.Repeat("a", 2<<20) + `"}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/hidden-big", strings.NewReader(twoMiB))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("hidden operation status = %d, want 413 (OnAddOperation does not run)", rec.Code)
+	}
+}
+
+func TestHumaConfigForGroupedOperationKeepsHumaDefault(t *testing.T) {
+	Install(InstallOptions{})
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	api := humagin.New(router, HumaConfigFor("body-limit", "0.0.0", false))
+	group := huma.NewGroup(api, "/v1")
+
+	type createBody struct {
+		X string `json:"x"`
+	}
+	type createInput struct {
+		Body createBody
+	}
+	type createOutput struct {
+		Body Data[createBody]
+	}
+	huma.Register(group, huma.Operation{
+		OperationID: "grouped-big",
+		Method:      http.MethodPost,
+		Path:        "/grouped-big",
+	}, func(_ context.Context, input *createInput) (*createOutput, error) {
+		return &createOutput{Body: Data[createBody]{Data: input.Body}}, nil
+	})
+
+	twoMiB := `{"x":"` + strings.Repeat("a", 2<<20) + `"}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/grouped-big", strings.NewReader(twoMiB))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("grouped operation status = %d, want 413 (the handler keeps Huma's 1 MiB default)", rec.Code)
+	}
+}
+
 func TestHumaConfigForAllowsTwoMiBBody(t *testing.T) {
 	Install(InstallOptions{})
 
