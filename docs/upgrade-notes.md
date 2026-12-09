@@ -12,6 +12,21 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
+- Huma-registered routes use the framework's 8MiB default body limit, and Huma-generated 413 responses use `payload_too_large`. (`huma-body-limit-default`, behavior, [#499](https://github.com/gombit-dev/gombit/issues/499))
+
+  `contract.HumaConfigFor` raises Huma's default 1MiB per-operation
+  `MaxBodyBytes` to 8MiB (`contract.MaxRequestBodyBytes`) so typed
+  routes match the Gin JSON body-limit middleware. For non-multipart
+  operations an explicitly configured 1MiB limit is indistinguishable
+  from that default and is raised as well; a multipart 1MiB limit is
+  preserved. Other explicit limits remain. A hidden operation keeps Huma's
+  1MiB default. For an operation registered through `huma.NewGroup`,
+  the OpenAPI record is raised to 8MiB but the handler keeps 1MiB;
+  set `MaxBodyBytes` explicitly there. Huma applies this per-operation
+  limit to non-multipart body types. A Huma 413 now
+  carries `error.code` `payload_too_large` instead of
+  `request_entity_too_large`.
+
 - `gombit dev --http` validates the address it hands the backend: a bare port (`8080`) reaches `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 is refused before anything starts. (`dev-http-addr-normalised`, cli, [#513](https://github.com/gombit-dev/gombit/issues/513))
 
   The check normalised only for itself and the child environment got

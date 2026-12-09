@@ -7,6 +7,16 @@ const (
 	OpenAPIPath = "/openapi"
 	// DocsPath is the FastAPI-style interactive docs UI.
 	DocsPath = "/docs"
+
+	// MaxRequestBodyBytes is the framework JSON request body limit (8 MiB).
+	// framework.requestBodyLimitMiddleware enforces it on JSON POST/PUT/PATCH,
+	// and HumaConfigFor raises Huma's per-operation default to the same value
+	// so typed routes share one cap (#499).
+	MaxRequestBodyBytes int64 = 8 << 20
+
+	// humaDefaultMaxBodyBytes is Huma's ensureMaxBodyBytes default (1 MiB),
+	// applied to any non-multipart body operation that leaves MaxBodyBytes unset.
+	humaDefaultMaxBodyBytes int64 = 1024 * 1024
 )
 
 // HumaConfig returns the default Huma configuration for a Gombit app.
@@ -18,6 +28,22 @@ func HumaConfig(title, version string) huma.Config {
 }
 
 // HumaConfigFor returns Huma configuration with docs explicitly enabled or not.
+//
+// It also raises Huma's per-operation MaxBodyBytes default from 1 MiB to
+// MaxRequestBodyBytes (8 MiB) via OnAddOperation, so typed routes match the
+// framework JSON body limit (#499). Huma normalizes an unset limit and an
+// explicit 1 MiB to the same value before OnAddOperation runs, so both are
+// raised for non-multipart operations; any other explicit MaxBodyBytes
+// (including -1 unlimited) is kept. Multipart operations are exempt: Huma
+// never applies its default there, so an explicit 1 MiB means the caller
+// chose it and it is not raised.
+//
+// OnAddOperation only runs for operations that Huma adds to the root API and
+// that are not Hidden. A Hidden operation never reaches the hook and keeps
+// Huma's 1 MiB default. An operation registered through huma.NewGroup is
+// documented from a copy: the hook raises its OpenAPI record to 8 MiB, but the
+// handler keeps the 1 MiB default. Set MaxBodyBytes explicitly on those
+// operations to give the handler the 8 MiB cap.
 func HumaConfigFor(title, version string, docsEnabled bool) huma.Config {
 	if title == "" {
 		title = "Gombit"
@@ -39,6 +65,7 @@ func HumaConfigFor(title, version string, docsEnabled bool) huma.Config {
 	// D10 500 instead of a 200 with a plain-text body (#442). framework.New
 	// replaces this with a format that also logs the failure.
 	config.Formats = JSONFormats(nil)
+	config.OnAddOperation = append(config.OnAddOperation, raiseHumaDefaultMaxBodyBytes)
 	if docsEnabled {
 		config.DocsPath = DocsPath
 		config.DocsRenderer = huma.DocsRendererSwaggerUI
@@ -46,4 +73,18 @@ func HumaConfigFor(title, version string, docsEnabled bool) huma.Config {
 	}
 	config.DocsPath = ""
 	return config
+}
+
+// raiseHumaDefaultMaxBodyBytes replaces Huma's 1 MiB default MaxBodyBytes with
+// MaxRequestBodyBytes after huma.Register's ensureMaxBodyBytes has run.
+func raiseHumaDefaultMaxBodyBytes(_ *huma.OpenAPI, op *huma.Operation) {
+	if op.MaxBodyBytes != humaDefaultMaxBodyBytes {
+		return
+	}
+	// Huma exempts multipart bodies from its default, so 1 MiB here is an
+	// explicit choice. Raising it would silently widen the caller's upload cap.
+	if op.RequestBody != nil && op.RequestBody.Content["multipart/form-data"] != nil {
+		return
+	}
+	op.MaxBodyBytes = MaxRequestBodyBytes
 }

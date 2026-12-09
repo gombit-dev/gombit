@@ -37,8 +37,10 @@ var traceparentPattern = regexp.MustCompile(`^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f
 // sanitization opt-in, so the bound now stands on its own in
 // requestBodyLimitMiddleware, in the default runtime stack, whether or not
 // sanitization is enabled. A first-class, per-route configurable body-size
-// middleware remains future work (docs/router.md); this is the fixed default cap.
-const maxRequestBodyBytes int64 = 8 << 20
+// middleware remains future work (docs/router.md); this is the fixed default
+// cap. contract.HumaConfigFor raises Huma's per-operation default to the same
+// value so typed routes share one limit (#499).
+const maxRequestBodyBytes = contract.MaxRequestBodyBytes
 
 // requestBodyLimitMiddleware rejects an oversized JSON request body with a D10
 // 413 before any handler runs, bounding the memory a single request can force.

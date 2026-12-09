@@ -64,6 +64,10 @@ version.
 
 ### Fixed
 
+- Huma-registered routes now use the framework's 8MiB default body limit
+  instead of Huma's 1MiB default, and Huma-generated 413 responses use
+  `payload_too_large` ([#499](https://github.com/gombit-dev/gombit/issues/499)).
+
 - A CHECK constraint violation on create or update (from a custom `check:` tag
   or the bounds `gombit make resource` emits for `min=` / `max=`) now answers
   `422 validation_error` through `database.MapPersistError` instead of `500
