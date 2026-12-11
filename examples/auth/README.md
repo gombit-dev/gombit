@@ -176,15 +176,15 @@ code:
 
 ```bash
 curl -sS -X POST http://127.0.0.1:8080/api/v1/auth/mfa/totp -H "Authorization: Bearer $ACCESS" \
-  -H 'Content-Type: application/json' -d '{"current_password":"correct-horse"}'
+  -H 'Content-Type: application/json' -d '{"current_password":"correct-horse-3"}'
 curl -sS -X POST http://127.0.0.1:8080/api/v1/auth/mfa/totp/confirm -H "Authorization: Bearer $ACCESS" \
   -H 'Content-Type: application/json' -d '{"code":"<code from the app>"}'
 
 curl -sS -X POST http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"ada@example.com","password":"correct-horse"}'
+  -d '{"email":"ada@new.example.com","password":"correct-horse-3"}'
 # 422: fields.mfa_code = ["a multi-factor code is required"]
 curl -sS -X POST http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"ada@example.com","password":"correct-horse","mfa_code":"<code from the app>"}'
+  -d '{"email":"ada@new.example.com","password":"correct-horse-3","mfa_code":"<code from the app>"}'
 ```
 
 See [`docs/auth.md`](../../docs/auth.md#multi-factor-authentication).
