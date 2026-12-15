@@ -58,14 +58,16 @@ HTTP-only apps can omit `WithDatabase`.
 ## Error mapping
 
 `database.Open` (and `OpenConn`) enable `gorm.Config.TranslateError`, so each
-dialector maps its unique-violation code to `gorm.ErrDuplicatedKey`. An
-untranslated driver error is classified by its code (PostgreSQL SQLSTATE,
-MySQL error number, SQLite extended result code), never by its text, so a NOT
-NULL violation on a column named `unique_code` is not a conflict; only an
-error that carries no PostgreSQL, MySQL or SQLite driver error falls back to
-the fixed wording of gorm's sentinels and the drivers' messages (`duplicated
-key not allowed`, `UNIQUE constraint failed`, `violates unique constraint`,
-`Duplicate entry`). Callers should not inspect either themselves:
+dialector maps its unique-violation code to `gorm.ErrDuplicatedKey` (and the
+PostgreSQL dialector also maps CHECK constraint violations, SQLSTATE `23514`, to
+`gorm.ErrCheckConstraintViolated`). An untranslated driver error is classified
+by its code (PostgreSQL SQLSTATE, MySQL error number, SQLite extended result
+code), never by its text, so a NOT NULL or CHECK violation on a column named
+`unique_code` is not a conflict; only an error that carries no PostgreSQL,
+MySQL or SQLite driver error falls back to the fixed wording of gorm's
+sentinels and the drivers' messages (`duplicated key not allowed`, `UNIQUE
+constraint failed`, `violates unique constraint`, `Duplicate entry`). Callers
+should not inspect either themselves:
 
 ```go
 if err := db.Create(&row).Error; err != nil {
@@ -79,7 +81,7 @@ if err := db.First(&row, id).Error; err != nil {
 | Helper | Maps | Anything else |
 | --- | --- | --- |
 | `MapLoadError` | `gorm.ErrRecordNotFound` → D10 `not_found` (404); `*database.ValidationError` or a data exception → `validation_error` (422) | `internal` |
-| `MapPersistError` | `*database.ValidationError` → `validation_error` (422, with its fields), including a decimal the column would not store exactly (below); unique / duplicate → `conflict` (409); foreign-key or NOT NULL violation, or a data exception → `validation_error` (422) | `internal` |
+| `MapPersistError` | `*database.ValidationError` → `validation_error` (422, with its fields), including a decimal the column would not store exactly (below); unique / duplicate → `conflict` (409); foreign-key, NOT NULL, or CHECK constraint violation, or a data exception → `validation_error` (422) | `internal` |
 | `MapDeleteError` | `database.ErrReferenced` or a foreign-key violation → `conflict` (409) | `internal` |
 
 Before every create and update, `database.Open` also checks each value the
@@ -137,7 +139,7 @@ garbage write.
 
 The check runs on the API and admin write paths alike.
 
-`IsUniqueViolation`, `IsForeignKeyViolation`, `IsNotNullViolation`, and
+`IsUniqueViolation`, `IsForeignKeyViolation`, `IsNotNullViolation`, `IsCheckViolation`, and
 `IsDataException` are the shared detectors behind those helpers; auth
 registration uses `IsUniqueViolation` too. A data exception is one of the
 codes a value the client sends can cause, which the client fixes by sending
