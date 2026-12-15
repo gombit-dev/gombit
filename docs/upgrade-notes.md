@@ -25,6 +25,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `.env` created from it) by hand. New scaffolds get the corrected
   wording.
 
+- Admin rows carry the model's optimistic-lock `version` even when `Options.Fields` does not list it, so an edit sends it as loaded and a stale edit is a 409. (`admin-row-carries-version`, behavior, [#696](https://github.com/gombit-dev/gombit/issues/696))
+
 - `gombit dev --http` validates the address it hands the backend: a bare port (`8080`) reaches `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 is refused before anything starts. (`dev-http-addr-normalised`, cli, [#513](https://github.com/gombit-dev/gombit/issues/513))
 
   The check normalised only for itself and the child environment got
@@ -103,6 +105,22 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `WorkerKillAfter` counts gombit's default worker and shutdown
   settings, so it understates the stop time of an app that declares
   longer ones. It keeps working.
+
+- Admin string path IDs, admin string filters, and generated list string/enum filters (database.FilterEq) bind leading and trailing whitespace as sent instead of trimming it. (`admin-string-key-whitespace`, behavior, [#694](https://github.com/gombit-dev/gombit/issues/694))
+
+  A string or text primary key preserves leading and trailing
+  whitespace when created, but `coercePathID`, `applyFilters`, and
+  `database.FilterEq` previously trimmed the input before query lookup.
+  Targeting a string key with surrounding whitespace (e.g. `' sku'`)
+  matched the trimmed row (`'sku'`) instead of the intended row.
+  String/text path IDs, admin string filters, and generated list
+  handlers' `database.FilterEq` (`FilterString`, used for string and
+  enum filters) now bind values as sent, preserving whitespace, with
+  only an empty raw value treated as "not supplied" (equality itself is
+  up to the column's collation; MySQL's default ignores case and
+  accents). On upgrade, generated list handlers change without
+  regenerating: `?status=%20` filters for `" "` instead of returning
+  all rows, and `?status=active%20` no longer matches `"active"`.
 
 - A CHECK constraint violation on create or update returns `422 validation_error` through `database.MapPersistError` instead of `500 internal`, and is logged at debug. (`check-constraint-violations-are-422`, behavior, [#708](https://github.com/gombit-dev/gombit/issues/708))
 

@@ -79,6 +79,14 @@ version.
   and SQLite extended code `275` (`SQLITE_CONSTRAINT_CHECK`), with a wording
   fallback only when no driver error is present
   ([#708](https://github.com/gombit-dev/gombit/issues/708)).
+- Admin rows carry the model's optimistic-lock `version` even when
+  `Options.Fields` does not list it. `meta` still advertised the guard, but the
+  detail row omitted the column, so the SPA's edit body went out version-less,
+  the server guarded on the version it had just loaded inside the PATCH, and a
+  stale edit overwrote a concurrent one with 200 instead of a 409. The version
+  now rides on every row like the primary key, and the SPA keeps the loaded
+  value when it builds the edit body, whether or not `Options.Fields` lists the
+  column ([#696](https://github.com/gombit-dev/gombit/issues/696)).
 - `gombit dev --http` normalises the address it validates, instead of checking
   one value and passing another to the backend. A bare port (`8080`) now reaches
   `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 (`:99999`, `:-1`,
@@ -91,6 +99,16 @@ version.
   dev only fixes the copy it hands the child, so a `.env` value of
   `GOMBIT_HTTP_ADDR=8080` still fails outside dev
   ([#513](https://github.com/gombit-dev/gombit/issues/513)).
+- Admin string/text path IDs, admin string filters, and generated list
+  string/enum filters (`database.FilterEq` for `FilterString`) bind leading,
+  trailing, and whitespace-only values as sent without trimming them: requests
+  targeting a string key with surrounding whitespace (`/%20sku`, `?code=%20sku`)
+  match the intended row rather than the trimmed row (`sku`), and in generated
+  list handlers `?status=%20` filters for `" "` rather than returning all rows
+  while `?status=active%20` no longer matches `"active"`. Only an empty value
+  is treated as unsupplied; equality itself is up to the column's collation
+  (MySQL's default ignores case and accents)
+  ([#694](https://github.com/gombit-dev/gombit/issues/694)).
 
 ## [0.10.0] — 2026-11-21
 
