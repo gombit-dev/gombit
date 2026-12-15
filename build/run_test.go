@@ -270,9 +270,9 @@ func goexeCommand(t *testing.T, goexe string) CommandFunc {
 // so there it has to go through cmd.
 func echoCommand(s string) *exec.Cmd {
 	if runtime.GOOS == "windows" {
-		return exec.Command("cmd", "/c", "echo", s)
+		return exec.Command("cmd", "/c", "echo", s) // #nosec G204 -- test helper, fixed echo argv.
 	}
-	return exec.Command("echo", s)
+	return exec.Command("echo", s) // #nosec G204 -- test helper, fixed echo argv.
 }
 
 func TestRunDryRunDefaultOutUsesToolchainGOEXE(t *testing.T) {
