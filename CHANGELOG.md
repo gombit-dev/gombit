@@ -55,6 +55,15 @@ version.
   `--metrics-addr`: `gombit worker` waits 60s at the defaults instead of 58s
   (`framework.WorkerKillAfterFor`,
   [#684](https://github.com/gombit-dev/gombit/issues/684)).
+- The framework requires **Go 1.26.10** (`go 1.26.10` in `go.mod`, up from
+  `go 1.26.9`), which `github.com/danielgtaylor/huma/v2` v2.41.0 and
+  `ariga.io/atlas` v1.4.0 require, and `gombit new` pins it in a new app's
+  `go.mod`. An app that moves to this release gets its `go` line raised by
+  `go get` or `go mod tidy`: with the default `GOTOOLCHAIN=auto` the go
+  command downloads the toolchain, and with `GOTOOLCHAIN=local` (or in a
+  build image) Go 1.26.10 or later must be installed first. The benchmark
+  Docker images build with Go 1.26.10
+  ([#768](https://github.com/gombit-dev/gombit/pull/768)).
 
 ### Deprecated
 
