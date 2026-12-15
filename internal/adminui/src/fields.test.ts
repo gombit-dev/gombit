@@ -337,6 +337,22 @@ describe("edit round trip (issue #454)", () => {
     expect(editBody({ ...loaded }, loaded, { fields: versioned, version: "version" }).body).toEqual({ version: 3 });
   });
 
+  it("keeps the loaded version when no field lists it (issue #696)", () => {
+    // meta advertises the guard, but Options.Fields omits the column: the
+    // loaded row still has to carry it into the edit body, or the PATCH goes
+    // out version-less and a stale edit wins.
+    const balance = [f("balance", "integer")];
+    const loaded = rowToFormValues({ balance: 100, version: 1 }, balance, "version");
+    expect(loaded).toEqual({ balance: 100, version: 1 });
+    const { body } = editBody({ ...loaded, balance: 110 }, loaded, { fields: balance, version: "version" });
+    expect(body).toEqual({ balance: 110, version: 1 });
+    // An unchanged save still carries the guard.
+    expect(editBody({ ...loaded }, loaded, { fields: balance, version: "version" }).body).toEqual({ version: 1 });
+    // A row without the key (a create response, a model without the column)
+    // adds nothing.
+    expect(rowToFormValues({ balance: 100 }, balance, "version")).toEqual({ balance: 100 });
+  });
+
   it("treats a re-picked relation key as no change (issue #452 keeps the picker's strings)", () => {
     // An integer-keyed belongs_to and many_to_many load as numbers; the
     // picker emits the string ids of the same keys. That is no change, nor

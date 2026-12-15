@@ -12,6 +12,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
+- Admin rows carry the model's optimistic-lock `version` even when `Options.Fields` does not list it, so an edit sends it as loaded and a stale edit is a 409. (`admin-row-carries-version`, behavior, [#696](https://github.com/gombit-dev/gombit/issues/696))
+
 - `gombit dev --http` validates the address it hands the backend: a bare port (`8080`) reaches `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 is refused before anything starts. (`dev-http-addr-normalised`, cli, [#513](https://github.com/gombit-dev/gombit/issues/513))
 
   The check normalised only for itself and the child environment got

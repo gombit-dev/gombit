@@ -1700,6 +1700,11 @@ releases:
 
   - version: unreleased
     changes:
+      - id: admin-row-carries-version
+        kind: informational
+        area: behavior
+        summary: "Admin rows carry the model's optimistic-lock `version` even when `Options.Fields` does not list it, so an edit sends it as loaded and a stale edit is a 409."
+        refs: [696]
       - id: dev-http-addr-normalised
         kind: informational
         area: cli
