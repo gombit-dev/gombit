@@ -37,9 +37,8 @@ func redisClient(t *testing.T, addr, namespace string) *redis.Client {
 	}
 	t.Cleanup(func() {
 		ctx := context.Background()
-		iter := client.Scan(ctx, 0, "{"+namespace+":*", 100).Iterator()
-		for iter.Next(ctx) {
-			client.Del(ctx, iter.Val())
+		for key := range client.Scan(ctx, 0, "{"+namespace+":*", 100).Iterator().Vals(ctx) {
+			client.Del(ctx, key)
 		}
 		_ = client.Close()
 	})
