@@ -118,6 +118,43 @@ func TestIsNotNullViolation(t *testing.T) {
 	}
 }
 
+func TestIsCheckViolation(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "nil", err: nil, want: false},
+		{name: "ErrCheckConstraintViolated", err: gorm.ErrCheckConstraintViolated, want: true},
+		{name: "wrapped ErrCheckConstraintViolated", err: errors.Join(errors.New("wrap"), gorm.ErrCheckConstraintViolated), want: true},
+		{name: "sqlite check", err: errors.New("CHECK constraint failed: chk_booking_order"), want: true},
+		{name: "postgres check", err: errors.New(`ERROR: new row for relation "bookings" violates check constraint "chk_booking_order" (SQLSTATE 23514)`), want: true},
+		{name: "mysql check", err: errors.New("Error 3819 (HY000): Check constraint 'chk_booking_order' is violated."), want: true},
+		{name: "unique, not check", err: errors.New("UNIQUE constraint failed: widgets.sku"), want: false},
+		{name: "foreign key, not check", err: errors.New("FOREIGN KEY constraint failed"), want: false},
+		{name: "not null, not check", err: errors.New("NOT NULL constraint failed: widgets.name"), want: false},
+		{name: "no such table check_constraints", err: errors.New("no such table: check_constraints"), want: false},
+		{name: "ddl mentioning check constraint", err: errors.New("Cannot drop check constraint 'chk_booking_order'"), want: false},
+		{name: "generic", err: errors.New("connection refused"), want: false},
+		{name: "postgres 23514", err: &pgconn.PgError{Code: "23514", Message: `new row for relation "bookings" violates check constraint "chk_unique_code"`}, want: true},
+		{name: "postgres translated 23514", err: fmt.Errorf("%w: %w", gorm.ErrCheckConstraintViolated, &pgconn.PgError{Code: "23514", Message: `new row for relation "bookings" violates check constraint "chk_booking_order"`}), want: true},
+		{name: "postgres 42P01 check_constraints", err: &pgconn.PgError{Code: "42P01", Message: `relation "check_constraints" does not exist`}, want: false},
+		{name: "postgres 23505 mentioning check", err: &pgconn.PgError{Code: "23505", Message: `duplicate key value violates unique constraint "check_constraint_failed"`}, want: false},
+		{name: "mysql 3819", err: &mysqldriver.MySQLError{Number: 3819, Message: "Check constraint 'chk_booking_order' is violated."}, want: true},
+		{name: "mysql 3819 naming unique_code", err: &mysqldriver.MySQLError{Number: 3819, Message: "Check constraint 'chk_unique_code' is violated."}, want: true},
+		{name: "mysql 1062 mentioning check", err: &mysqldriver.MySQLError{Number: 1062, Message: "Duplicate entry 'CHECK constraint failed' for key 'widgets.sku'"}, want: false},
+		{name: "flattened ErrCheckConstraintViolated, tx done", err: fmt.Errorf("%v; %w", gorm.ErrCheckConstraintViolated, sql.ErrTxDone), want: true},
+		{name: "flattened ErrDuplicatedKey", err: fmt.Errorf("%v; %w", gorm.ErrDuplicatedKey, sql.ErrTxDone), want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsCheckViolation(tt.err); got != tt.want {
+				t.Fatalf("IsCheckViolation(%v) = %v, want %v", tt.err, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestMapLoadError(t *testing.T) {
 	ctx := context.Background()
 	tests := []struct {
@@ -154,6 +191,10 @@ func TestMapPersistError(t *testing.T) {
 		{name: "sqlite foreign key", err: errors.New("FOREIGN KEY constraint failed"), wantStatus: http.StatusUnprocessableEntity, wantCode: contract.CodeValidationError},
 		{name: "ErrForeignKeyViolated", err: gorm.ErrForeignKeyViolated, wantStatus: http.StatusUnprocessableEntity, wantCode: contract.CodeValidationError},
 		{name: "sqlite not null", err: errors.New("NOT NULL constraint failed: widgets.name"), wantStatus: http.StatusUnprocessableEntity, wantCode: contract.CodeValidationError},
+		{name: "sqlite check", err: errors.New("CHECK constraint failed: chk_booking_order"), wantStatus: http.StatusUnprocessableEntity, wantCode: contract.CodeValidationError},
+		{name: "ErrCheckConstraintViolated", err: gorm.ErrCheckConstraintViolated, wantStatus: http.StatusUnprocessableEntity, wantCode: contract.CodeValidationError},
+		{name: "postgres 23514 check", err: &pgconn.PgError{Code: "23514", Message: `new row for relation "bookings" violates check constraint "chk_booking_order"`}, wantStatus: http.StatusUnprocessableEntity, wantCode: contract.CodeValidationError},
+		{name: "mysql 3819 check", err: &mysqldriver.MySQLError{Number: 3819, Message: "Check constraint 'chk_booking_order' is violated."}, wantStatus: http.StatusUnprocessableEntity, wantCode: contract.CodeValidationError},
 		{name: "no such table", err: errors.New("no such table: widgets"), wantStatus: http.StatusInternalServerError, wantCode: "internal"},
 		{name: "not found", err: gorm.ErrRecordNotFound, wantStatus: http.StatusInternalServerError, wantCode: "internal"},
 	}
@@ -313,7 +354,7 @@ func TestDriverConstraintSQLiteCodes(t *testing.T) {
 		{"not null 1299, unique wording", fakeSQLiteError{19, 1299, "UNIQUE constraint failed: t.unique_code"}, constraintNotNull},
 		{"RESTRICT 1811", fakeSQLiteError{19, 1811, "FOREIGN KEY constraint failed"}, constraintForeignKey},
 		{"app trigger 1811", fakeSQLiteError{19, 1811, "duplicate entry: UNIQUE constraint failed"}, constraintOther},
-		{"check 275", fakeSQLiteError{19, 275, "CHECK constraint failed: unique_code"}, constraintOther},
+		{"check 275", fakeSQLiteError{19, 275, "CHECK constraint failed: unique_code"}, constraintCheck},
 		{"wrapped unique 2067", fmt.Errorf("create: %w", fakeSQLiteError{19, 2067, "UNIQUE constraint failed: widgets.sku"}), constraintUnique},
 	}
 	for _, tt := range tests {
@@ -330,6 +371,9 @@ func TestDriverConstraintSQLiteCodes(t *testing.T) {
 			}
 			if got, want := IsNotNullViolation(tt.err), tt.want == constraintNotNull; got != want {
 				t.Errorf("IsNotNullViolation = %v, want %v", got, want)
+			}
+			if got, want := IsCheckViolation(tt.err), tt.want == constraintCheck; got != want {
+				t.Errorf("IsCheckViolation = %v, want %v", got, want)
 			}
 		})
 	}
@@ -359,6 +403,63 @@ func TestMapPersistErrorSQLiteNotNullOnUniqueNamedColumn(t *testing.T) {
 	}
 	mapped := MapPersistError(context.Background(), err, "resource already exists", "persist code")
 	assertMapped(t, mapped, err, http.StatusUnprocessableEntity, contract.CodeValidationError)
+}
+
+func TestMapPersistErrorSQLiteCheckConstraint(t *testing.T) {
+	db := openSQLite(t)
+	type checkBooking struct {
+		ID         uint `gorm:"primaryKey"`
+		StartAt    int64
+		EndAt      int64  `gorm:"check:chk_booking_order,end_at > start_at"`
+		Age        int    `gorm:"check:age >= 0 AND age <= 150"`
+		UniqueCode string `gorm:"check:chk_unique_code,unique_code <> ''"`
+	}
+	if err := db.AutoMigrate(&checkBooking{}); err != nil {
+		t.Fatalf("AutoMigrate() error = %v", err)
+	}
+
+	t.Run("create cross-field check", func(t *testing.T) {
+		err := db.Create(&checkBooking{StartAt: 10, EndAt: 5, Age: 20, UniqueCode: "ok"}).Error
+		if err == nil {
+			t.Fatal("Create() error = nil, want CHECK violation")
+		}
+		mapped := MapPersistError(context.Background(), err, "resource already exists", "create booking")
+		assertMapped(t, mapped, err, http.StatusUnprocessableEntity, contract.CodeValidationError)
+	})
+
+	t.Run("create range check", func(t *testing.T) {
+		err := db.Create(&checkBooking{StartAt: 1, EndAt: 2, Age: -1, UniqueCode: "ok"}).Error
+		if err == nil {
+			t.Fatal("Create() error = nil, want CHECK violation")
+		}
+		mapped := MapPersistError(context.Background(), err, "resource already exists", "create booking")
+		assertMapped(t, mapped, err, http.StatusUnprocessableEntity, contract.CodeValidationError)
+	})
+
+	t.Run("create check naming unique_code", func(t *testing.T) {
+		err := db.Create(&checkBooking{StartAt: 1, EndAt: 2, Age: 20, UniqueCode: ""}).Error
+		if err == nil {
+			t.Fatal("Create() error = nil, want CHECK violation")
+		}
+		if IsUniqueViolation(err) {
+			t.Fatalf("IsUniqueViolation(%v) = true, want false", err)
+		}
+		mapped := MapPersistError(context.Background(), err, "resource already exists", "create booking")
+		assertMapped(t, mapped, err, http.StatusUnprocessableEntity, contract.CodeValidationError)
+	})
+
+	t.Run("update check", func(t *testing.T) {
+		row := checkBooking{StartAt: 10, EndAt: 20, Age: 20, UniqueCode: "ok"}
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatalf("Create() valid row error = %v", err)
+		}
+		err := db.Model(&row).Updates(map[string]any{"end_at": 5}).Error
+		if err == nil {
+			t.Fatal("Updates() error = nil, want CHECK violation")
+		}
+		mapped := MapPersistError(context.Background(), err, "resource already exists", "update booking")
+		assertMapped(t, mapped, err, http.StatusUnprocessableEntity, contract.CodeValidationError)
+	})
 }
 
 func assertMapped(t *testing.T, got error, original error, wantStatus int, wantCode string) {

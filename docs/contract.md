@@ -118,7 +118,10 @@ keys. One direction means one index on `(price, id)` serves both `price` and
 uncoercible filter value returns a D10 `validation_error` (422). The shared
 primitives live in `database` (`FilterEq`, `Search`, `Ordering` / `ParseOrdering`)
 and are the same behavior — and now the same code — the admin data plane applies.
-Filter values are exact-match to start; ranges/operators come later.
+Filter values are exact-match to start; ranges/operators come later. String and
+enum filters bind the value as sent, whitespace included, without trimming
+(only an empty value means "not supplied"); equality is up to the column's
+collation, and MySQL's default ignores case and accents.
 
 ### List query: numeric aggregates
 
@@ -292,7 +295,7 @@ plane) go through `database.MapLoadError` / `database.MapPersistError`:
 | --- | --- | --- |
 | Missing row (`gorm.ErrRecordNotFound`) | `not_found` | 404 |
 | Unique / duplicate key | `conflict` | 409 |
-| A value the database refuses as data (out of range, too long, a NUL byte; [`docs/database.md`](database.md#error-mapping)) | `validation_error` | 422 |
+| Foreign-key, NOT NULL, or CHECK constraint violation, or a value the database refuses as data (out of range, too long, a NUL byte; [`docs/database.md`](database.md#error-mapping)) | `validation_error` | 422 |
 | Any other database error | `internal` | 500 |
 
 `database.IsUniqueViolation` is the portable detector (`gorm.ErrDuplicatedKey`

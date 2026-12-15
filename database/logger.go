@@ -27,8 +27,9 @@ const SlowQueryThreshold = 200 * time.Millisecond
 //
 //   - a statement that succeeds, finds nothing (gorm.ErrRecordNotFound), or
 //     fails with a client error the API answers with a 4xx, identified by
-//     the driver's code (a unique, foreign-key or NOT NULL violation) or a
-//     model Validate error, is logged at debug: it is normal traffic;
+//     the driver's code (a unique, foreign-key, NOT NULL or CHECK constraint
+//     violation) or a model Validate error, is logged at debug: it is normal
+//     traffic;
 //   - a slow statement (SlowQueryThreshold) at warn;
 //   - any other failed statement at error.
 //
@@ -140,11 +141,12 @@ func (zapLogger) ParamsFilter(_ context.Context, sql string, _ ...any) (string, 
 
 // isClientWriteError reports whether err is, by a structured signal, one
 // MapPersistError or MapDeleteError answers with a 4xx: a failed Validate
-// hook, a unique or foreign-key violation translated to gorm's sentinels by
-// TranslateError, or a unique, foreign-key or NOT NULL violation by the
-// driver's own code (driverConstraint), which covers the codes gorm's
-// translators leave alone (MySQL 1586, 1216, 1217; SQLite's ON DELETE RESTRICT
-// refusal) and NOT NULL, which none translates.
+// hook, a unique, foreign-key or CHECK constraint violation translated to
+// gorm's sentinels by TranslateError, or a unique, foreign-key, NOT NULL or
+// CHECK violation by the driver's own code (driverConstraint), which covers
+// the codes gorm's translators leave alone (MySQL 1586, 1216, 1217, 3819;
+// SQLite's CHECK 275 and ON DELETE RESTRICT 1811 refusals) and NOT NULL, which
+// none translates.
 //
 // It deliberately never matches error text. The logger applies it to every
 // statement, reads and DDL included, and text such as "no such table:
@@ -157,12 +159,13 @@ func isClientWriteError(err error) bool {
 	return errors.As(err, &ve) ||
 		errors.Is(err, gorm.ErrDuplicatedKey) ||
 		errors.Is(err, gorm.ErrForeignKeyViolated) ||
+		errors.Is(err, gorm.ErrCheckConstraintViolated) ||
 		isConstraintViolationCode(err)
 }
 
-// isConstraintViolationCode reports a unique, foreign-key or NOT NULL
-// violation by the driver's error code alone (driverConstraint), never by its
-// text.
+// isConstraintViolationCode reports a unique, foreign-key, NOT NULL or CHECK
+// constraint violation by the driver's error code alone (driverConstraint),
+// never by its text.
 func isConstraintViolationCode(err error) bool {
 	kind, ok := driverConstraint(err)
 	return ok && kind != constraintOther
