@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -220,7 +221,8 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 	// per-project .env written by gombit new — that swaps the random JWT secret
 	// for the development placeholder production rejects. The goldens pin each
 	// file's bytes; this pins the rule across all four files, which no single
-	// golden can do.
+	// golden can do. Match sentences after joining wrapped lines, and require
+	// the negation and the example name in the same sentence.
 	dotEnvDocs := map[string]string{
 		"README.md":        appReadme,
 		"config/README.md": readFile(t, filepath.Join(dest, "config", "README.md")),
@@ -228,14 +230,21 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 		".env":             readFile(t, filepath.Join(dest, ".env")),
 	}
 	for name, body := range dotEnvDocs {
-		for _, line := range strings.Split(body, "\n") {
-			lower := strings.ToLower(line)
-			if strings.Contains(lower, "copy") && strings.Contains(lower, ".env.example") &&
-				!strings.Contains(lower, "not") {
-				t.Fatalf("%s tells apps to copy .env.example over .env: %q", name, line)
+		warned := false
+		for _, sentence := range dotEnvSentences(body) {
+			copyInstruction := dotEnvCopy.MatchString(sentence) &&
+				(strings.Contains(sentence, ".env.example") ||
+					((name == ".env.example" || name == ".env") &&
+						(strings.Contains(sentence, ".env") || strings.Contains(sentence, "this file"))))
+			if copyInstruction && !dotEnvNegated.MatchString(sentence) {
+				t.Fatalf("%s tells apps to copy .env.example over .env: %q", name, sentence)
+			}
+			if strings.Contains(sentence, "do not copy") &&
+				(strings.Contains(sentence, ".env.example") || strings.Contains(sentence, "this file")) {
+				warned = true
 			}
 		}
-		if !strings.Contains(strings.ToLower(body), "do not copy") {
+		if !warned {
 			t.Fatalf("%s must warn not to copy .env.example over the generated .env JWT secret", name)
 		}
 	}
@@ -1039,6 +1048,27 @@ func jwtSecretFromDotEnv(t *testing.T, dotenv string) string {
 	}
 	t.Fatal(".env missing GOMBIT_JWT_SECRET")
 	return ""
+}
+
+var (
+	dotEnvSentenceBreak = regexp.MustCompile(`[.!?]\s+`)
+	dotEnvCopy          = regexp.MustCompile(`\bcopy\b|\bcp\b`)
+	dotEnvNegated       = regexp.MustCompile(`\b(?:not|never)\b|don['’]t`)
+)
+
+// dotEnvSentences normalises a generated doc for the #742 rule: drop comment
+// markers, join wrapped lines, lower-case, then split into sentences.
+func dotEnvSentences(body string) []string {
+	var joined strings.Builder
+	for _, raw := range strings.Split(body, "\n") {
+		line := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "#"))
+		if line == "" {
+			continue
+		}
+		joined.WriteString(line)
+		joined.WriteByte(' ')
+	}
+	return dotEnvSentenceBreak.Split(strings.ToLower(joined.String()), -1)
 }
 
 func readFile(t *testing.T, path string) string {
