@@ -91,6 +91,14 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   settings, so it understates the stop time of an app that declares
   longer ones. It keeps working.
 
+- The framework requires Go 1.26.10 (`go 1.26.10` in go.mod), and `gombit new` pins it. (`go-1-26-10`, dependency, [#768](https://github.com/gombit-dev/gombit/issues/768))
+
+  huma v2.41.0 and atlas v1.4.0 require it. An app's `go` line is
+  raised to 1.26.10 by `go get` or `go mod tidy` when it moves to
+  this release. With the default `GOTOOLCHAIN=auto` the go command
+  downloads that toolchain; with `GOTOOLCHAIN=local`, or in a build
+  image, install Go 1.26.10 or later first.
+
 ## v0.10.0
 
 ### Manual: action required
