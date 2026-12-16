@@ -12,6 +12,25 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
+- Huma-registered root-API operations use the framework's 8MiB default body limit, and Huma-generated 413 responses use `payload_too_large`; Hidden, huma.NewGroup and documented-multipart operations are exceptions. (`huma-body-limit-default`, behavior, [#499](https://github.com/gombit-dev/gombit/issues/499))
+
+  `contract.HumaConfigFor` raises Huma's default 1MiB per-operation
+  `MaxBodyBytes` to 8MiB (`contract.MaxRequestBodyBytes`) for root-API
+  operations that are not Hidden, so typed routes match the Gin JSON
+  body-limit middleware. For non-multipart operations an explicitly
+  configured 1MiB limit is indistinguishable from that default and is
+  raised as well; an operation whose documented request body includes
+  `multipart/form-data` is left alone, preserving a real multipart
+  1MiB upload cap and also leaving a non-multipart RawBody documented
+  as multipart on Huma's 1MiB default. Other explicit limits remain. A
+  hidden operation keeps Huma's 1MiB default. For an operation
+  registered through `huma.NewGroup`, the OpenAPI record is raised to
+  8MiB but the handler keeps 1MiB; set `MaxBodyBytes` explicitly there
+  and on documented-multipart operations with a non-multipart RawBody.
+  Huma applies this per-operation limit to non-multipart body types. A
+  Huma 413 now carries `error.code` `payload_too_large` instead of
+  `request_entity_too_large`.
+
 - Admin rows carry the model's optimistic-lock `version` even when `Options.Fields` does not list it, so an edit sends it as loaded and a stale edit is a 409. (`admin-row-carries-version`, behavior, [#696](https://github.com/gombit-dev/gombit/issues/696))
 
 - `gombit dev --http` validates the address it hands the backend: a bare port (`8080`) reaches `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 is refused before anything starts. (`dev-http-addr-normalised`, cli, [#513](https://github.com/gombit-dev/gombit/issues/513))
