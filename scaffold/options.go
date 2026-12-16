@@ -29,7 +29,7 @@ const (
 	// DefaultModulePrefix is the module path used when --module is omitted.
 	DefaultModulePrefix = "github.com/example"
 
-	generatedGoVersion = "1.26.9"
+	generatedGoVersion = "1.26.10"
 )
 
 var (

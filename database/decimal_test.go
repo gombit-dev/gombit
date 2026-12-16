@@ -362,9 +362,18 @@ func TestDecimalGuardRefusesUnboundedSizeQuickly(t *testing.T) {
 			return nil
 		}
 	}
+	// hostileDecimal builds the value directly: shopspring/decimal v1.5+
+	// refuses to parse an exponent beyond MaxDecodeExponent, but a value built
+	// in code (decimal.New, Shift) still reaches the guard unbounded.
+	hostileDecimal := map[string]decimal.Decimal{
+		"1e1000000000":  decimal.New(1, 1000000000),
+		"0e1000000000":  decimal.New(0, 1000000000),
+		"-0e999999999":  decimal.New(0, 999999999),
+		"0e-1000000000": decimal.New(0, -1000000000),
+	}
 	// A zero coefficient is no cheaper: formatting rescales to the exponent.
 	for _, value := range []string{"1e1000000000", "0e1000000000", "-0e999999999", "0e-1000000000"} {
-		hostile := decimal.RequireFromString(value)
+		hostile := hostileDecimal[value]
 		for _, c := range []struct{ precision, scale int }{{0, 0}, {19, 4}} {
 			if got := within("DecimalStorageProblem", func() error {
 				if msg := DecimalStorageProblem(hostile, c.precision, c.scale, false); msg != "" {
@@ -390,7 +399,7 @@ func TestDecimalGuardRefusesUnboundedSizeQuickly(t *testing.T) {
 		}
 		// A typed decimal with a huge exponent reaches the guard the same way.
 		err = within("create typed "+value, func() error {
-			return db.Create(&decimalRow{Amount: types.Decimal{Decimal: decimal.RequireFromString(value)}}).Error
+			return db.Create(&decimalRow{Amount: types.Decimal{Decimal: hostileDecimal[value]}}).Error
 		})
 		if !errors.As(err, &ve) {
 			t.Fatalf("create with typed %s: error = %v, want a *ValidationError", value, err)
