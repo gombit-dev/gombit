@@ -1930,8 +1930,11 @@ releases:
           Go's minimal version selection moves an app's build to them with the
           framework upgrade.
         refs: [759, 761]
+
+  - version: unreleased
+    changes:
       - id: admin-slash-in-string-key
-        kind: informational
+        kind: manual
         area: behavior
         summary: "The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; a field default or a model hook that builds such keys must change, and rows already stored need cleanup, not an upgrade step."
         details: |
