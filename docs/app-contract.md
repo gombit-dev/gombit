@@ -19,7 +19,7 @@ gombit contract app --dir ./path/to/project
 ```json
 {
   "contract_version": 1,
-  "framework": { "name": "gombit", "version": "v0.11.0" },
+  "framework": { "name": "gombit", "version": "v0.10.1" },
   "build": { "command": "gombit build --embed", "artifact": "bin/server" },
   "runtime": {
     "http_port": 8080,
@@ -36,7 +36,7 @@ gombit contract app --dir ./path/to/project
 ```
 
 That is an app on the `redis` jobs driver at the default shutdown settings,
-projected by the gombit of the release it runs (`v0.11.0` here). An app on
+projected by the gombit of the release it runs (`v0.10.1` here). An app on
 `sync` or `memory` lists the `web` process alone. Projected by any other
 gombit, the contract leaves `processes` and `redis` out: see
 [Projecting with the app's release](#projecting-with-the-apps-release).
@@ -116,7 +116,7 @@ A host projects each app with that app's release:
 
 ```bash
 go run ./cmd/gombit contract app       # in a gombit new application
-go run github.com/gombit-dev/gombit/cmd/gombit@v0.11.0 contract app
+go run github.com/gombit-dev/gombit/cmd/gombit@v0.10.1 contract app
 ```
 
 The second form works for any app: substitute its `framework.version`.

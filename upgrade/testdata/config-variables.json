@@ -1,5 +1,5 @@
 {
-  "version": "v0.10.0",
+  "version": "v0.10.1",
   "variables": [
     {
       "name": "GOMBIT_API_PREFIX",
@@ -219,6 +219,34 @@
       "production_default": "default"
     },
     {
+      "name": "GOMBIT_JOBS_WORKER_CONCURRENCY",
+      "secret": false,
+      "default": "1",
+      "test_default": "1",
+      "production_default": "1"
+    },
+    {
+      "name": "GOMBIT_JOBS_WORKER_LEASE",
+      "secret": false,
+      "default": "5m0s",
+      "test_default": "5m0s",
+      "production_default": "5m0s"
+    },
+    {
+      "name": "GOMBIT_JOBS_WORKER_QUEUES",
+      "secret": false,
+      "default": "",
+      "test_default": "",
+      "production_default": ""
+    },
+    {
+      "name": "GOMBIT_JOBS_WORKER_SHUTDOWN_TIMEOUT",
+      "secret": false,
+      "default": "30s",
+      "test_default": "30s",
+      "production_default": "30s"
+    },
+    {
       "name": "GOMBIT_JWT_ACCESS_TTL",
       "secret": false,
       "default": "15m0s",
@@ -322,6 +350,20 @@
       "default": "false",
       "test_default": "false",
       "production_default": "false"
+    },
+    {
+      "name": "GOMBIT_SHUTDOWN_DRAIN_DELAY",
+      "secret": false,
+      "default": "0",
+      "test_default": "0",
+      "production_default": "0"
+    },
+    {
+      "name": "GOMBIT_SHUTDOWN_TIMEOUT",
+      "secret": false,
+      "default": "10s",
+      "test_default": "10s",
+      "production_default": "10s"
     },
     {
       "name": "GOMBIT_STORAGE_DRIVER",

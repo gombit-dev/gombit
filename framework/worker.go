@@ -318,7 +318,7 @@ func WorkerKillAfterFor(cfg config.Config, args []string) time.Duration {
 
 // WorkerKillAfter is WorkerKillAfterFor at gombit's default configuration.
 //
-// Deprecated: since v0.11.0, use WorkerKillAfterFor with the app's config:
+// Deprecated: since v0.10.1, use WorkerKillAfterFor with the app's config:
 // the app's declared worker and shutdown settings change the figure, and
 // WorkerKillAfter counts gombit's defaults instead.
 func WorkerKillAfter(args []string) time.Duration {
