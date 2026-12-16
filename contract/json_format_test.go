@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -30,6 +31,21 @@ func TestJSONFormatWritesWhatHumasDefaultWrites(t *testing.T) {
 	}
 	if got.String() != want.String() {
 		t.Fatalf("JSONFormat wrote %q, Huma's default %q", got.String(), want.String())
+	}
+}
+
+// Decoding must stay Huma's own, so a check Huma adds to its JSON unmarshaller
+// (2.41.0 refuses duplicate object keys) reaches Gombit apps instead of being
+// lost behind a Gombit-specific decoder.
+func TestJSONFormatDecodesWithHumasUnmarshaller(t *testing.T) {
+	got := reflect.ValueOf(JSONFormat(nil).Unmarshal).Pointer()
+	want := reflect.ValueOf(huma.DefaultJSONFormat.Unmarshal).Pointer()
+	if got != want {
+		t.Fatal("JSONFormat.Unmarshal is not huma.DefaultJSONFormat.Unmarshal")
+	}
+	var v any
+	if err := JSONFormat(nil).Unmarshal([]byte(`{"a":{"b":1},"a":{"c":2}}`), &v); err == nil {
+		t.Fatal("a body with a duplicate key decoded without error")
 	}
 }
 
