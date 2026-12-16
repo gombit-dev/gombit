@@ -304,3 +304,53 @@ func TestOpenAPIUsesD10ErrorSchema(t *testing.T) {
 		t.Fatalf("OpenAPI still advertises application/problem+json")
 	}
 }
+
+// A body huma 2.41.0 refuses is refused through Gombit's JSON format too, and
+// the handler never runs: a duplicate key (the struct decode would merge a
+// repeated nested object, so the handler saw values validation never did) and
+// a key matching a property only case-insensitively, which is now validated
+// against that property's schema.
+func TestValidationRefusesBodiesHidingUnvalidatedValues(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for name, body := range map[string]string{
+		"nested duplicate key":       `{"profile":{"role":"admin","name":"waytoolong"},"profile":{"name":"ok"}}`,
+		"top-level duplicate key":    `{"role":"user","role":"admin"}`,
+		"case-insensitive duplicate": `{"role":"user","Role":"admin"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			router := gin.New()
+			api := humagin.New(router, contract.HumaConfig("contract-test", "0.0.0"))
+			type profile struct {
+				Name string `json:"name,omitempty" maxLength:"3"`
+				Role string `json:"role,omitempty" enum:"user"`
+			}
+			type input struct {
+				Body struct {
+					Profile *profile `json:"profile,omitempty"`
+					Role    string   `json:"role,omitempty" enum:"user"`
+				}
+			}
+			called := false
+			huma.Register(api, huma.Operation{
+				OperationID: "update-profile",
+				Method:      http.MethodPost,
+				Path:        "/profile",
+			}, func(ctx context.Context, in *input) (*struct{}, error) {
+				called = true
+				return nil, nil
+			})
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/profile", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(rec, req)
+
+			if called {
+				t.Fatalf("handler ran on %s (status %d)", body, rec.Code)
+			}
+			if rec.Code < 400 || rec.Code >= 500 {
+				t.Fatalf("status = %d, want a 4xx; body: %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}

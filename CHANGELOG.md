@@ -64,6 +64,16 @@ version.
   build image) Go 1.26.10 or later must be installed first. The benchmark
   Docker images build with Go 1.26.10
   ([#768](https://github.com/gombit-dev/gombit/pull/768)).
+- A JSON request body is refused with a 422 `validation_error`, before the
+  handler runs, when it repeats an object key (`{"a":{...},"a":{...}}`), or
+  holds a key that matches a property only case-insensitively and fails that
+  property's validation (`{"role":"user","Role":"admin"}`). Validation saw
+  only the last duplicate while decoding into the input struct merged them,
+  so a repeated nested object could hand the handler values that were never
+  validated. Both bodies were accepted before. `contract.JSONFormat` now
+  decodes with Huma's own unmarshaller, so it gets the duplicate-key check
+  huma v2.41.0 added instead of overriding it with `encoding/json`
+  ([#768](https://github.com/gombit-dev/gombit/pull/768)).
 
 ### Deprecated
 

@@ -126,6 +126,16 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   downloads that toolchain; with `GOTOOLCHAIN=local`, or in a build
   image, install Go 1.26.10 or later first.
 
+- A JSON request body that repeats an object key, or has a key matching a property only case-insensitively that fails its validation, is refused with a 422 `validation_error` before the handler runs. (`json-body-duplicate-keys-refused`, security, [#768](https://github.com/gombit-dev/gombit/issues/768))
+
+  Validation saw only the last of a repeated key while decoding into
+  the input struct merged them, so a repeated nested object could hand
+  the handler values that were never validated. `contract.JSONFormat`
+  decodes with Huma's own unmarshaller now, which refuses duplicate
+  keys, and huma v2.41.0 validates every key that matches a property
+  case-insensitively. A client that sent either kind of body, which
+  was accepted before, gets a 422 now.
+
 ## v0.10.0
 
 ### Manual: action required
