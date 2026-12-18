@@ -194,8 +194,11 @@ gombit client generate --spec openapi.json
 gombit dev
 ```
 
-`gombit make resource` honors `ui:` in `gombit.yaml`. Default (`minimal`
-or missing) stays headless; `ui: mui` emits MUI Table/TextField pages.
+`gombit make resource` reads `ui:` in `gombit.yaml`. The `minimal` preset
+stays headless and is also used when the setting is empty or missing.
+The `mui` preset emits MUI Table/TextField pages. An unknown preset or
+malformed YAML stops the command, including `--dry-run`, before any files
+are written.
 
 A `file` or `image` field gets a file input in the generated form. On
 submit, the form asks the field's upload operation for a grant, sends the
