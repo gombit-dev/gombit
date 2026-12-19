@@ -10,6 +10,14 @@ version.
 
 ## [Unreleased]
 
+### Fixed
+
+- `gombit make resource` reads the UI preset as YAML, preserving MUI when
+  `ui: mui` has an inline comment. Unknown presets and malformed
+  `gombit.yaml` files are reported before generation ([#735](https://github.com/gombit-dev/gombit/issues/735)).
+
+## [0.10.1] — 2026-12-16
+
 ### Added
 
 - [The app's processes](docs/app-contract.md#processes) in the application
@@ -74,6 +82,31 @@ version.
   decodes with Huma's own unmarshaller, so it gets the duplicate-key check
   huma v2.41.0 added instead of overriding it with `encoding/json`
   ([#768](https://github.com/gombit-dev/gombit/pull/768)).
+- The framework requires newer dependencies; Go's minimal version selection
+  moves an app's build to them with the framework upgrade:
+  `github.com/golang-jwt/jwt/v5` v5.4.0, which rejects a token with a line
+  break in any segment, treats `exp: 0` in `MapClaims` as expired and returns
+  `ErrInvalidType` for a mistyped `aud`; `github.com/shopspring/decimal`
+  v1.6.0 (decimal model fields), which refuses to decode exponents above
+  10000, rounds `Pow` and `Ln` correctly and changes other edge behavior (see
+  its [changelog](https://github.com/shopspring/decimal/blob/v1.6.0/CHANGELOG.md));
+  the AWS SDK for Go v2 (the S3 storage driver) at
+  `github.com/aws/aws-sdk-go-v2` v1.48.2, `/service/s3` v1.116.2 and
+  `github.com/aws/smithy-go` v1.28.11; `ariga.io/atlas` v1.4.0;
+  `github.com/danielgtaylor/huma/v2` v2.41.0;
+  `github.com/redis/go-redis/v9` v9.24.1;
+  `github.com/pb33f/libopenapi-validator` v0.16.5 and
+  `github.com/pb33f/libopenapi` v0.43.2; and `golang.org/x/crypto` v0.59.0,
+  `golang.org/x/net` v0.63.0 and `golang.org/x/oauth2` v0.38.0
+  ([#757](https://github.com/gombit-dev/gombit/pull/757),
+  [#758](https://github.com/gombit-dev/gombit/pull/758),
+  [#759](https://github.com/gombit-dev/gombit/pull/759),
+  [#760](https://github.com/gombit-dev/gombit/pull/760),
+  [#761](https://github.com/gombit-dev/gombit/pull/761),
+  [#767](https://github.com/gombit-dev/gombit/pull/767),
+  [#768](https://github.com/gombit-dev/gombit/pull/768),
+  [#769](https://github.com/gombit-dev/gombit/pull/769),
+  [#782](https://github.com/gombit-dev/gombit/pull/782)).
 
 ### Deprecated
 
@@ -83,9 +116,6 @@ version.
 
 ### Fixed
 
-- `gombit make resource` reads the UI preset as YAML, preserving MUI when
-  `ui: mui` has an inline comment. Unknown presets and malformed
-  `gombit.yaml` files are reported before generation ([#735](https://github.com/gombit-dev/gombit/issues/735)).
 - A CHECK constraint violation on create or update (from a custom `check:` tag
   or the bounds `gombit make resource` emits for `min=` / `max=`) now answers
   `422 validation_error` through `database.MapPersistError` instead of `500
@@ -2572,7 +2602,8 @@ First tagged release. Milestones M0–M5 plus ADMIN-1 through ADMIN-3.
   multi-tenancy, i18n — are **not** included. See
   [the build plan](docs/GOMBIT_BUILD_PLAN.md).
 
-[Unreleased]: https://github.com/gombit-dev/gombit/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/gombit-dev/gombit/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/gombit-dev/gombit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/gombit-dev/gombit/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/gombit-dev/gombit/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/gombit-dev/gombit/compare/v0.7.1...v0.8.0

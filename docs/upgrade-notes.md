@@ -14,6 +14,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - `gombit make resource` reads the UI preset as YAML. Unknown presets or malformed `gombit.yaml` stop the command before it writes files. (`resource-ui-preset-yaml`, cli, [#735](https://github.com/gombit-dev/gombit/issues/735))
 
+## v0.10.1
+
+### Informational
+
 - Admin rows carry the model's optimistic-lock `version` even when `Options.Fields` does not list it, so an edit sends it as loaded and a stale edit is a 409. (`admin-row-carries-version`, behavior, [#696](https://github.com/gombit-dev/gombit/issues/696))
 
 - `gombit dev --http` validates the address it hands the backend: a bare port (`8080`) reaches `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 is refused before anything starts. (`dev-http-addr-normalised`, cli, [#513](https://github.com/gombit-dev/gombit/issues/513))
@@ -137,6 +141,45 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   keys, and huma v2.41.0 validates every key that matches a property
   case-insensitively. A client that sent either kind of body, which
   was accepted before, gets a 422 now.
+
+- The framework requires `github.com/golang-jwt/jwt/v5` v5.4.0, which rejects some tokens earlier versions accepted. (`golang-jwt-v5-4-0`, dependency, [#782](https://github.com/gombit-dev/gombit/issues/782))
+
+  jwt v5.4.0 rejects a token with a line break (CR or LF) in any
+  segment as malformed, treats `exp: 0` in `MapClaims` as expired
+  instead of absent, and returns `ErrInvalidType` for an `aud` claim
+  of the wrong type in `MapClaims`. Go's minimal version selection
+  moves an app's build to it with the framework upgrade.
+
+- The framework requires `github.com/shopspring/decimal` v1.6.0 (decimal model fields), up from v1.4.0, which changes some decimal behavior. (`shopspring-decimal-v1-6-0`, dependency, [#758](https://github.com/gombit-dev/gombit/issues/758))
+
+  Decoding (JSON, text, SQL) refuses exponents above
+  `decimal.MaxDecodeExponent` (10000). `Pow` and `Ln` round correctly,
+  so some results differ from v1.4.0, and `Truncate` accepts negative
+  precision. `RoundUp`, `RoundDown`, `RoundCeil` and `RoundFloor`
+  always return exponent `-places`. `%#v` and verbs such as `%d`
+  format a `Decimal` differently. An app that computes with decimals
+  should read the
+  [decimal changelog](https://github.com/shopspring/decimal/blob/v1.6.0/CHANGELOG.md).
+
+- The framework requires newer AWS SDK for Go v2 modules (the S3 storage driver): `github.com/aws/aws-sdk-go-v2` v1.48.2, `/service/s3` v1.116.2 and `github.com/aws/smithy-go` v1.28.11. (`aws-sdk-v1-48-2`, dependency, [#769](https://github.com/gombit-dev/gombit/issues/769))
+
+  Go's minimal version selection moves an app's build to them with the
+  framework upgrade.
+
+- The framework requires `ariga.io/atlas` v1.4.0, `github.com/danielgtaylor/huma/v2` v2.41.0 and `github.com/redis/go-redis/v9` v9.24.1. (`atlas-huma-go-redis-updates`, dependency, [#757](https://github.com/gombit-dev/gombit/issues/757), [#767](https://github.com/gombit-dev/gombit/issues/767), [#768](https://github.com/gombit-dev/gombit/issues/768))
+
+  Go's minimal version selection moves an app's build to them with the
+  framework upgrade.
+
+- The framework requires `github.com/pb33f/libopenapi-validator` v0.16.5 and `github.com/pb33f/libopenapi` v0.43.2. (`libopenapi-validator-v0-16-5`, dependency, [#760](https://github.com/gombit-dev/gombit/issues/760))
+
+  Go's minimal version selection moves an app's build to them with the
+  framework upgrade.
+
+- The framework requires newer `golang.org/x` modules: `crypto` v0.59.0, `net` v0.63.0 and `oauth2` v0.38.0. (`golang-x-net-crypto-oauth2-updates`, dependency, [#759](https://github.com/gombit-dev/gombit/issues/759), [#761](https://github.com/gombit-dev/gombit/issues/761))
+
+  Go's minimal version selection moves an app's build to them with the
+  framework upgrade.
 
 ## v0.10.0
 
