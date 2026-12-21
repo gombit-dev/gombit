@@ -3,7 +3,7 @@
 [![CI](https://github.com/gombit-dev/gombit/actions/workflows/ci.yml/badge.svg)](https://github.com/gombit-dev/gombit/actions/workflows/ci.yml)
 [![Release](https://github.com/gombit-dev/gombit/actions/workflows/release.yml/badge.svg)](https://github.com/gombit-dev/gombit/actions/workflows/release.yml)
 [![Go 1.26+](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go)](https://go.dev/dl/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/gombit-dev/gombit/blob/main/LICENSE)
 [![Go Reference](https://pkg.go.dev/badge/github.com/gombit-dev/gombit.svg)](https://pkg.go.dev/github.com/gombit-dev/gombit)
 
 **A Django-for-Go full-stack framework.** One CLI scaffolds a typed Go API, its
@@ -338,4 +338,4 @@ Issues and pull requests are welcome — start with
 
 ## License
 
-[MIT](LICENSE) © Gombit
+[MITNC-1.0](LICENSE) © Gombit
