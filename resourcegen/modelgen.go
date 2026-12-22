@@ -647,6 +647,9 @@ func (f modelField) requestTag() string {
 		if f.Constraints.Max != "" {
 			tag += ` maximum:"` + f.Constraints.Max + `"`
 		}
+		if f.exceedsInt64() {
+			tag += ` exclusiveMaximum:"9223372036854775808"`
+		}
 	}
 	tag += ` doc:"` + f.GoName + `"`
 	return tag
@@ -705,6 +708,24 @@ func isUnsignedKind(k reflect.Kind) bool {
 	default:
 		return false
 	}
+}
+
+// exceedsInt64 reports that the field's type and its max accept a value over
+// math.MaxInt64, which no driver has to store: SQLite wraps it to a negative
+// one that no longer scans into the field, so every read of the row fails
+// (#472). The bound in the request is an exclusive 2^63, not a maximum of
+// MaxInt64: Huma compares float64s, where MaxInt64 is 2^63 and the values just
+// above it would pass. That refuses the last 512 legal values too, which JSON
+// numbers do not keep apart either.
+func (f modelField) exceedsInt64() bool {
+	if f.Kind != reflect.Uint && f.Kind != reflect.Uint64 {
+		return false
+	}
+	if f.Constraints.Max == "" {
+		return true
+	}
+	limit, err := strconv.ParseFloat(f.Constraints.Max, 64)
+	return err != nil || limit >= 1<<63
 }
 
 // renderModelDTOs emits the generator-owned DTO/mapper source for one resource:

@@ -33,6 +33,11 @@ version.
 - `gombit make resource` leaves hand-written frontend list pages out of the
   generated route registry and HTTP-path check
   ([#734](https://github.com/gombit-dev/gombit/issues/734)).
+- The generated create request refuses an unsigned value of 2^63 or more with a
+  422. SQLite stored it as a negative number, which made the create, every later
+  read of the row, and any list with it a 500. Run `gombit generate` to get the bound: see
+  the [upgrade notes](docs/upgrade-notes.md)
+  ([#472](https://github.com/gombit-dev/gombit/issues/472)).
 - `gombit make resource` uses one name for a field in the form, the list page,
   the `min`/`max` CHECK, the API and the database. The form and the CHECK used
   the name as typed, which for `address_line_1`, `x_y` or `url_id` is not what
