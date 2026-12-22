@@ -14,6 +14,16 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - `gombit make resource` leaves hand-written frontend list pages out of the generated route registry and HTTP-path check. (`make-resource-ignores-handwritten-list-pages`, scaffold, [#734](https://github.com/gombit-dev/gombit/issues/734))
 
+- `gombit make resource` and `gombit make command --package` refuse a name whose package the app's files cannot import, such as `Log`, `App`, `Error` or `--package errors`. (`generator-package-name-collision`, cli, [#469](https://github.com/gombit-dev/gombit/issues/469))
+
+  The name is refused when a file the package is wired into already
+  imports another package under it, when a local variable hides it
+  there, or when it is a predeclared Go identifier. The first two, and
+  the predeclared names those files use, left an app that did not
+  compile. A predeclared name they don't use (`Copy`) did compile, and
+  is refused for new resources only: a resource the app already
+  imports keeps working, and can be re-run.
+
 ## v0.10.1
 
 ### Informational
