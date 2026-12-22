@@ -15,6 +15,13 @@ version.
 - `gombit make resource` leaves hand-written frontend list pages out of the
   generated route registry and HTTP-path check
   ([#734](https://github.com/gombit-dev/gombit/issues/734)).
+- `gombit make resource` and `gombit generate` escape a backslash in the struct
+  tags they write. A `regex=^\d+$` (or a `default=` with a backslash) made the
+  model's whole `validate` tag unreadable, so the API and the admin dropped the
+  pattern and the default in it, while the form still enforced the pattern.
+  A model generated before has to be corrected by hand: see the
+  [upgrade notes](docs/upgrade-notes.md)
+  ([#471](https://github.com/gombit-dev/gombit/issues/471)).
 
 ## [0.10.1] — 2026-12-16
 
