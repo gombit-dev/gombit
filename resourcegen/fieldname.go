@@ -32,7 +32,7 @@ func columnName(goName string) string {
 // the column would read it differently. Then it is respelled after the column
 // (url_id is UrlID, webURLs is WebUrls), which so keeps its name in an app that
 // has one: a renamed column loses its data. It falls back to toPascal's name,
-// for the caller to reject.
+// for checkOneName to refuse if the field has a column.
 func fieldGoName(raw string) string {
 	goName := toPascal(raw)
 	column := columnName(goName)
@@ -72,6 +72,16 @@ func renameNotes(fields []Field) []string {
 		}
 	}
 	return notes
+}
+
+// checkOneName refuses a field typed as name whose column, goName's, no
+// spelling makes the API's name. GORM lowercases and splits ASCII letters only,
+// so édition's column is Édition, and café's is not valid UTF-8.
+func checkOneName(name, goName string) error {
+	if namesAgree(goName) {
+		return nil
+	}
+	return fmt.Errorf("resourcegen: field name %q would be %q in the API and %q in the database (GORM reads capitals in ASCII letters only); spell it with ASCII letters", name, wireName(goName), columnName(goName))
 }
 
 func namesAgree(goName string) bool {

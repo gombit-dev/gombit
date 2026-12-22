@@ -31,6 +31,9 @@ func TestFieldNamesAgree(t *testing.T) {
 		{"url_id", "UrlID", "url_id"},
 		{"id_url", "IdUrl", "id_url"},
 		{"x_id", "XId", "x_id"},
+		{"x_url", "XUrl", "x_url"},
+		{"url_x", "UrlX", "url_x"},
+		{"userIDs", "UserIds", "user_ids"},
 		{"a_b_id", "AbID", "ab_id"},
 		{"URLID", "UrlID", "url_id"},
 		{"webURLs", "WebUrls", "web_urls"},
@@ -38,6 +41,8 @@ func TestFieldNamesAgree(t *testing.T) {
 		{"address_line_1", "AddressLine1", "address_line1"},
 		{"x_y", "XY", "xy"},
 		{"sha_256", "Sha256", "sha256"},
+		// GORM reads an accented letter inside a word as it is.
+		{"naïve", "Naïve", "naïve"},
 	} {
 		f, err := parseField(tc.typed+":string", "place", nil)
 		if err != nil {
@@ -121,6 +126,25 @@ func TestCollapsedFieldNamesAreRefused(t *testing.T) {
 		_, err := parseFields(tc.specs, "place")
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("parseFields(%v) error = %v, want it to contain %q", tc.specs, err, tc.want)
+		}
+	}
+}
+
+// GORM lowercases ASCII letters only, so some names have no spelling that is one
+// name in the API and the database. A field with a column is refused; one
+// without is not.
+func TestNonASCIIFieldNames(t *testing.T) {
+	for _, spec := range []string{
+		"édition:string", "date_édition:string", "café:string", "café_au_lait:string", "écrivain:belongs_to:Author", "écrivain:one_to_one:Author",
+	} {
+		_, err := parseField(spec, "place", nil)
+		if err == nil || !strings.Contains(err.Error(), "spell it with ASCII letters") {
+			t.Errorf("parseField(%s) error = %v, want it refused for its spelling", spec, err)
+		}
+	}
+	for _, spec := range []string{"étiquettes:many_to_many:Tag", "éditions:has_many:Edition"} {
+		if _, err := parseField(spec, "place", nil); err != nil {
+			t.Errorf("parseField(%s) error = %v, want it accepted: it has no column", spec, err)
 		}
 	}
 }

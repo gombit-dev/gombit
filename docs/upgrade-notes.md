@@ -12,22 +12,42 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
-- `gombit make resource` uses one name for a field in the form, the list page, the `min`/`max` CHECK, the API and the database; a page or CHECK it generated before for a field such as `address_line_1`, `x_y` or `url_id` may use a name the API or the database doesn't. (`make-resource-one-field-name`, scaffold, [#470](https://github.com/gombit-dev/gombit/issues/470))
+- `gombit make resource` uses one name for a field in the form, the list page, the `min`/`max` CHECK, the API and the database; a page or CHECK it generated before for a field such as `address_line_1`, `x_y` or `url_id` may use a name the API or the database doesn't, and a few names are refused or change in the API. (`make-resource-one-field-name`, scaffold, [#470](https://github.com/gombit-dev/gombit/issues/470))
 
   The pages and the CHECK used the name as typed. The API and the
   column are named after the model's Go field, which can differ: before
   a digit (`address_line_1` is `address_line1`), between single letters
-  (`x_y` is `xy`) and where two initialisms meet (`url_id` was `urlid`
-  in the API). The create form of such a field fails with `unexpected
+  (`x_y` is `xy`) and where an initialism or a single letter is next to
+  an initialism (in the API, `url_id` was `urlid`, `x_id` was `xid`, and
+  the foreign key of `plan_b:belongs_to:Plan` was `plan_bid`). The
+  create form of such a field fails with `unexpected
   property`, and an app with a CHECK on one stops at startup with `no
   such column`. Nothing already generated is rewritten: in the
   resource's `form.tsx` and `list.tsx`, use the name `dto.gen.go` has
   in its `json` tag, and in the model's `check:` tag, the column's name.
 
-  Column names do not change. The API name of a field where two
-  initialisms meet does when the resource is scaffolded again with
-  `--force`: `url_id` is `UrlID` in the model, not `URLID`, and `url_id`
-  in the API, not `urlid`. Code that uses either has to follow.
+  Column names do not change. When the resource is scaffolded again
+  with `--force`, the API name changes to the column's wherever the two
+  differed, and the Go field with it, so API clients and Go code that
+  use them have to follow:
+
+  - an initialism next to another: `url_id` was `urlid`
+    (`URLID` is now `UrlID`);
+  - a single letter next to an initialism: `x_id` was `xid`, `url_x`
+    was `urlx`;
+  - the foreign key of a relation whose name ends in either:
+    `plan_b:belongs_to:Plan` is `plan_b_id`, was `plan_bid`;
+  - a plural initialism typed in camelCase: `webURLs` is `web_urls`, was
+    `web_ur_ls`, and `userIDs` is `user_ids`, was `user_i_ds`. The form
+    and the API agreed on these, so such a resource works today.
+
+  `make resource` now refuses a field whose column can't have the API's
+  name because GORM reads capitals in ASCII letters only: one with a
+  word that starts or ends with an accented letter (`édition`,
+  `date_édition`, `café`, `écrivain:belongs_to:Author`). The API had
+  `édition` and the database `Édition`. A resource that has such a
+  field keeps working, and `gombit generate` still accepts it, but
+  running `make resource` with that field again fails.
 
 ### Informational
 

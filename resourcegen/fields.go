@@ -112,6 +112,13 @@ func parseRelationField(name, jsonName, goName string, kind FieldType, rawTarget
 		Self:      targetPkg == resourcePkg,
 		FKGoType:  "uint",
 	}
+	// The association itself has no column. has_many and many_to_many have
+	// nothing else on this model.
+	if f.inDTO() {
+		if err := checkOneName(name, f.fkGoName()); err != nil {
+			return Field{}, err
+		}
+	}
 	if strings.TrimSpace(modRaw) != "" {
 		if err := applyRelationModifiers(&f, modRaw); err != nil {
 			return Field{}, err
@@ -401,9 +408,6 @@ func parseField(spec, resourcePkg string, lookup pkLookup) (Field, error) {
 	if jsonName == "" || !isExportedIdent(goName) {
 		return Field{}, fmt.Errorf("resourcegen: field name %q is not a valid identifier", name)
 	}
-	if !namesAgree(goName) {
-		return Field{}, fmt.Errorf("resourcegen: field name %q is %q in the API and %q in the database; rename it", name, jsonName, columnName(goName))
-	}
 	if _, reserved := reservedFields[jsonName]; reserved {
 		return Field{}, fmt.Errorf("resourcegen: field %q conflicts with the model's generated id/created_at/updated_at columns (or a legacy gorm.Model deleted_at)", name)
 	}
@@ -425,6 +429,9 @@ func parseField(spec, resourcePkg string, lookup pkLookup) (Field, error) {
 		return parseRelationField(name, jsonName, goName, FieldType(rel), parts[2], resourcePkg, lookup)
 	}
 
+	if err := checkOneName(name, goName); err != nil {
+		return Field{}, err
+	}
 	field := Field{
 		Name:     name,
 		JSONName: jsonName,

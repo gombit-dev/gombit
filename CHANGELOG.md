@@ -23,7 +23,11 @@ version.
   such a field did not start. `url_id` now keeps its name everywhere. A Go name
   can't keep `address_line_1` or `x_y`, so those are `address_line1` and `xy`,
   as the API and the database already had them, and `make resource` prints a note
-  saying so. No column name changes. Pages and models generated before are not
+  saying so. No column name changes, but the API name does, for a new or
+  `--force`d resource, wherever it differed from the column: `url_id` was
+  `urlid`, `x_id` was `xid`, `webURLs` was `web_ur_ls`. A field whose column
+  can't have the API's name is refused, such as `édition` or `café`: GORM reads
+  capitals in ASCII letters only. Pages and models generated before are not
   rewritten: see the [upgrade notes](docs/upgrade-notes.md)
   ([#470](https://github.com/gombit-dev/gombit/issues/470)).
 
