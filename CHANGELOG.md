@@ -16,6 +16,17 @@ version.
   generated route registry and HTTP-path check
   ([#734](https://github.com/gombit-dev/gombit/issues/734)).
 
+- `gombit make resource` uses one name for a field in the form, the list page,
+  the `min`/`max` CHECK, the API and the database. The form and the CHECK used
+  the name as typed, which for `address_line_1`, `x_y` or `url_id` is not what
+  the API called the field: the create form failed, and an app with a CHECK on
+  such a field did not start. `url_id` now keeps its name everywhere. A Go name
+  can't keep `address_line_1` or `x_y`, so those are `address_line1` and `xy`,
+  as the API and the database already had them, and `make resource` prints a note
+  saying so. No column name changes. Pages and models generated before are not
+  rewritten: see the [upgrade notes](docs/upgrade-notes.md)
+  ([#470](https://github.com/gombit-dev/gombit/issues/470)).
+
 ## [0.10.1] — 2026-12-16
 
 ### Added

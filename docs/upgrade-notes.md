@@ -10,6 +10,25 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ## Unreleased
 
+### Manual: action required
+
+- `gombit make resource` uses one name for a field in the form, the list page, the `min`/`max` CHECK, the API and the database; a page or CHECK it generated before for a field such as `address_line_1`, `x_y` or `url_id` may use a name the API or the database doesn't. (`make-resource-one-field-name`, scaffold, [#470](https://github.com/gombit-dev/gombit/issues/470))
+
+  The pages and the CHECK used the name as typed. The API and the
+  column are named after the model's Go field, which can differ: before
+  a digit (`address_line_1` is `address_line1`), between single letters
+  (`x_y` is `xy`) and where two initialisms meet (`url_id` was `urlid`
+  in the API). The create form of such a field fails with `unexpected
+  property`, and an app with a CHECK on one stops at startup with `no
+  such column`. Nothing already generated is rewritten: in the
+  resource's `form.tsx` and `list.tsx`, use the name `dto.gen.go` has
+  in its `json` tag, and in the model's `check:` tag, the column's name.
+
+  Column names do not change. The API name of a field where two
+  initialisms meet does when the resource is scaffolded again with
+  `--force`: `url_id` is `UrlID` in the model, not `URLID`, and `url_id`
+  in the API, not `urlid`. Code that uses either has to follow.
+
 ### Informational
 
 - `gombit make resource` leaves hand-written frontend list pages out of the generated route registry and HTTP-path check. (`make-resource-ignores-handwritten-list-pages`, scaffold, [#734](https://github.com/gombit-dev/gombit/issues/734))
