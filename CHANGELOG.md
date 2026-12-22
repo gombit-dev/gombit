@@ -16,6 +16,11 @@ version.
   `ui: mui` has an inline comment. Unknown presets and malformed
   `gombit.yaml` files are reported before generation ([#735](https://github.com/gombit-dev/gombit/issues/735)).
 
+- `gombit make resource` leaves hand-written frontend list pages out of the
+  generated route registry and HTTP-path check
+  ([#734](https://github.com/gombit-dev/gombit/issues/734)).
+
+
 ## [0.10.1] — 2026-12-16
 
 ### Added
