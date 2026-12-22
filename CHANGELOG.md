@@ -100,6 +100,9 @@ version.
   [upgrade notes](docs/upgrade-notes.md)
   ([#474](https://github.com/gombit-dev/gombit/issues/474)).
 
+- The admin keeps large integer primary keys and relation IDs exact when
+  opening, editing or deleting records ([#693](https://github.com/gombit-dev/gombit/issues/693)).
+
 ## [0.10.1] — 2026-12-16
 
 ### Added

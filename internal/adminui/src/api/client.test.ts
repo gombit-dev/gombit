@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearSession } from "../auth/session";
+import { formatCell, relationOptions } from "../fields";
+import { spaDetailPath } from "./paths";
 import { bootstrapCSRF, createAdminClient } from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -374,5 +376,54 @@ describe("admin client resource IDs", () => {
     expect(new URL(resourceURLs[0]).pathname).not.toBe("/api/v1/admin/resources/widgets/1");
     expect(new URL(resourceURLs[1]).pathname).toBe("/api/v1/admin/resources/items/foo%2Fbar");
     expect(new URL(resourceURLs[2]).pathname).toBe("/api/v1/admin/resources/items/a%2Fb");
+  });
+});
+
+describe("admin client integer precision", () => {
+  afterEach(() => {
+    clearSession();
+    vi.unstubAllGlobals();
+  });
+
+  it("preserves adjacent unsafe integer IDs from the server", async () => {
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (String(input).includes("/admin/meta")) return jsonResponse(200, { data: { models: [{ slug: "bigs", pk: "id", fields: [{ name: "owner", type: "relation" }, { name: "related", type: "relation" }] }] } });
+      return new Response(
+        '{"data":[{"id":9007199254740992,"name":"keep"},{"id":9007199254740993,"name":"delete","owner":-9007199254740993,"related":[9007199254740993,5],"amount":42,"payload":{"n":9007199254740993}}],"meta":{"page":1,"per_page":20,"total":2}}',
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    const client = createAdminClient();
+    await client.catalog();
+    const { data, meta } = await client.list("bigs");
+    expect(data[1].payload).toEqual({ n: 9007199254740992 });
+    expect(data[1].owner).toBe("-9007199254740993");
+    expect(data[1].related).toEqual(["9007199254740993", 5]);
+    expect(data[1].amount).toBe(42);
+    expect(data.map((row) => String(row.id))).toEqual(["9007199254740992", "9007199254740993"]);
+    expect(meta?.total).toBe(2);
+    expect(data.map((row) => spaDetailPath("bigs", formatCell(row.id)))).toEqual([
+      "/bigs/9007199254740992", "/bigs/9007199254740993",
+    ]);
+    expect(relationOptions(data, "id", "name")).toEqual([
+      { value: "9007199254740992", label: "keep" },
+      { value: "9007199254740993", label: "delete" },
+    ]);
+  });
+
+  it("retains exact IDs in detail and create responses", async () => {
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (String(input).includes("/admin/meta")) {
+        return jsonResponse(200, { data: { models: [{ slug: "bigs", pk: "uid", fields: [] }] } });
+      }
+      if (String(input).includes("/auth/csrf")) return jsonResponse(200, { data: { csrf_token: "test" } });
+      return new Response('{"data":{"uid":9007199254740993,"name":"sample"}}', {
+        status: 200, headers: { "Content-Type": "application/json" },
+      });
+    });
+    const client = createAdminClient();
+    await client.catalog();
+    expect((await client.detail("bigs", "9007199254740993")).data.uid).toBe("9007199254740993");
+    expect((await client.create("bigs", { name: "sample" })).data.uid).toBe("9007199254740993");
   });
 });

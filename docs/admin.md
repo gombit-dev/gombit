@@ -214,6 +214,10 @@ arbitrary Go types.
   code, a seed, a migration) are not checked — such a row stays
   unaddressable in the admin until someone renames or deletes it there —
   and an update cannot change a key.
+
+- The admin keeps integer primary keys and relation IDs outside JavaScript's
+  safe integer range exact when building record links and submitting selections.
+  The data-plane API retains its existing JSON representation.
 - **Empty `Fields`** derives a default from the struct once, inside
   `Register`, via `admin.FieldsFrom(T)`. That helper may use `reflect`
   **only at registration time**. Do not call it from request handlers.
