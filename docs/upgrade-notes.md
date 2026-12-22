@@ -170,6 +170,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   is refused for new resources only: a resource the app already
   imports keeps working, and can be re-run.
 
+- The admin preserves large integer primary keys and relation IDs when addressing records. (`admin-large-integer-identifiers`, behavior, [#693](https://github.com/gombit-dev/gombit/issues/693))
+
 ## v0.10.1
 
 ### Informational

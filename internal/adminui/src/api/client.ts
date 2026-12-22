@@ -1,3 +1,4 @@
+import { isLosslessNumber, parse } from "lossless-json";
 import { createContext, useContext } from "react";
 
 import {
@@ -65,6 +66,7 @@ function apiPath(path: string): string {
 export function createAdminClient() {
   const baseUrl = apiOrigin();
   let refreshInFlight: Promise<boolean> | null = null;
+  const models = new Map<string, ModelMeta>();
 
   async function refreshSession(): Promise<boolean> {
     if (refreshInFlight) {
@@ -110,7 +112,7 @@ export function createAdminClient() {
   async function request<T, M = unknown>(
     method: string,
     path: string,
-    options?: { body?: unknown; query?: Record<string, string | number | undefined> },
+    options?: { body?: unknown; query?: Record<string, string | number | undefined>; rowModel?: ModelMeta },
   ): Promise<Envelope<T, M>> {
     const url = buildURL(baseUrl, path, options?.query);
     const init = (): RequestInit => {
@@ -167,7 +169,7 @@ export function createAdminClient() {
       break;
     }
 
-    const parsed: unknown = await readJSON(response);
+    const parsed: unknown = await readJSON(response, options?.rowModel);
     if (!response.ok) {
       throw ContractError.fromResponse(response, parsed);
     }
@@ -192,16 +194,21 @@ export function createAdminClient() {
       }),
     logout: () => request<{ ok: boolean }>("POST", apiPath("/auth/logout")),
     me: () => request<{ id: number; email: string }>("GET", apiPath("/me")),
-    catalog: () => request<Catalog, CatalogAux>("GET", apiPath("/admin/meta")),
+    catalog: async () => {
+      const result = await request<Catalog, CatalogAux>("GET", apiPath("/admin/meta"));
+      models.clear();
+      for (const model of result.data.models ?? []) models.set(model.slug, model);
+      return result;
+    },
     model: (slug: string) => request<ModelMeta>("GET", apiPath(apiMetaPath(slug))),
     list: (slug: string, query?: Record<string, string | number | undefined>) =>
-      request<Row[], PageMeta>("GET", apiPath(apiResourcePath(slug)), { query }),
+      request<Row[], PageMeta>("GET", apiPath(apiResourcePath(slug)), { query, rowModel: models.get(slug) }),
     create: (slug: string, body: Row) =>
-      request<Row>("POST", apiPath(apiResourcePath(slug)), { body }),
+      request<Row>("POST", apiPath(apiResourcePath(slug)), { body, rowModel: models.get(slug) }),
     detail: (slug: string, id: string) =>
-      request<Row>("GET", apiPath(apiResourcePath(slug, id))),
+      request<Row>("GET", apiPath(apiResourcePath(slug, id)), { rowModel: models.get(slug) }),
     update: (slug: string, id: string, body: Row) =>
-      request<Row>("PATCH", apiPath(apiResourcePath(slug, id)), { body }),
+      request<Row>("PATCH", apiPath(apiResourcePath(slug, id)), { body, rowModel: models.get(slug) }),
     remove: (slug: string, id: string) =>
       request<{ ok: boolean }>("DELETE", apiPath(apiResourcePath(slug, id))),
     uploadGrant: (slug: string, field: string, body: { size: number; content_type: string; filename: string }) =>
@@ -325,13 +332,37 @@ function buildURL(
   return url.toString();
 }
 
-async function readJSON(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (text === "") {
-    return undefined;
+// Turn lossless numbers into the same numbers JSON.parse returned, except for
+// row identities and relationship IDs which must remain exact for navigation.
+function materialize(value: unknown, exact = false): unknown {
+  if (isLosslessNumber(value)) {
+    const raw = value.toString();
+    const number = Number(raw);
+    return exact && /^-?\d+$/.test(raw) && !Number.isSafeInteger(number) ? raw : number;
   }
+  if (Array.isArray(value)) return value.map((item) => materialize(item, exact));
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, materialize(item)]));
+  }
+  return value;
+}
+
+function materializeRow(value: unknown, model: ModelMeta): unknown {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return materialize(value);
+  const identities = new Set([model.pk, model.version, ...model.fields.filter((field) => field.type === "relation").map((field) => field.name)]);
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, materialize(item, identities.has(key))]));
+}
+
+async function readJSON(response: Response, model?: ModelMeta): Promise<unknown> {
+  const text = await response.text();
+  if (text === "") return undefined;
   try {
-    return JSON.parse(text) as unknown;
+    const result = parse(text, undefined, { onDuplicateKey: ({ newValue }) => newValue });
+    if (!model || !response.ok || result === null || typeof result !== "object" || Array.isArray(result)) return materialize(result);
+    const envelope = result as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(envelope).map(([key, value]) => [key,
+      key !== "data" ? materialize(value) : Array.isArray(value) ? value.map((row) => materializeRow(row, model)) : materializeRow(value, model),
+    ]));
   } catch {
     return undefined;
   }

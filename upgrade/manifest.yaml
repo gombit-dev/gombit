@@ -2133,3 +2133,9 @@ releases:
           them (`min: 7`). The bound in the model and the database is right
           as it is.
         refs: [474]
+
+      - id: admin-large-integer-identifiers
+        kind: informational
+        area: behavior
+        summary: "The admin preserves large integer primary keys and relation IDs when addressing records."
+        refs: [693]
