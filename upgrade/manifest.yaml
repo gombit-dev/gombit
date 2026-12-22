@@ -1930,3 +1930,11 @@ releases:
           Go's minimal version selection moves an app's build to them with the
           framework upgrade.
         refs: [759, 761]
+
+  - version: unreleased
+    changes:
+      - id: make-resource-ignores-handwritten-list-pages
+        kind: informational
+        area: scaffold
+        summary: "`gombit make resource` leaves hand-written frontend list pages out of the generated route registry and HTTP-path check."
+        refs: [734]

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -656,8 +657,25 @@ func collectFrontendResources(workDir string, current ResourceName) []ResourceNa
 }
 
 func hasGeneratedListPage(srcDir, pkg string) bool {
+	// A hand-written page can have the same filename; use the generator's
+	// header to decide whether it belongs in the generated resource registry.
+	banner := []byte(tsBanner())
+	crlfBanner := []byte(strings.ReplaceAll(string(banner), "\n", "\r\n"))
+	header := make([]byte, len(crlfBanner))
 	for _, name := range []string{"list.tsx", "list.ts"} {
-		if _, err := os.Stat(filepath.Join(srcDir, pkg, name)); err == nil {
+		path := filepath.Join(srcDir, pkg, name)
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		// #nosec G304 -- list pages are under the application's frontend/src
+		file, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		n, _ := io.ReadFull(file, header)
+		_ = file.Close()
+		if bytes.HasPrefix(header[:n], banner) || bytes.HasPrefix(header[:n], crlfBanner) {
 			return true
 		}
 	}
