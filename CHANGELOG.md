@@ -30,6 +30,14 @@ version.
   `password_hash`), so register and login answered 500. The check runs while
   the resource is planned, so nothing is written
   ([#468](https://github.com/gombit-dev/gombit/issues/468)).
+- `gombit make resource` imports each resource's pages into
+  `frontend/src/resources.tsx` under the names the pages export. It used to
+  guess them from the directory name, so once another resource was generated,
+  one such as `APIKey`, `OrderId` or `HTTPLog` was imported as `ApiKey`,
+  `OrderID` or `HttpLog` and the frontend no longer built. `UrlId` was also
+  imported from a directory that does not exist, and the check for two
+  resources on one path missed it, so `UrlIds` could be generated beside it
+  ([#473](https://github.com/gombit-dev/gombit/issues/473)).
 - `gombit make resource` leaves hand-written frontend list pages out of the
   generated route registry and HTTP-path check
   ([#734](https://github.com/gombit-dev/gombit/issues/734)).

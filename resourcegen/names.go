@@ -123,6 +123,27 @@ func parseResourceName(raw string) (ResourceName, error) {
 	}, nil
 }
 
+// resourceNameFromDir is the names of a resource already on disk, from its
+// feature directory. The directory is the package name, so the package and the
+// path derived from it are exact. TypeName is a guess, because more than one
+// type maps to the same directory: a caller that needs it has to read it from
+// the resource's own files.
+func resourceNameFromDir(dir string) (ResourceName, error) {
+	name, err := parseResourceName(dir)
+	if err != nil {
+		return ResourceName{}, err
+	}
+	// Going through the guessed type can change the package: url_id is URLID,
+	// whose package is urlid.
+	name.Package = dir
+	name.FileBase = dir
+	name.PluralSnake = pluralizeSnake(toSnake(dir))
+	name.Kebab = strings.ReplaceAll(name.PluralSnake, "_", "-")
+	name.HTTPPath = "/" + name.Kebab
+	name.Tag = toPascal(name.PluralSnake)
+	return name, nil
+}
+
 func toPascal(s string) string {
 	s = strings.ReplaceAll(strings.TrimSpace(s), "-", "_")
 	if s == "" {

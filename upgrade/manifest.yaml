@@ -1981,6 +1981,12 @@ releases:
           A `+` in a key needs no special handling.
         refs: [695]
 
+      - id: resource-registry-page-names
+        kind: informational
+        area: scaffold
+        summary: "`gombit make resource` imports each resource's pages into `frontend/src/resources.tsx` under the names they export; a registry that imports `APIKey`'s pages as `ApiKey` is corrected the next time it runs."
+        refs: [473]
+
       - id: make-resource-ignores-handwritten-list-pages
         kind: informational
         area: scaffold
