@@ -91,6 +91,12 @@ list columns are a declared subset. Add modifiers to the field grammar:
 
 `url` and `ip` are exact values. They are sortable and not searchable, even though the admin wire is `string`.
 
+A filter cannot share a name with a parameter the list already has: `page`,
+`per_page`, and `search`, `ordering` or `aggregate`. `gombit make resource`
+refuses a field with one of these names. `gombit generate` refuses a model
+where a `filterable` field clashes with a parameter that resource's list has
+(`search` only when a field is `searchable`, and so on).
+
 A `belongs_to` or `one_to_one` foreign key is **filterable by default** — no modifier needed —
 so a detail page can list a record's `has_many` children with
 `GET /api/v1/invoices?customer_id=<id>`. It is not sortable by default: the
