@@ -533,10 +533,10 @@ func renderFormTSX(ctx renderContext) string {
 	return renderMinimalFormTSX(ctx)
 }
 
-// cmpDecimalJS compares two decimal strings by magnitude. It is emitted when a
+// cmpDecimalTS compares two decimal strings by magnitude. It is emitted when a
 // form has a decimal bound so the check does not go through a JavaScript number.
-const cmpDecimalJS = `function cmpDecimal(a, b) {
-  const norm = (raw) => {
+const cmpDecimalTS = `function cmpDecimal(a: string, b: string): number {
+  const norm = (raw: string) => {
     let t = String(raw).trim();
     let neg = false;
     if (t.startsWith("-")) {
@@ -590,7 +590,7 @@ func renderMinimalFormTSX(ctx renderContext) string {
 	b.WriteString("import { unwrap } from \"../api/generated/client\";\n")
 	b.WriteString("import type { paths } from \"../api/generated/schema\";\n\n")
 	if formNeedsDecimalCmp(ctx.Fields) {
-		b.WriteString(cmpDecimalJS)
+		b.WriteString(cmpDecimalTS)
 	}
 	b.WriteString("const createPath = \"" + createPath + "\" as const;\n\n")
 	b.WriteString("type CreateBody =\n")
@@ -1117,7 +1117,7 @@ func renderMUIFormTSX(ctx renderContext) string {
 	b.WriteString("import { unwrap } from \"../api/generated/client\";\n")
 	b.WriteString("import type { paths } from \"../api/generated/schema\";\n\n")
 	if formNeedsDecimalCmp(ctx.Fields) {
-		b.WriteString(cmpDecimalJS)
+		b.WriteString(cmpDecimalTS)
 	}
 	b.WriteString("const createPath = \"" + createPath + "\" as const;\n\n")
 	b.WriteString("type CreateBody =\n")
