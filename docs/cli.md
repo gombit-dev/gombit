@@ -534,7 +534,8 @@ Identical re-runs are no-ops. A user-owned file (no generated banner) or a
 generated file that differs from this run is refused unless `--force`.
 `frontend/src/resources.tsx` is the exception: it is always rewritten as a
 scanned registry of generated feature pages (banner present), so edits to
-that file are not preserved.
+that file are not preserved. It imports each resource under the name its
+`list.tsx` exports.
 
 ### Migrations
 
