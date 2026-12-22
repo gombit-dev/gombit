@@ -1933,6 +1933,12 @@ releases:
 
   - version: unreleased
     changes:
+      - id: make-resource-ignores-handwritten-list-pages
+        kind: informational
+        area: scaffold
+        summary: "`gombit make resource` leaves hand-written frontend list pages out of the generated route registry and HTTP-path check."
+        refs: [734]
+
       - id: resource-framework-table-collision
         kind: informational
         area: cli
