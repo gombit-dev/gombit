@@ -315,6 +315,9 @@ func (p *ResourcePlan) PrintPlan(artifacts []GeneratedArtifact) error {
 	if err != nil {
 		return err
 	}
+	if err := p.printRenames(); err != nil {
+		return err
+	}
 	for _, item := range planned {
 		if _, err := fmt.Fprintf(p.opts.Stdout, "%s %s\n", item.action, item.display); err != nil {
 			return err
@@ -343,7 +346,21 @@ func (p *ResourcePlan) Apply(artifacts []GeneratedArtifact) error {
 	if err != nil {
 		return err
 	}
+	if err := p.printRenames(); err != nil {
+		return err
+	}
 	return applyWrites(p.opts, planned)
+}
+
+// printRenames says which fields are not named as they were typed (fieldname.go),
+// before any file is written.
+func (p *ResourcePlan) printRenames() error {
+	for _, note := range renameNotes(p.spec.Fields) {
+		if _, err := fmt.Fprintf(p.opts.Stdout, "note: %s\n", note); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Migrate generates the Atlas migration for the scaffolded model. It is a

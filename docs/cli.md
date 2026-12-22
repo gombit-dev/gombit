@@ -428,6 +428,16 @@ The type is any generated kind in [fields.md](fields.md): `string`, `text`,
 list of supported scalar types (one spelling each; relation kinds are not
 listed).
 
+A field has one name in the API, the forms and the database, derived from its Go
+name in the model. It is the name you type, in snake_case, except where a Go name
+cannot keep an underscore, such as before a digit or between two single letters:
+`address_line_1` is `AddressLine1`, named `address_line1`, and `x_y` is `XY`,
+named `xy`. `make resource` prints a `note:` for each such field, and refuses two
+fields that end up with one name (`line_1` and `line1`). It also refuses a name
+that cannot be the same in the API and the database, because a word in it
+starts or ends with an accented letter (`édition`, `café`): GORM reads capitals in
+ASCII letters only.
+
 Modifiers are `required`, `nullable` (the opposite of `required`), `unique`,
 `index`, the [list-query](contract.md#list-query-filter--sort--search) modifiers
 `filterable`, `sortable`, `searchable`, and `aggregatable`, and the constraints
