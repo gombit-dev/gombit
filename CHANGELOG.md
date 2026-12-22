@@ -10,6 +10,16 @@ version.
 
 ## [Unreleased]
 
+
+### Changed
+
+- The admin refuses to create a resource whose string primary key it cannot
+  address: a key containing `/`, or one that is `.` or `..`, answers a 422
+  on the key field instead of storing a row that could be listed but never
+  opened, edited or deleted. The key a field default or a model hook writes
+  is judged too, and a refused create is rolled back
+  ([#695](https://github.com/gombit-dev/gombit/issues/695)).
+
 ### Fixed
 
 - `gombit make resource` reads the UI preset as YAML, preserving MUI when
@@ -112,6 +122,7 @@ version.
   [#768](https://github.com/gombit-dev/gombit/pull/768),
   [#769](https://github.com/gombit-dev/gombit/pull/769),
   [#782](https://github.com/gombit-dev/gombit/pull/782)).
+
 
 ### Deprecated
 
