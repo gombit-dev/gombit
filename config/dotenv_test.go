@@ -305,3 +305,29 @@ func TestDotEnvLongLine(t *testing.T) {
 		t.Fatalf("DotEnvKeys = %s", got)
 	}
 }
+
+// LookupFromDir is what LoadFromDir reads, and tells an unset variable from one
+// set to its default.
+func TestLookupFromDir(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, dotEnvFile), []byte("GOMBIT_APP_NAME=file\nGOMBIT_API_PREFIX=/file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOMBIT_APP_NAME", "process")
+	lookup, err := LookupFromDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		key, want string
+		set       bool
+	}{
+		{"GOMBIT_APP_NAME", "process", true},
+		{"GOMBIT_API_PREFIX", "/file", true},
+		{"GOMBIT_NOT_A_VARIABLE", "", false},
+	} {
+		if got, set := lookup(tc.key); got != tc.want || set != tc.set {
+			t.Errorf("lookup(%s) = %q, %v, want %q, %v", tc.key, got, set, tc.want, tc.set)
+		}
+	}
+}

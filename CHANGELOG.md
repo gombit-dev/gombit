@@ -54,6 +54,14 @@ version.
   imported from a directory that does not exist, and the check for two
   resources on one path missed it, so `UrlIds` could be generated beside it
   ([#473](https://github.com/gombit-dev/gombit/issues/473)).
+- `gombit make resource` writes its migration for the database the app is
+  configured for (`GOMBIT_DATABASE_DRIVER`, from the environment or `.env`), as
+  `gombit db makemigrations` does. It used the `database:` line of
+  `gombit.yaml`, so an app made with SQLite and moved to Postgres got SQLite
+  SQL, after which every migration command failed. With the variable set
+  nowhere and a `gombit.yaml` that names another database than the default, it
+  now refuses, before writing anything
+  ([#476](https://github.com/gombit-dev/gombit/issues/476)).
 - `gombit make resource` leaves hand-written frontend list pages out of the
   generated route registry and HTTP-path check
   ([#734](https://github.com/gombit-dev/gombit/issues/734)).
