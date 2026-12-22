@@ -380,11 +380,16 @@ duplicate the `Register` call. A second resource whose plural HTTP path
 collides with an existing feature-package (`Bus` and `Buse` both become
 `/buses`) is refused. `Product` is reserved: every `gombit new` app already
 owns `internal/product` and the `/products` SPA routes (same as
-`make command --package product`). A name whose package `cmd/server/main.go`
-or `internal/platform/database.go` cannot import is refused before anything is
-written: one the file already imports (`Log`, `Context`, `Auth`), one a local
-variable hides (`App`, `Db`), or a predeclared Go identifier (`Error`,
-`Copy`). An import the file already has is kept, under its alias if it has
+`make command --package product`). A name whose table the framework owns is
+refused too: `User`, `Group`, `Permission` and `RefreshToken` (auth's
+`users`, `groups`, `permissions`, `refresh_tokens`), and any resource or
+`many_to_many` field that maps to another of the framework's tables (auth's
+join tables, `storage_claims`, the migration bookkeeping). For data about a
+user, give the resource its own name (`Profile`, `Member`). A name whose
+package `cmd/server/main.go` or `internal/platform/database.go` cannot import
+is refused before anything is written: one the file already imports (`Log`,
+`Context`, `Auth`), one a local variable hides (`App`, `Db`), or a predeclared
+Go identifier (`Error`, `Copy`). An import the file already has is kept, under its alias if it has
 one. `make command --package` is held to the same rule in
 `cmd/gombit/main.go`. The module path is read from `go.mod` with trailing
 `//` comments stripped, so `module example.com/demo // app` does not leak
@@ -422,6 +427,16 @@ The type is any generated kind in [fields.md](fields.md): `string`, `text`,
 `one_to_one`, `has_many`, and `many_to_many`. An unknown type errors with the
 list of supported scalar types (one spelling each; relation kinds are not
 listed).
+
+A field has one name in the API, the forms and the database, derived from its Go
+name in the model. It is the name you type, in snake_case, except where a Go name
+cannot keep an underscore, such as before a digit or between two single letters:
+`address_line_1` is `AddressLine1`, named `address_line1`, and `x_y` is `XY`,
+named `xy`. `make resource` prints a `note:` for each such field, and refuses two
+fields that end up with one name (`line_1` and `line1`). It also refuses a name
+that cannot be the same in the API and the database, because a word in it
+starts or ends with an accented letter (`édition`, `café`): GORM reads capitals in
+ASCII letters only.
 
 Modifiers are `required`, `nullable` (the opposite of `required`), `unique`,
 `index`, the [list-query](contract.md#list-query-filter--sort--search) modifiers

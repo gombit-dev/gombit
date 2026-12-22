@@ -22,9 +22,36 @@ version.
 
 ### Fixed
 
+- `gombit make resource` refuses a resource whose table the framework owns:
+  `User`, `Group`, `Permission` and `RefreshToken`, and any name or
+  `many_to_many` field that maps to another auth table, `storage_claims` or
+  the migration bookkeeping tables. The app used to build with the
+  framework's table replaced by the resource's (`users` without `email` or
+  `password_hash`), so register and login answered 500. The check runs while
+  the resource is planned, so nothing is written
+  ([#468](https://github.com/gombit-dev/gombit/issues/468)).
 - `gombit make resource` leaves hand-written frontend list pages out of the
   generated route registry and HTTP-path check
   ([#734](https://github.com/gombit-dev/gombit/issues/734)).
+- The generated create request refuses an unsigned value of 2^63 or more with a
+  422. SQLite stored it as a negative number, which made the create, every later
+  read of the row, and any list with it a 500. Run `gombit generate` to get the bound: see
+  the [upgrade notes](docs/upgrade-notes.md)
+  ([#472](https://github.com/gombit-dev/gombit/issues/472)).
+- `gombit make resource` uses one name for a field in the form, the list page,
+  the `min`/`max` CHECK, the API and the database. The form and the CHECK used
+  the name as typed, which for `address_line_1`, `x_y` or `url_id` is not what
+  the API called the field: the create form failed, and an app with a CHECK on
+  such a field did not start. `url_id` now keeps its name everywhere. A Go name
+  can't keep `address_line_1` or `x_y`, so those are `address_line1` and `xy`,
+  as the API and the database already had them, and `make resource` prints a note
+  saying so. No column name changes, but the API name does, for a new or
+  `--force`d resource, wherever it differed from the column: `url_id` was
+  `urlid`, `x_id` was `xid`, `webURLs` was `web_ur_ls`. A field whose column
+  can't have the API's name is refused, such as `édition` or `café`: GORM reads
+  capitals in ASCII letters only. Pages and models generated before are not
+  rewritten: see the [upgrade notes](docs/upgrade-notes.md)
+  ([#470](https://github.com/gombit-dev/gombit/issues/470)).
 - `gombit make resource` and `gombit make command --package` refuse a name
   whose package the files they wire it into cannot import, before anything is
   written: one already imported there (`Log`, `Context`, `Auth`,
@@ -33,11 +60,6 @@ version.
   app that did not compile. An app that already has such an import keeps it,
   and an aliased one is now used by its alias instead of being wired in a
   second time ([#469](https://github.com/gombit-dev/gombit/issues/469)).
-- The generated create request refuses an unsigned value of 2^63 or more with a
-  422. SQLite stored it as a negative number, which made the create, every later
-  read of the row, and any list with it a 500. Run `gombit generate` to get the bound: see
-  the [upgrade notes](docs/upgrade-notes.md)
-  ([#472](https://github.com/gombit-dev/gombit/issues/472)).
 
 ## [0.10.1] — 2026-12-16
 

@@ -495,14 +495,14 @@ func (r modelResource) responseFields() []modelField {
 func (r modelResource) dataType() string       { return unexported(r.TypeName) + "Data" }
 func (r modelResource) createBodyType() string { return unexported(r.TypeName) + "CreateBody" }
 
-// jsonName is the wire field name: derived from the Go field name, the same way
-// the legacy field-grammar path derives it (toSnake, fields.go). It is
+// jsonName is the wire field name: derived from the Go field name, as make
+// resource derives the frontend's (wireName, fieldname.go). It is
 // deliberately NOT f.Column: Column is a persistence decision (ADR-016 puts it
 // under "GORM schema owns"), and a `gorm:"column:..."` override — e.g. legacy
 // database naming inside an embedded struct — must not silently become part of
 // the wire contract without that being an explicit, separate choice (issue #352
 // review).
-func (f modelField) jsonName() string { return toSnake(f.GoName) }
+func (f modelField) jsonName() string { return wireName(f.GoName) }
 
 // responseTag is the struct tag for f in the response DTO: wire name plus doc.
 func (f modelField) responseTag() string {

@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -76,6 +79,83 @@ func TestPlanRejectsReservedOperationID(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(appDir, "internal", "me")); !os.IsNotExist(statErr) {
 		t.Fatalf("internal/me must not exist after a refused plan; stat err = %v", statErr)
 	}
+}
+
+// TestPlanRejectsFrameworkTables pins the table check to the planning phase
+// (#468): a resource whose own table, or whose many_to_many join table, is one
+// the framework owns is refused before anything is written, --force included.
+// Accepted, it builds, and the framework's table is created with the resource's
+// columns, so register and login fail.
+func TestPlanRejectsFrameworkTables(t *testing.T) {
+	root := t.TempDir()
+	if err := scaffold.Generate(context.Background(), scaffold.Options{
+		Name:     "demo",
+		Database: "sqlite",
+		WorkDir:  root,
+		Stdout:   io.Discard,
+	}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	appDir := filepath.Join(root, "demo")
+	before := treeContents(t, appDir)
+
+	for _, tc := range []struct {
+		name   string
+		fields []string
+		table  string
+		owner  string
+	}{
+		{"User", []string{"title:string:required"}, "users", "auth.User"},
+		{"users", []string{"title:string:required"}, "users", "auth.User"},
+		{"Group", []string{"title:string:required"}, "groups", "auth.Group"},
+		{"Permission", []string{"title:string:required"}, "permissions", "auth.Permission"},
+		{"RefreshToken", []string{"title:string:required"}, "refresh_tokens", "auth.RefreshToken"},
+		{"AuthUserGroup", []string{"title:string:required"}, "auth_user_groups", "auth.User"},
+		{"StorageClaim", []string{"title:string:required"}, "storage_claims", "storage/claims.Claim"},
+		{"FrameworkMigration", []string{"title:string:required"}, "framework_migrations", "migration bookkeeping"},
+		{"AuthUser", []string{"title:string:required", "groups:many_to_many:Team"}, "auth_user_groups", "auth.User"},
+	} {
+		t.Run(tc.name+"/"+tc.table, func(t *testing.T) {
+			for _, force := range []bool{false, true} {
+				err := resourcegen.Generate(context.Background(), resourcegen.Options{
+					WorkDir:        appDir,
+					Name:           tc.name,
+					Fields:         tc.fields,
+					Force:          force,
+					SkipMigrations: true,
+					Stdout:         io.Discard,
+				})
+				if err == nil {
+					t.Fatalf("Generate(%s, force=%v) error = nil, want a refusal naming table %q", tc.name, force, tc.table)
+				}
+				if !strings.Contains(err.Error(), strconv.Quote(tc.table)) || !strings.Contains(err.Error(), tc.owner) {
+					t.Fatalf("Generate(%s, force=%v) error = %q, want it to name table %q and its owner %s", tc.name, force, err, tc.table, tc.owner)
+				}
+			}
+		})
+	}
+	if after := treeContents(t, appDir); !maps.Equal(before, after) {
+		t.Fatal("a refused make resource changed the app's files")
+	}
+}
+
+// treeContents reads every file under root, by path.
+func treeContents(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	tree := os.DirFS(root)
+	err := fs.WalkDir(tree, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(tree, path)
+		files[path] = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("read %s: %v", root, err)
+	}
+	return files
 }
 
 // TestPlanStillScaffoldsNonCollidingNames is the control: an ordinary name maps

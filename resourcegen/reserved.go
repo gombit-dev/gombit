@@ -3,6 +3,8 @@ package resourcegen
 import (
 	"fmt"
 	"strings"
+
+	"gorm.io/gorm/schema"
 )
 
 // reservedOperationIDs are the Huma operation IDs the framework registers on
@@ -93,6 +95,69 @@ func checkReservedOperationIDs(name ResourceName, fields []Field) error {
 		if IsReservedOperationID(id) {
 			return fmt.Errorf("resourcegen: resource name %q generates operation ID %q, which the framework registers itself; choose another name", name.Input, id)
 		}
+	}
+	return nil
+}
+
+// migrationBookkeeping is reservedTables' owner for the tables Gombit and
+// Atlas record applied migrations in (migrations.BookkeepingTables), which no
+// model of the framework declares.
+const migrationBookkeeping = "migration bookkeeping"
+
+// reservedTables are the tables the framework keeps in an application's
+// database, by the model that declares each: the auth and storage claim
+// models' own tables, their many-to-many join tables, and the migration
+// bookkeeping.
+//
+// A generated model on one of these builds. GORM and Atlas then define the
+// table from both models, or from the resource's alone, so the framework's
+// columns are missing and register and login fail, or the next migration
+// rebuilds the table without them (#468). reserved_internal_test.go holds the
+// list to what GORM reads from the framework's models, both ways.
+var reservedTables = map[string]string{
+	"users":                  "auth.User",
+	"auth_user_groups":       "auth.User",
+	"auth_user_permissions":  "auth.User",
+	"refresh_tokens":         "auth.RefreshToken",
+	"groups":                 "auth.Group",
+	"auth_group_permissions": "auth.Group",
+	"permissions":            "auth.Permission",
+	"auth_one_time_tokens":   "auth.OneTimeToken", // #nosec G101 -- a table name, not a credential.
+	"auth_audit_events":      "auth.AuditEvent",
+	"auth_totp_factors":      "auth.TOTPFactor",
+	"auth_recovery_codes":    "auth.RecoveryCode",
+	"auth_identity_links":    "auth.IdentityLink",
+	"storage_claims":         "storage/claims.Claim",
+	"framework_migrations":   migrationBookkeeping,
+	"atlas_schema_revisions": migrationBookkeeping,
+}
+
+// resourceTables returns every table a resource's model creates: its own,
+// which GORM names after the type (not the package, which can spell it
+// differently: AuthTOTPFactor), then a join table for each many_to_many field.
+func resourceTables(name ResourceName, fields []Field) []string {
+	tables := []string{schema.NamingStrategy{}.TableName(name.TypeName)}
+	for _, f := range fields {
+		if f.Type == FieldManyToMany {
+			tables = append(tables, f.joinTable(name.Package))
+		}
+	}
+	return tables
+}
+
+// checkReservedTables fails when a resource's model would take over a table
+// the framework owns. Like checkReservedOperationIDs it runs while planning,
+// before anything is written.
+func checkReservedTables(name ResourceName, fields []Field) error {
+	for i, table := range resourceTables(name, fields) {
+		owner, reserved := reservedTables[table]
+		if !reserved {
+			continue
+		}
+		if i > 0 {
+			return fmt.Errorf("resourcegen: a many_to_many field of resource %q makes the join table %q, which belongs to the framework (%s); choose another resource or field name", name.Input, table, owner)
+		}
+		return fmt.Errorf("resourcegen: resource name %q maps to table %q, which belongs to the framework (%s); choose another name", name.Input, table, owner)
 	}
 	return nil
 }

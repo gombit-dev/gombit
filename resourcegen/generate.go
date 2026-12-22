@@ -78,9 +78,10 @@ func (p *ResourcePlan) ModelSpec() string { return p.spec.ModelSpec }
 
 // Plan computes a resource scaffold without writing anything. It runs every static
 // check make resource can before touching the tree — app layout, name, HTTP path
-// collision, a package name the wired files cannot import, and the
-// legacy-layout guard — so a caller can preflight the whole operation
-// (including the Program-Mode phase 2) and apply the result atomically.
+// collision, framework operation IDs and tables, a package name the wired files
+// cannot import, and the legacy-layout guard — so a caller can preflight the
+// whole operation (including the Program-Mode phase 2) and apply the result
+// atomically.
 func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	if ctx == nil {
 		return nil, errors.New("resourcegen: nil context")
@@ -134,6 +135,11 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	// with the name and fields resolved and before anything is written, so the
 	// failure is atomic like every other planning check.
 	if err := checkReservedOperationIDs(name, fields); err != nil {
+		return nil, err
+	}
+	// Likewise a table the framework owns (#468): the app would build, and the
+	// resource's columns would replace the framework's.
+	if err := checkReservedTables(name, fields); err != nil {
 		return nil, err
 	}
 	module, err := readModulePath(opts.WorkDir)
@@ -309,6 +315,9 @@ func (p *ResourcePlan) PrintPlan(artifacts []GeneratedArtifact) error {
 	if err != nil {
 		return err
 	}
+	if err := p.printRenames(); err != nil {
+		return err
+	}
 	for _, item := range planned {
 		if _, err := fmt.Fprintf(p.opts.Stdout, "%s %s\n", item.action, item.display); err != nil {
 			return err
@@ -337,7 +346,21 @@ func (p *ResourcePlan) Apply(artifacts []GeneratedArtifact) error {
 	if err != nil {
 		return err
 	}
+	if err := p.printRenames(); err != nil {
+		return err
+	}
 	return applyWrites(p.opts, planned)
+}
+
+// printRenames says which fields are not named as they were typed (fieldname.go),
+// before any file is written.
+func (p *ResourcePlan) printRenames() error {
+	for _, note := range renameNotes(p.spec.Fields) {
+		if _, err := fmt.Fprintf(p.opts.Stdout, "note: %s\n", note); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Migrate generates the Atlas migration for the scaffolded model. It is a
