@@ -10,6 +10,84 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ## Unreleased
 
+### Manual: action required
+
+- `gombit make resource` refuses a resource whose table the framework owns, such as `User` (auth's `users`), or whose `many_to_many` field makes such a join table. (`resource-framework-table-collision`, cli, [#468](https://github.com/gombit-dev/gombit/issues/468))
+
+  An app with such a resource used to build with the framework's
+  table defined by the resource's columns, and register and login
+  then failed with 500. If the app has one, move it to another name
+  and table, and check that its migrations still define the
+  framework's columns.
+  An app without one has nothing to do: a refused `gombit make
+  resource`, `--force` included, writes nothing, so run it under
+  another name.
+
+- The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; a field default or a model hook that builds such keys must change, and rows already stored need cleanup, not an upgrade step. (`admin-slash-in-string-key`, behavior, [#695](https://github.com/gombit-dev/gombit/issues/695))
+
+  The admin addresses a row by the `{id}` path segment, and the router
+  matches on the decoded path. A key such as `foo/bar` therefore reached
+  the server as two segments, matched no detail, update or delete route,
+  and left a row that could be created and listed but never opened,
+  edited or deleted ([#695](https://github.com/gombit-dev/gombit/issues/695)).
+  `POST /api/v1/admin/resources/{slug}` now answers 422 with a field
+  error on the primary key instead of storing a row it could never
+  address again. The refusal covers `.` and `..` as well: a URL parser
+  removes a dot segment before sending, so the browser cannot name such
+  a row either. It judges the key the INSERT writes, so a key a field
+  default or a model hook supplies is refused too, and the create is
+  rolled back. Nothing else in the admin or the generated API changes,
+  and apps that never create such keys need no work.
+
+  Rows written outside the admin (app code, seeds, the generated API)
+  can still carry a `/` in a string primary key; the create-only check
+  does not find them, and they stay unaddressable in the admin exactly
+  as before. That makes this cleanup, not an upgrade step: renaming
+  first, later or never changes nothing for the upgrade itself. List
+  them with `SELECT * FROM tags WHERE code LIKE '%/%' OR code IN ('.', '..')`
+  and rename or delete them outside the admin, together with whatever
+  references them — a belongs_to column or a join table pointing at the
+  old key has to move in the same change, or the references are left
+  dangling.
+  A `+` in a key needs no special handling.
+
+- `gombit make resource` uses one name for a field in the form, the list page, the `min`/`max` CHECK, the API and the database; a page or CHECK it generated before for a field such as `address_line_1`, `x_y` or `url_id` may use a name the API or the database doesn't, and a few names are refused or change in the API. (`make-resource-one-field-name`, scaffold, [#470](https://github.com/gombit-dev/gombit/issues/470))
+
+  The pages and the CHECK used the name as typed. The API and the
+  column are named after the model's Go field, which can differ: before
+  a digit (`address_line_1` is `address_line1`), between single letters
+  (`x_y` is `xy`) and where an initialism or a single letter is next to
+  an initialism (in the API, `url_id` was `urlid`, `x_id` was `xid`, and
+  the foreign key of `plan_b:belongs_to:Plan` was `plan_bid`). The
+  create form of such a field fails with `unexpected
+  property`, and an app with a CHECK on one stops at startup with `no
+  such column`. Nothing already generated is rewritten: in the
+  resource's `form.tsx` and `list.tsx`, use the name `dto.gen.go` has
+  in its `json` tag, and in the model's `check:` tag, the column's name.
+
+  Column names do not change. When the resource is scaffolded again
+  with `--force`, the API name changes to the column's wherever the two
+  differed, and the Go field with it, so API clients and Go code that
+  use them have to follow:
+
+  - an initialism next to another: `url_id` was `urlid`
+    (`URLID` is now `UrlID`);
+  - a single letter next to an initialism: `x_id` was `xid`, `url_x`
+    was `urlx`;
+  - the foreign key of a relation whose name ends in either:
+    `plan_b:belongs_to:Plan` is `plan_b_id`, was `plan_bid`;
+  - a plural initialism typed in camelCase: `webURLs` is `web_urls`, was
+    `web_ur_ls`, and `userIDs` is `user_ids`, was `user_i_ds`. The form
+    and the API agreed on these, so such a resource works today.
+
+  `make resource` now refuses a field whose column can't have the API's
+  name because GORM reads capitals in ASCII letters only: one with a
+  word that starts or ends with an accented letter (`édition`,
+  `date_édition`, `café`, `écrivain:belongs_to:Author`). The API had
+  `édition` and the database `Édition`. A resource that has such a
+  field keeps working, and `gombit generate` still accepts it, but
+  running `make resource` with that field again fails.
+
 ### Informational
 
 - `gombit make resource` leaves hand-written frontend list pages out of the generated route registry and HTTP-path check. (`make-resource-ignores-handwritten-list-pages`, scaffold, [#734](https://github.com/gombit-dev/gombit/issues/734))
@@ -32,6 +110,17 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   Huma applies this per-operation limit to non-multipart body types. A
   Huma 413 now carries `error.code` `payload_too_large` instead of
   `request_entity_too_large`.
+
+- `gombit make resource` and `gombit make command --package` refuse a name whose package the app's files cannot import, such as `Log`, `App`, `Error` or `--package errors`. (`generator-package-name-collision`, cli, [#469](https://github.com/gombit-dev/gombit/issues/469))
+
+  The name is refused when a file the package is wired into already
+  imports another package under it, when a local variable hides it
+  there, or when it is a predeclared Go identifier. The first two, and
+  the predeclared names those files use, left an app that did not
+  compile. A predeclared name they don't use (`Copy`) did compile, and
+  is refused for new resources only: a resource the app already
+  imports keeps working, and can be re-run.
+
 
 ## v0.10.1
 

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gombit-dev/gombit/internal/goimport"
 	"github.com/gombit-dev/gombit/migrations"
 )
 
@@ -19,7 +20,9 @@ import (
 // none exists, immediately before `framework.Run(app)` — including the
 // `if err := framework.Run(app); err != nil` form used by the app template.
 // The edit is idempotent: a second call does not duplicate the import or the
-// Register invocation.
+// Register invocation, and an import the file aliases is used by its alias. A
+// package name the file cannot import, because it is predeclared or another
+// import has it, is refused.
 func AddImportAndRegister(src []byte, importPath, pkgName string) ([]byte, error) {
 	if strings.TrimSpace(importPath) == "" || !isGoIdent(pkgName) {
 		return nil, fmt.Errorf("resourcegen: invalid import %q package %q", importPath, pkgName)
@@ -29,15 +32,19 @@ func AddImportAndRegister(src []byte, importPath, pkgName string) ([]byte, error
 	if err != nil {
 		return nil, fmt.Errorf("resourcegen: parse %s: %w", serverMainRel, err)
 	}
-	addImport(file, importPath)
-	if err := insertRegisterCall(file, pkgName); err != nil {
+	local, err := goimport.Add(file, serverMainRel, importPath, pkgName)
+	if err != nil {
+		return nil, fmt.Errorf("resourcegen: %w", err)
+	}
+	if err := insertRegisterCall(file, local); err != nil {
 		return nil, err
 	}
 	return formatFile(fset, file)
 }
 
 // AddAutoMigrateModel adds `&<pkg>.<type>{}` to the AutoMigrate call in
-// internal/platform and ensures importPath is imported. Idempotent.
+// internal/platform and ensures importPath is imported. Idempotent, and
+// refuses a package name as AddImportAndRegister does.
 func AddAutoMigrateModel(src []byte, importPath, pkgName, typeName string) ([]byte, error) {
 	if strings.TrimSpace(importPath) == "" || !isGoIdent(pkgName) || !isExportedIdent(typeName) {
 		return nil, fmt.Errorf("resourcegen: invalid AutoMigrate target %s.%s", pkgName, typeName)
@@ -47,8 +54,11 @@ func AddAutoMigrateModel(src []byte, importPath, pkgName, typeName string) ([]by
 	if err != nil {
 		return nil, fmt.Errorf("resourcegen: parse %s: %w", platformDBRel, err)
 	}
-	addImport(file, importPath)
-	if err := insertAutoMigrateArg(file, pkgName, typeName); err != nil {
+	local, err := goimport.Add(file, platformDBRel, importPath, pkgName)
+	if err != nil {
+		return nil, fmt.Errorf("resourcegen: %w", err)
+	}
+	if err := insertAutoMigrateArg(file, local, typeName); err != nil {
 		return nil, err
 	}
 	return formatFile(fset, file)
@@ -64,38 +74,6 @@ func formatFile(fset *token.FileSet, file *ast.File) ([]byte, error) {
 		return nil, fmt.Errorf("resourcegen: format source: %w", err)
 	}
 	return formatted, nil
-}
-
-func addImport(file *ast.File, importPath string) {
-	quoted := strconv.Quote(importPath)
-	for _, imp := range file.Imports {
-		if imp.Path != nil && imp.Path.Value == quoted {
-			return
-		}
-	}
-	spec := &ast.ImportSpec{
-		Path: &ast.BasicLit{Kind: token.STRING, Value: quoted},
-	}
-	file.Imports = append(file.Imports, spec)
-
-	for _, decl := range file.Decls {
-		gen, ok := decl.(*ast.GenDecl)
-		if !ok || gen.Tok != token.IMPORT {
-			continue
-		}
-		gen.Specs = append(gen.Specs, spec)
-		if len(gen.Specs) > 1 && gen.Lparen == token.NoPos {
-			gen.Lparen = 1
-		}
-		return
-	}
-
-	decl := &ast.GenDecl{
-		Tok:    token.IMPORT,
-		Lparen: 1,
-		Specs:  []ast.Spec{spec},
-	}
-	file.Decls = append([]ast.Decl{decl}, file.Decls...)
 }
 
 func insertRegisterCall(file *ast.File, pkgName string) error {

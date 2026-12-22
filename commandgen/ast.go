@@ -7,15 +7,18 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
-	"strconv"
 	"strings"
+
+	"github.com/gombit-dev/gombit/internal/goimport"
 )
 
 const registerCommandsName = "RegisterCommands"
 
 // AddImportAndRegister adds importPath and `<pkg>.RegisterCommands(root)` next
 // to an existing `*.RegisterCommands(root)` call, or immediately after
-// `cli.NewRoot`. Idempotent. `cli.Execute` is not a registration point.
+// `cli.NewRoot`. Idempotent; an import the file aliases is used by its alias.
+// A package name the file cannot import, because it is predeclared or another
+// import has it, is refused. `cli.Execute` is not a registration point.
 func AddImportAndRegister(src []byte, importPath, pkgName string) ([]byte, error) {
 	if strings.TrimSpace(importPath) == "" || !isGoIdent(pkgName) {
 		return nil, fmt.Errorf("commandgen: invalid import %q package %q", importPath, pkgName)
@@ -25,8 +28,11 @@ func AddImportAndRegister(src []byte, importPath, pkgName string) ([]byte, error
 	if err != nil {
 		return nil, fmt.Errorf("commandgen: parse %s: %w", gombitMainRel, err)
 	}
-	addImport(file, importPath)
-	if err := insertRegisterCall(file, pkgName); err != nil {
+	local, err := goimport.Add(file, gombitMainRel, importPath, pkgName)
+	if err != nil {
+		return nil, fmt.Errorf("commandgen: %w", err)
+	}
+	if err := insertRegisterCall(file, local); err != nil {
 		return nil, err
 	}
 	return formatFile(fset, file)
@@ -43,8 +49,11 @@ func AddCommandCall(src []byte, constructor string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("commandgen: parse %s: %w", commandsFileName, err)
 	}
-	addImport(file, "github.com/gombit-dev/gombit/cli")
-	if err := insertAddCommandCall(file, constructor); err != nil {
+	cliName, err := goimport.Add(file, commandsFileName, "github.com/gombit-dev/gombit/cli", "cli")
+	if err != nil {
+		return nil, fmt.Errorf("commandgen: %w", err)
+	}
+	if err := insertAddCommandCall(file, cliName, constructor); err != nil {
 		return nil, err
 	}
 	return formatFile(fset, file)
@@ -60,38 +69,6 @@ func formatFile(fset *token.FileSet, file *ast.File) ([]byte, error) {
 		return nil, fmt.Errorf("commandgen: format source: %w", err)
 	}
 	return formatted, nil
-}
-
-func addImport(file *ast.File, importPath string) {
-	quoted := strconv.Quote(importPath)
-	for _, imp := range file.Imports {
-		if imp.Path != nil && imp.Path.Value == quoted {
-			return
-		}
-	}
-	spec := &ast.ImportSpec{
-		Path: &ast.BasicLit{Kind: token.STRING, Value: quoted},
-	}
-	file.Imports = append(file.Imports, spec)
-
-	for _, decl := range file.Decls {
-		gen, ok := decl.(*ast.GenDecl)
-		if !ok || gen.Tok != token.IMPORT {
-			continue
-		}
-		gen.Specs = append(gen.Specs, spec)
-		if len(gen.Specs) > 1 && gen.Lparen == token.NoPos {
-			gen.Lparen = 1
-		}
-		return
-	}
-
-	decl := &ast.GenDecl{
-		Tok:    token.IMPORT,
-		Lparen: 1,
-		Specs:  []ast.Spec{spec},
-	}
-	file.Decls = append([]ast.Decl{decl}, file.Decls...)
 }
 
 func insertRegisterCall(file *ast.File, pkgName string) error {
@@ -231,7 +208,7 @@ func exprContainsSelectorCall(expr ast.Expr, pkgName, selName string) bool {
 	return found
 }
 
-func insertAddCommandCall(file *ast.File, constructor string) error {
+func insertAddCommandCall(file *ast.File, cliName, constructor string) error {
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Name == nil || fn.Name.Name != registerCommandsName || fn.Body == nil {
@@ -240,17 +217,17 @@ func insertAddCommandCall(file *ast.File, constructor string) error {
 		if hasConstructorCall(fn.Body, constructor) {
 			return nil
 		}
-		fn.Body.List = append(fn.Body.List, addCommandStmt(constructor))
+		fn.Body.List = append(fn.Body.List, addCommandStmt(cliName, constructor))
 		return nil
 	}
 	return fmt.Errorf("commandgen: no RegisterCommands function in %s", commandsFileName)
 }
 
-func addCommandStmt(constructor string) ast.Stmt {
+func addCommandStmt(cliName, constructor string) ast.Stmt {
 	return &ast.ExprStmt{
 		X: &ast.CallExpr{
 			Fun: &ast.SelectorExpr{
-				X:   ast.NewIdent("cli"),
+				X:   ast.NewIdent(cliName),
 				Sel: ast.NewIdent("AddCommand"),
 			},
 			Args: []ast.Expr{
