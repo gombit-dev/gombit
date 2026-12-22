@@ -12,25 +12,6 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
-- `gombit make resource` and `gombit generate` escape backslashes in struct tags; a model generated before with a backslash in `regex=` or `default=` has a `validate` tag Go can't read, so the API and the admin ignore its pattern and default. (`make-resource-escapes-tag-backslashes`, scaffold, [#471](https://github.com/gombit-dev/gombit/issues/471))
-
-  `regex=^\d+$` was written as `validate:"pattern=^\d+$"`. A tag value
-  is a Go string literal and `\d` is not an escape in one, so Go reads
-  the whole tag as empty: the API and the admin accept values the
-  pattern should refuse, which only the form enforces, and don't apply
-  a `default` in the same tag.
-
-  Run `go vet ./...`: it reports each such field as `struct field tag
-  ... not compatible with reflect.StructTag.Get`. It does not report a
-  tag whose escapes Go also has, which it reads as something else:
-  `\\` as one backslash, and the `\t` of `default=C:\temp` as a tab.
-  Look for those yourself. In the model, write every backslash of the
-  value twice (`validate:"pattern=^\\d+$"`), then
-  run `gombit generate` with this release, which also escapes the
-  pattern in `dto.gen.go`, and `gombit client generate`. The API then
-  refuses values it accepted before. Rows already stored are not
-  checked, so look for ones the constraint would refuse.
-
 - The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; a field default or a model hook that builds such keys must change, and rows already stored need cleanup, not an upgrade step. (`admin-slash-in-string-key`, behavior, [#695](https://github.com/gombit-dev/gombit/issues/695))
 
   The admin addresses a row by the `{id}` path segment, and the router
@@ -58,6 +39,25 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   old key has to move in the same change, or the references are left
   dangling.
   A `+` in a key needs no special handling.
+
+- `gombit make resource` and `gombit generate` escape backslashes in struct tags; a model generated before with a backslash in `regex=` or `default=` has a `validate` tag Go can't read, so the API and the admin ignore its pattern and default. (`make-resource-escapes-tag-backslashes`, scaffold, [#471](https://github.com/gombit-dev/gombit/issues/471))
+
+  `regex=^\d+$` was written as `validate:"pattern=^\d+$"`. A tag value
+  is a Go string literal and `\d` is not an escape in one, so Go reads
+  the whole tag as empty: the API and the admin accept values the
+  pattern should refuse, which only the form enforces, and don't apply
+  a `default` in the same tag.
+
+  Run `go vet ./...`: it reports each such field as `struct field tag
+  ... not compatible with reflect.StructTag.Get`. It does not report a
+  tag whose escapes Go also has, which it reads as something else:
+  `\\` as one backslash, and the `\t` of `default=C:\temp` as a tab.
+  Look for those yourself. In the model, write every backslash of the
+  value twice (`validate:"pattern=^\\d+$"`), then
+  run `gombit generate` with this release, which also escapes the
+  pattern in `dto.gen.go`, and `gombit client generate`. The API then
+  refuses values it accepted before. Rows already stored are not
+  checked, so look for ones the constraint would refuse.
 
 ### Informational
 
