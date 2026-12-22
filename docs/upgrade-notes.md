@@ -62,9 +62,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
   If the app was moved from SQLite to another database, look in
   `database/migrations` for SQLite SQL that `make resource` wrote
-  since (backticks, `AUTOINCREMENT`). A migration like that was never
-  applied to the new database: delete the file, run `gombit db hash`,
-  and write it again with `gombit db makemigrations`.
+  since: `AUTOINCREMENT`, or backticks in a Postgres app (MySQL's own
+  migrations have backticks too). If `gombit db status` lists the file as
+  pending, delete it, run `gombit db hash`, and write it again with
+  `gombit db makemigrations`.
 
 - The create request `gombit generate` writes refuses a `uint` or `uint64` value of 2^63 or more with a 422; run `gombit generate` to get the bound, and on SQLite look for a row that already holds one. (`generated-uint-upper-bound`, behavior, [#472](https://github.com/gombit-dev/gombit/issues/472))
 
