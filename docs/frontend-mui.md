@@ -38,8 +38,8 @@ of the UI preset. See [frontend.md](frontend.md) and
   `applyContractErrors` / RHF `setError` still map `error.fields`.
 - **Roboto** via a Google Fonts `<link>` in `frontend/index.html`.
 
-`gombit make resource` reads `ui:` from `gombit.yaml` the same way it
-reads `database:`. When `ui: mui`, generated
+`gombit make resource` reads the `ui:` preset from `gombit.yaml`. With
+`ui: mui`, generated
 `frontend/src/<feature>/list.tsx` and `form.tsx` use MUI Table/TextField
 instead of raw `<table>` / `<input>`. OpenAPI path keys stay `/api/v1/...`;
 `createAppClient` rewrites them to the prefix from `index.html` (injected

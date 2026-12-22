@@ -22,6 +22,9 @@ version.
 
 ### Fixed
 
+- `gombit make resource` reads the UI preset as YAML, preserving MUI when
+  `ui: mui` has an inline comment. Unknown presets and malformed
+  `gombit.yaml` files are reported before generation ([#735](https://github.com/gombit-dev/gombit/issues/735)).
 - `gombit make resource` refuses a resource whose table the framework owns:
   `User`, `Group`, `Permission` and `RefreshToken`, and any name or
   `many_to_many` field that maps to another auth table, `storage_claims` or
