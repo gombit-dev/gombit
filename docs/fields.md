@@ -222,7 +222,10 @@ bounds and a default:
 Values are case-sensitive. A CLI `regex` cannot contain a comma, because
 modifiers are comma-separated. The model stores the same facts in a `validate`
 tag separated by semicolons (`min=0;max=150`), which `gombit generate` and
-admin meta read. `references=` stays unsupported.
+admin meta read. A tag value is a Go string literal, so a backslash is written
+twice there: `regex=^\d+$` is `validate:"pattern=^\\d+$"` in the model. With a
+single one Go reads the whole `validate` tag as empty, and `go vet` reports it.
+`references=` stays unsupported.
 
 ```
 age:int:required,min=0,max=150

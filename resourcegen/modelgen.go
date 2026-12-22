@@ -512,10 +512,10 @@ func (f modelField) responseTag() string {
 func (f modelField) schemaExtras() string {
 	s := schemaAttr(f.GoType)
 	if f.Format != "" && !strings.Contains(s, `format:"`) {
-		s += ` format:"` + f.Format + `"`
+		s += " " + tagPair("format", f.Format)
 	}
 	if f.Pattern != "" && f.Constraints.Pattern == "" && !strings.Contains(s, `pattern:"`) {
-		s += ` pattern:"` + f.Pattern + `"`
+		s += " " + tagPair("pattern", f.Pattern)
 	}
 	// Huma sets Nullable from a pointer. omitempty clears that unless
 	// nullable:"true" is also set. requestTag adds omitempty when a
@@ -632,10 +632,10 @@ func (f modelField) requestTag() string {
 			tag += ` maxLength:"` + strconv.Itoa(maxLen) + `"`
 		}
 		if f.Constraints.Pattern != "" {
-			tag += ` pattern:"` + f.Constraints.Pattern + `"`
+			tag += " " + tagPair("pattern", f.Constraints.Pattern)
 		}
 		if len(f.Constraints.Enum) > 0 {
-			tag += ` enum:"` + strings.Join(f.Constraints.Enum, ",") + `"`
+			tag += " " + tagPair("enum", strings.Join(f.Constraints.Enum, ","))
 		}
 	}
 	if !f.isDecimal() {
