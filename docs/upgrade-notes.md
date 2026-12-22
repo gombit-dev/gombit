@@ -40,6 +40,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   dangling.
   A `+` in a key needs no special handling.
 
+### Informational
+
+- `gombit make resource` leaves hand-written frontend list pages out of the generated route registry and HTTP-path check. (`make-resource-ignores-handwritten-list-pages`, scaffold, [#734](https://github.com/gombit-dev/gombit/issues/734))
+
 ## v0.10.1
 
 ### Informational

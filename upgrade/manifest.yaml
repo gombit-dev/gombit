@@ -1933,6 +1933,7 @@ releases:
 
   - version: unreleased
     changes:
+
       - id: admin-slash-in-string-key
         kind: manual
         area: behavior
@@ -1964,3 +1965,10 @@ releases:
           dangling.
           A `+` in a key needs no special handling.
         refs: [695]
+
+      - id: make-resource-ignores-handwritten-list-pages
+        kind: informational
+        area: scaffold
+        summary: "`gombit make resource` leaves hand-written frontend list pages out of the generated route registry and HTTP-path check."
+        refs: [734]
+

@@ -10,6 +10,7 @@ version.
 
 ## [Unreleased]
 
+
 ### Changed
 
 - The admin refuses to create a resource whose string primary key it cannot
@@ -18,6 +19,12 @@ version.
   opened, edited or deleted. The key a field default or a model hook writes
   is judged too, and a refused create is rolled back
   ([#695](https://github.com/gombit-dev/gombit/issues/695)).
+
+### Fixed
+
+- `gombit make resource` leaves hand-written frontend list pages out of the
+  generated route registry and HTTP-path check
+  ([#734](https://github.com/gombit-dev/gombit/issues/734)).
 
 ## [0.10.1] — 2026-12-16
 
