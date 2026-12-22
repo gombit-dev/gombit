@@ -22,9 +22,6 @@ version.
 
 ### Fixed
 
-- `gombit make resource` leaves hand-written frontend list pages out of the
-  generated route registry and HTTP-path check
-  ([#734](https://github.com/gombit-dev/gombit/issues/734)).
 - `gombit make resource` refuses a resource whose table the framework owns:
   `User`, `Group`, `Permission` and `RefreshToken`, and any name or
   `many_to_many` field that maps to another auth table, `storage_claims` or
@@ -33,6 +30,17 @@ version.
   `password_hash`), so register and login answered 500. The check runs while
   the resource is planned, so nothing is written
   ([#468](https://github.com/gombit-dev/gombit/issues/468)).
+- `gombit make resource` leaves hand-written frontend list pages out of the
+  generated route registry and HTTP-path check
+  ([#734](https://github.com/gombit-dev/gombit/issues/734)).
+- `gombit make resource` and `gombit make command --package` refuse a name
+  whose package the files they wire it into cannot import, before anything is
+  written: one already imported there (`Log`, `Context`, `Auth`,
+  `--package errors`), one a local variable hides (`App`, `Db`), or a
+  predeclared Go identifier (`Error`, `Nil`). They used to exit 0 and leave an
+  app that did not compile. An app that already has such an import keeps it,
+  and an aliased one is now used by its alias instead of being wired in a
+  second time ([#469](https://github.com/gombit-dev/gombit/issues/469)).
 
 ## [0.10.1] — 2026-12-16
 

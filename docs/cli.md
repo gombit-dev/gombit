@@ -385,8 +385,14 @@ refused too: `User`, `Group`, `Permission` and `RefreshToken` (auth's
 `users`, `groups`, `permissions`, `refresh_tokens`), and any resource or
 `many_to_many` field that maps to another of the framework's tables (auth's
 join tables, `storage_claims`, the migration bookkeeping). For data about a
-user, give the resource its own name (`Profile`, `Member`). The module path is
-read from `go.mod` with trailing `//` comments stripped, so `module example.com/demo // app` does not leak
+user, give the resource its own name (`Profile`, `Member`). A name whose
+package `cmd/server/main.go` or `internal/platform/database.go` cannot import
+is refused before anything is written: one the file already imports (`Log`,
+`Context`, `Auth`), one a local variable hides (`App`, `Db`), or a predeclared
+Go identifier (`Error`, `Copy`). An import the file already has is kept, under its alias if it has
+one. `make command --package` is held to the same rule in
+`cmd/gombit/main.go`. The module path is read from `go.mod` with trailing
+`//` comments stripped, so `module example.com/demo // app` does not leak
 into generated imports.
 
 Frontend pages are React + TypeScript (list/table + React Hook Form create)
