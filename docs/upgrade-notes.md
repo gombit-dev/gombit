@@ -121,7 +121,6 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   is refused for new resources only: a resource the app already
   imports keeps working, and can be re-run.
 
-
 ## v0.10.1
 
 ### Informational
