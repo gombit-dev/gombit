@@ -12,6 +12,17 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- `gombit make resource` refuses a resource whose table the framework owns, such as `User` (auth's `users`), or whose `many_to_many` field makes such a join table. (`resource-framework-table-collision`, cli, [#468](https://github.com/gombit-dev/gombit/issues/468))
+
+  An app with such a resource used to build with the framework's
+  table defined by the resource's columns, and register and login
+  then failed with 500. If the app has one, move it to another name
+  and table, and check that its migrations still define the
+  framework's columns.
+  An app without one has nothing to do: a refused `gombit make
+  resource`, `--force` included, writes nothing, so run it under
+  another name.
+
 - The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; a field default or a model hook that builds such keys must change, and rows already stored need cleanup, not an upgrade step. (`admin-slash-in-string-key`, behavior, [#695](https://github.com/gombit-dev/gombit/issues/695))
 
   The admin addresses a row by the `{id}` path segment, and the router

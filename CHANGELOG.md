@@ -22,6 +22,14 @@ version.
 
 ### Fixed
 
+- `gombit make resource` refuses a resource whose table the framework owns:
+  `User`, `Group`, `Permission` and `RefreshToken`, and any name or
+  `many_to_many` field that maps to another auth table, `storage_claims` or
+  the migration bookkeeping tables. The app used to build with the
+  framework's table replaced by the resource's (`users` without `email` or
+  `password_hash`), so register and login answered 500. The check runs while
+  the resource is planned, so nothing is written
+  ([#468](https://github.com/gombit-dev/gombit/issues/468)).
 - `gombit make resource` leaves hand-written frontend list pages out of the
   generated route registry and HTTP-path check
   ([#734](https://github.com/gombit-dev/gombit/issues/734)).
