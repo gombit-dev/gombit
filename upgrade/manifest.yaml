@@ -1985,3 +1985,24 @@ releases:
           is refused for new resources only: a resource the app already
           imports keeps working, and can be re-run.
         refs: [469]
+
+      - id: generated-uint-upper-bound
+        kind: manual
+        area: behavior
+        summary: "The create request `gombit generate` writes refuses a `uint` or `uint64` value of 2^63 or more with a 422; run `gombit generate` to get the bound, and on SQLite look for a row that already holds one."
+        details: |
+          `dto.gen.go` bounded an unsigned field below and not above. SQLite
+          stored 18446744073709551615 as -1, which does not scan back into the
+          field: the create answered 500 with the row stored, and so did every
+          later read of it or of a list with it. A resource
+          keeps accepting such a value until its `dto.gen.go` is regenerated:
+          run `gombit generate` and `gombit client generate`. The request
+          publishes the bound as `exclusiveMaximum`, and refuses the last 512
+          values below 2^63 too, because it compares integers as floating-point
+          numbers. A field with a smaller `max=` is unchanged.
+
+          On SQLite, a negative value in an unsigned column is such a row:
+          `SELECT id FROM items WHERE n < 0`. Correct or delete it. MySQL's
+          column is unsigned and holds these values: existing rows still read,
+          and new ones are refused.
+        refs: [472]

@@ -33,6 +33,11 @@ version.
   app that did not compile. An app that already has such an import keeps it,
   and an aliased one is now used by its alias instead of being wired in a
   second time ([#469](https://github.com/gombit-dev/gombit/issues/469)).
+- The generated create request refuses an unsigned value of 2^63 or more with a
+  422. SQLite stored it as a negative number, which made the create, every later
+  read of the row, and any list with it a 500. Run `gombit generate` to get the bound: see
+  the [upgrade notes](docs/upgrade-notes.md)
+  ([#472](https://github.com/gombit-dev/gombit/issues/472)).
 
 ## [0.10.1] — 2026-12-16
 

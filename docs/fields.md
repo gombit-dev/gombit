@@ -29,6 +29,12 @@ projections of that kind, not separate lists.
 | `image` | yes | `image` | `image` | `types.Image`, as `file` with image types only |
 | `relation` | yes | `belongs_to`, `has_many`, `many_to_many`, `one_to_one` | `relation` | |
 
+An `unsigned` value has to be below 2^63, on every driver: the column is a signed
+bigint on PostgreSQL and SQLite. The create request publishes that as
+`exclusiveMaximum` and refuses a larger value with a 422. The request compares
+integers as floating-point numbers, so it also refuses the last 512 values below
+2^63.
+
 `time` on the command line is a **datetime** (`time.Time`), kept as a
 compatibility alias. `date` is a calendar date (`types.Date`, JSON
 `YYYY-MM-DD`). It keeps its day whatever time zone the driver converts times

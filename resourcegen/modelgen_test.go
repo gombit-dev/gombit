@@ -736,7 +736,7 @@ func TestRequestTagReadsValidateConstraints(t *testing.T) {
 		`json:"code" minLength:"1" maxLength:"8" pattern:"^[a-z]+$" doc:"Code"`,
 		`Status *string`,
 		`json:"status,omitempty" maxLength:"16" enum:"draft,published" doc:"Status"`,
-		`json:"count" minimum:"2" doc:"Count"`,
+		`json:"count" minimum:"2" exclusiveMaximum:"9223372036854775808" doc:"Count"`,
 		`row.Status = "draft"`,
 	} {
 		if !strings.Contains(src, want) {
