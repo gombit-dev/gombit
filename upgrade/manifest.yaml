@@ -1940,15 +1940,16 @@ releases:
         refs: [734]
 
       - id: resource-framework-table-collision
-        kind: informational
+        kind: manual
         area: cli
         summary: "`gombit make resource` refuses a resource whose table the framework owns, such as `User` (auth's `users`), or whose `many_to_many` field makes such a join table."
         details: |
-          The scaffolded app used to build with the framework's table defined
-          by the resource's columns, and register and login then failed with
-          500. Run `gombit make resource` under a different name; nothing is
-          written when the name is refused, `--force` included. An app that
-          already has such a resource should move it to another name and
-          table, and check that its migrations still define the framework's
-          columns.
+          An app with such a resource used to build with the framework's
+          table defined by the resource's columns, and register and login
+          then failed with 500. If the app has one, move it to another name
+          and table, and check that its migrations still define the
+          framework's columns.
+          An app without one has nothing to do: a refused `gombit make
+          resource`, `--force` included, writes nothing, so run it under
+          another name.
         refs: [468]

@@ -10,19 +10,22 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ## Unreleased
 
-### Informational
-
-- `gombit make resource` leaves hand-written frontend list pages out of the generated route registry and HTTP-path check. (`make-resource-ignores-handwritten-list-pages`, scaffold, [#734](https://github.com/gombit-dev/gombit/issues/734))
+### Manual: action required
 
 - `gombit make resource` refuses a resource whose table the framework owns, such as `User` (auth's `users`), or whose `many_to_many` field makes such a join table. (`resource-framework-table-collision`, cli, [#468](https://github.com/gombit-dev/gombit/issues/468))
 
-  The scaffolded app used to build with the framework's table defined
-  by the resource's columns, and register and login then failed with
-  500. Run `gombit make resource` under a different name; nothing is
-  written when the name is refused, `--force` included. An app that
-  already has such a resource should move it to another name and
-  table, and check that its migrations still define the framework's
-  columns.
+  An app with such a resource used to build with the framework's
+  table defined by the resource's columns, and register and login
+  then failed with 500. If the app has one, move it to another name
+  and table, and check that its migrations still define the
+  framework's columns.
+  An app without one has nothing to do: a refused `gombit make
+  resource`, `--force` included, writes nothing, so run it under
+  another name.
+
+### Informational
+
+- `gombit make resource` leaves hand-written frontend list pages out of the generated route registry and HTTP-path check. (`make-resource-ignores-handwritten-list-pages`, scaffold, [#734](https://github.com/gombit-dev/gombit/issues/734))
 
 ## v0.10.1
 
