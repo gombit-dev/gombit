@@ -2097,3 +2097,22 @@ releases:
           refuses values it accepted before. Rows already stored are not
           checked, so look for ones the constraint would refuse.
         refs: [471]
+
+      - id: decimal-bound-form-types
+        kind: manual
+        area: scaffold
+        summary: "`gombit make resource` writes a decimal field's `min=`/`max=` into a form that typechecks; a form generated before with such a bound fails `npm run build` and `gombit build --embed`."
+        details: |
+          The form's `cmpDecimal` helper had no types, which the app's strict
+          `tsconfig.json` refuses with `Parameter 'a' implicitly has an 'any'
+          type`. `make resource` does not rewrite a form that is already there
+          unless it runs with `--force`, so add the types in `form.tsx`:
+
+          - `function cmpDecimal(a: string, b: string): number {`
+          - `const norm = (raw: string) => {`
+
+          In a `ui: mui` app, a bound given with leading zeros (`min=007`) is
+          also an octal literal in the field's `htmlInput`: write it without
+          them (`min: 7`). The bound in the model and the database is right
+          as it is.
+        refs: [474]

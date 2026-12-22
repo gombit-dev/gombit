@@ -124,6 +124,21 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   refuses values it accepted before. Rows already stored are not
   checked, so look for ones the constraint would refuse.
 
+- `gombit make resource` writes a decimal field's `min=`/`max=` into a form that typechecks; a form generated before with such a bound fails `npm run build` and `gombit build --embed`. (`decimal-bound-form-types`, scaffold, [#474](https://github.com/gombit-dev/gombit/issues/474))
+
+  The form's `cmpDecimal` helper had no types, which the app's strict
+  `tsconfig.json` refuses with `Parameter 'a' implicitly has an 'any'
+  type`. `make resource` does not rewrite a form that is already there
+  unless it runs with `--force`, so add the types in `form.tsx`:
+
+  - `function cmpDecimal(a: string, b: string): number {`
+  - `const norm = (raw: string) => {`
+
+  In a `ui: mui` app, a bound given with leading zeros (`min=007`) is
+  also an octal literal in the field's `htmlInput`: write it without
+  them (`min: 7`). The bound in the model and the database is right
+  as it is.
+
 ### Informational
 
 - `gombit make resource` reads the UI preset as YAML. Unknown presets or malformed `gombit.yaml` stop the command before it writes files. (`resource-ui-preset-yaml`, cli, [#735](https://github.com/gombit-dev/gombit/issues/735))

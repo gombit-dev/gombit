@@ -762,7 +762,31 @@ func validateConstraints(field *Field) error {
 			return err
 		}
 	}
+	if field.Type == FieldDecimal {
+		field.Min = trimLeadingZeros(field.Min)
+		field.Max = trimLeadingZeros(field.Max)
+	}
 	return nil
+}
+
+// trimLeadingZeros spells a decimal token the way Go, SQL and TypeScript all
+// read it. The decimal schema accepts 007, which the MUI form would carry as a
+// number literal, and there it is an octal one: a syntax error in a module
+// (#474). Trailing zeros stay, as in 10.50. An integer token never gets here
+// with a leading zero: exactNumberToken refuses it.
+func trimLeadingZeros(raw string) string {
+	body, negative := strings.CutPrefix(raw, "-")
+	whole, frac, hasFrac := strings.Cut(body, ".")
+	if whole != "" {
+		whole = strings.TrimLeft(whole[:len(whole)-1], "0") + whole[len(whole)-1:]
+	}
+	if hasFrac {
+		whole += "." + frac
+	}
+	if negative && strings.Trim(whole, "0.") != "" {
+		return "-" + whole
+	}
+	return whole
 }
 
 func constraintNumeric(t FieldType) bool {

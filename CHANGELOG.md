@@ -78,6 +78,14 @@ version.
   A model generated before has to be corrected by hand: see the
   [upgrade notes](docs/upgrade-notes.md)
   ([#471](https://github.com/gombit-dev/gombit/issues/471)).
+- The form `gombit make resource` writes for a decimal field with `min=` or
+  `max=` passes the app's own typecheck. Its comparison helper had no parameter
+  types, which the scaffold's strict `tsconfig.json` refuses, so
+  `npm run build` and `gombit build --embed` failed. A bound with leading zeros
+  (`min=007`) also reached the MUI form as an octal literal; the zeros are now
+  dropped. A form generated before has to be corrected by hand: see the
+  [upgrade notes](docs/upgrade-notes.md)
+  ([#474](https://github.com/gombit-dev/gombit/issues/474)).
 
 ## [0.10.1] — 2026-12-16
 
