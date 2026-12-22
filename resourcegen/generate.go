@@ -76,9 +76,9 @@ func (p *ResourcePlan) ModelSpec() string { return p.spec.ModelSpec }
 
 // Plan computes a resource scaffold without writing anything. It runs every static
 // check make resource can before touching the tree — app layout, name, HTTP path
-// collision, and the legacy-layout guard — so a caller can preflight
-// the whole operation (including the Program-Mode phase 2) and apply the result
-// atomically.
+// collision, framework operation IDs and tables, and the legacy-layout guard —
+// so a caller can preflight the whole operation (including the Program-Mode
+// phase 2) and apply the result atomically.
 func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	if ctx == nil {
 		return nil, errors.New("resourcegen: nil context")
@@ -132,6 +132,11 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	// with the name and fields resolved and before anything is written, so the
 	// failure is atomic like every other planning check.
 	if err := checkReservedOperationIDs(name, fields); err != nil {
+		return nil, err
+	}
+	// Likewise a table the framework owns (#468): the app would build, and the
+	// resource's columns would replace the framework's.
+	if err := checkReservedTables(name, fields); err != nil {
 		return nil, err
 	}
 	// Fail closed on a missing Atlas here, in the library, not in a caller: whether

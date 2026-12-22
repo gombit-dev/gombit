@@ -380,8 +380,13 @@ duplicate the `Register` call. A second resource whose plural HTTP path
 collides with an existing feature-package (`Bus` and `Buse` both become
 `/buses`) is refused. `Product` is reserved: every `gombit new` app already
 owns `internal/product` and the `/products` SPA routes (same as
-`make command --package product`). The module path is read from `go.mod` with trailing
-`//` comments stripped, so `module example.com/demo // app` does not leak
+`make command --package product`). A name whose table the framework owns is
+refused too: `User`, `Group`, `Permission` and `RefreshToken` (auth's
+`users`, `groups`, `permissions`, `refresh_tokens`), and any resource or
+`many_to_many` field that maps to another of the framework's tables (auth's
+join tables, `storage_claims`, the migration bookkeeping). For data about a
+user, give the resource its own name (`Profile`, `Member`). The module path is
+read from `go.mod` with trailing `//` comments stripped, so `module example.com/demo // app` does not leak
 into generated imports.
 
 Frontend pages are React + TypeScript (list/table + React Hook Form create)

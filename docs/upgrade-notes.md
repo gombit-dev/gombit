@@ -8,6 +8,20 @@ What each release asks of an application moving to it, newest first. This
 page, the release notes, and the upgrade tooling all come from the same
 compatibility manifest (see [upgrade.md](upgrade.md)).
 
+## Unreleased
+
+### Informational
+
+- `gombit make resource` refuses a resource whose table the framework owns, such as `User` (auth's `users`), or whose `many_to_many` field makes such a join table. (`resource-framework-table-collision`, cli, [#468](https://github.com/gombit-dev/gombit/issues/468))
+
+  The scaffolded app used to build with the framework's table defined
+  by the resource's columns, and register and login then failed with
+  500. Run `gombit make resource` under a different name; nothing is
+  written when the name is refused, `--force` included. An app that
+  already has such a resource should move it to another name and
+  table, and check that its migrations still define the framework's
+  columns.
+
 ## v0.10.1
 
 ### Informational
