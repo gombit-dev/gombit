@@ -800,3 +800,27 @@ func TestCommaModifierHint(t *testing.T) {
 		}
 	}
 }
+
+// A decimal bound is written into SQL and TypeScript as a number, where a
+// leading zero is an octal literal or a syntax error (#474).
+func TestDecimalBoundsHaveNoLeadingZeros(t *testing.T) {
+	for raw, want := range map[string]string{
+		"0": "0", "000": "0", "-0": "0", "-00.00": "0.00",
+		"007": "7", "-007": "-7", "010.50": "10.50", "-010.50": "-10.50",
+		"00.5": "0.5", "-0.5": "-0.5", "100": "100", "10.050": "10.050",
+	} {
+		fields, err := parseFields([]string{"low:decimal:min=" + raw, "high:decimal:max=" + raw}, "priced")
+		if err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		if got := fields[0].Min; got != want {
+			t.Errorf("min=%s is %q, want %q", raw, got, want)
+		}
+		if got := fields[1].Max; got != want {
+			t.Errorf("max=%s is %q, want %q", raw, got, want)
+		}
+		if got := sqlCheck(fields[0]); got != "low >= "+want {
+			t.Errorf("min=%s check is %q, want %q", raw, got, "low >= "+want)
+		}
+	}
+}

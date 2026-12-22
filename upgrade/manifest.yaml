@@ -1934,6 +1934,12 @@ releases:
   - version: unreleased
     changes:
 
+      - id: resource-ui-preset-yaml
+        kind: informational
+        area: cli
+        summary: "`gombit make resource` reads the UI preset as YAML. Unknown presets or malformed `gombit.yaml` stop the command before it writes files."
+        refs: [735]
+
       - id: resource-framework-table-collision
         kind: manual
         area: cli
@@ -1981,6 +1987,23 @@ releases:
           A `+` in a key needs no special handling.
         refs: [695]
 
+      - id: generate-filter-name-clash
+        kind: manual
+        area: scaffold
+        summary: "`gombit generate` refuses a model whose `filterable` field has the name of a parameter the list already has, such as `page` or `per_page`."
+        details: |
+          `search`, `ordering` and `aggregate` are refused only where the
+          resource has that parameter: a `searchable`, `sortable` or
+          `aggregatable` field.
+
+          Most of these models generated a handler that did not compile. One
+          kind did compile: a field with another Go name and the parameter's
+          column name, such as `Number` with `gorm:"column:page"`. There,
+          `?page=2` picked the second page and also filtered by 2. Remove
+          `filterable` from the field, or rename its column, and run
+          `gombit generate`.
+        refs: [475]
+
       - id: resource-registry-page-names
         kind: informational
         area: scaffold
@@ -2001,9 +2024,10 @@ releases:
 
           If the app was moved from SQLite to another database, look in
           `database/migrations` for SQLite SQL that `make resource` wrote
-          since (backticks, `AUTOINCREMENT`). A migration like that was never
-          applied to the new database: delete the file, run `gombit db hash`,
-          and write it again with `gombit db makemigrations`.
+          since: `AUTOINCREMENT`, or backticks in a Postgres app (MySQL's own
+          migrations have backticks too). If `gombit db status` lists the file as
+          pending, delete it, run `gombit db hash`, and write it again with
+          `gombit db makemigrations`.
         refs: [476]
 
       - id: make-resource-ignores-handwritten-list-pages
@@ -2110,3 +2134,22 @@ releases:
           refuses values it accepted before. Rows already stored are not
           checked, so look for ones the constraint would refuse.
         refs: [471]
+
+      - id: decimal-bound-form-types
+        kind: manual
+        area: scaffold
+        summary: "`gombit make resource` writes a decimal field's `min=`/`max=` into a form that typechecks; a form generated before with such a bound fails `npm run build` and `gombit build --embed`."
+        details: |
+          The form's `cmpDecimal` helper had no types, which the app's strict
+          `tsconfig.json` refuses with `Parameter 'a' implicitly has an 'any'
+          type`. `make resource` does not rewrite a form that is already there
+          unless it runs with `--force`, so add the types in `form.tsx`:
+
+          - `function cmpDecimal(a: string, b: string): number {`
+          - `const norm = (raw: string) => {`
+
+          In a `ui: mui` app, a bound given with leading zeros (`min=007`) is
+          also an octal literal in the field's `htmlInput`: write it without
+          them (`min: 7`). The bound in the model and the database is right
+          as it is.
+        refs: [474]

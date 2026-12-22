@@ -51,6 +51,19 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   dangling.
   A `+` in a key needs no special handling.
 
+- `gombit generate` refuses a model whose `filterable` field has the name of a parameter the list already has, such as `page` or `per_page`. (`generate-filter-name-clash`, scaffold, [#475](https://github.com/gombit-dev/gombit/issues/475))
+
+  `search`, `ordering` and `aggregate` are refused only where the
+  resource has that parameter: a `searchable`, `sortable` or
+  `aggregatable` field.
+
+  Most of these models generated a handler that did not compile. One
+  kind did compile: a field with another Go name and the parameter's
+  column name, such as `Number` with `gorm:"column:page"`. There,
+  `?page=2` picked the second page and also filtered by 2. Remove
+  `filterable` from the field, or rename its column, and run
+  `gombit generate`.
+
 - `gombit make resource` writes its migration for `GOMBIT_DATABASE_DRIVER` instead of the `database:` line of `gombit.yaml`; a script or CI job that runs it in a Postgres or MySQL app without a `.env` has to set the variable. (`make-resource-runtime-driver`, cli, [#476](https://github.com/gombit-dev/gombit/issues/476))
 
   `gombit db makemigrations` and the app already read the driver from
@@ -62,9 +75,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
   If the app was moved from SQLite to another database, look in
   `database/migrations` for SQLite SQL that `make resource` wrote
-  since (backticks, `AUTOINCREMENT`). A migration like that was never
-  applied to the new database: delete the file, run `gombit db hash`,
-  and write it again with `gombit db makemigrations`.
+  since: `AUTOINCREMENT`, or backticks in a Postgres app (MySQL's own
+  migrations have backticks too). If `gombit db status` lists the file as
+  pending, delete it, run `gombit db hash`, and write it again with
+  `gombit db makemigrations`.
 
 - The create request `gombit generate` writes refuses a `uint` or `uint64` value of 2^63 or more with a 422; run `gombit generate` to get the bound, and on SQLite look for a row that already holds one. (`generated-uint-upper-bound`, behavior, [#472](https://github.com/gombit-dev/gombit/issues/472))
 
@@ -139,7 +153,24 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   refuses values it accepted before. Rows already stored are not
   checked, so look for ones the constraint would refuse.
 
+- `gombit make resource` writes a decimal field's `min=`/`max=` into a form that typechecks; a form generated before with such a bound fails `npm run build` and `gombit build --embed`. (`decimal-bound-form-types`, scaffold, [#474](https://github.com/gombit-dev/gombit/issues/474))
+
+  The form's `cmpDecimal` helper had no types, which the app's strict
+  `tsconfig.json` refuses with `Parameter 'a' implicitly has an 'any'
+  type`. `make resource` does not rewrite a form that is already there
+  unless it runs with `--force`, so add the types in `form.tsx`:
+
+  - `function cmpDecimal(a: string, b: string): number {`
+  - `const norm = (raw: string) => {`
+
+  In a `ui: mui` app, a bound given with leading zeros (`min=007`) is
+  also an octal literal in the field's `htmlInput`: write it without
+  them (`min: 7`). The bound in the model and the database is right
+  as it is.
+
 ### Informational
+
+- `gombit make resource` reads the UI preset as YAML. Unknown presets or malformed `gombit.yaml` stop the command before it writes files. (`resource-ui-preset-yaml`, cli, [#735](https://github.com/gombit-dev/gombit/issues/735))
 
 - `gombit make resource` imports each resource's pages into `frontend/src/resources.tsx` under the names they export; a registry that imports `APIKey`'s pages as `ApiKey` is corrected the next time it runs. (`resource-registry-page-names`, scaffold, [#473](https://github.com/gombit-dev/gombit/issues/473))
 

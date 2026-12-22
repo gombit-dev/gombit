@@ -175,7 +175,7 @@ func TestRenderConstraintFields(t *testing.T) {
 	if strings.Contains(form, `maxLength={8}`) {
 		t.Fatalf("HTML maxlength counts UTF-16 code units:\n%s", form)
 	}
-	if !strings.Contains(cmpDecimalJS, `ip === "0" && fp === ""`) {
+	if !strings.Contains(cmpDecimalTS, `ip === "0" && fp === ""`) {
 		t.Fatal("cmpDecimal must treat -0 as zero")
 	}
 	mui := renderMUIFormTSX(ctx)

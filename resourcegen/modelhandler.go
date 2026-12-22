@@ -50,6 +50,9 @@ func renderModelHandler(r modelResource) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := r.checkFilterNames(); err != nil {
+		return "", err
+	}
 	uuidPK := pk.GoType == "uuid.UUID"
 
 	typ := r.TypeName
@@ -124,16 +127,8 @@ func renderModelHandler(r modelResource) (string, error) {
 	b.WriteString("type " + listOut + " struct {\n")
 	b.WriteString("\tBody contract.DataMeta[[]" + data + ", " + metaType + "]\n}\n\n")
 	b.WriteString("type " + listIn + " struct {\n")
-	b.WriteString("\tPage    int `query:\"page\" doc:\"1-based page\"`\n")
-	b.WriteString("\tPerPage int `query:\"per_page\" doc:\"Page size\"`\n")
-	if len(searchCols) > 0 {
-		b.WriteString("\tSearch string `query:\"search\" doc:\"Search term matched across searchable fields\"`\n")
-	}
-	if len(sortCols) > 0 {
-		b.WriteString("\tOrdering string `query:\"ordering\" doc:\"Field to order by; prefix with - for DESC (allowed: " + strings.Join(sortCols, ", ") + ")\"`\n")
-	}
-	if len(aggFields) > 0 {
-		b.WriteString("\tAggregate string `query:\"aggregate\" doc:\"Comma-separated <func>:<field> aggregates over the filtered set, e.g. sum:" + aggFields[0].Column + " (funcs: sum, avg, min, max; fields: " + strings.Join(columnsOf(aggFields), ", ") + ")\"`\n")
+	for _, p := range r.listParams() {
+		b.WriteString("\t" + p.GoName + " " + p.GoType + " `query:\"" + p.Query + "\" doc:\"" + p.Doc + "\"`\n")
 	}
 	for _, f := range filters {
 		b.WriteString("\t" + f.GoName + " string `" + filterQueryTag(f) + "`\n")
@@ -360,6 +355,56 @@ func (r modelResource) filterFields() []modelField {
 		}
 	}
 	return out
+}
+
+// listParam is a query param the list handler has of its own, before the
+// declared filters: a field of its input struct.
+type listParam struct {
+	GoName, GoType, Query, Doc string
+}
+
+// listParams are the list handler's own query params. Search, ordering and
+// aggregate are there only when a field declares them.
+func (r modelResource) listParams() []listParam {
+	params := []listParam{
+		{"Page", "int", "page", "1-based page"},
+		{"PerPage", "int", "per_page", "Page size"},
+	}
+	if len(r.searchColumns()) > 0 {
+		params = append(params, listParam{"Search", "string", "search", "Search term matched across searchable fields"})
+	}
+	if cols := r.sortColumns(); len(cols) > 0 {
+		params = append(params, listParam{"Ordering", "string", "ordering", "Field to order by; prefix with - for DESC (allowed: " + strings.Join(cols, ", ") + ")"})
+	}
+	if fields := r.aggregateFields(); len(fields) > 0 {
+		params = append(params, listParam{"Aggregate", "string", "aggregate", "Comma-separated <func>:<field> aggregates over the filtered set, e.g. sum:" + fields[0].Column + " (funcs: sum, avg, min, max; fields: " + strings.Join(columnsOf(fields), ", ") + ")"})
+	}
+	return params
+}
+
+// checkFilterNames refuses a filter that shares a name with one of the list
+// handler's own query params (#475). The same Go name is declared twice in the
+// input struct, which does not compile. The same query name compiles, and one
+// ?page= then both picks the page and filters by it. The model is the
+// developer's, so only a clash that is there is refused: a filterable Search on
+// a model with no searchable field works. make resource refuses all of these
+// names up front (reservedQueryFields).
+func (r modelResource) checkFilterNames() error {
+	for _, f := range r.filterFields() {
+		for _, p := range r.listParams() {
+			name := ""
+			switch {
+			case f.Column == p.Query:
+				name = p.Query
+			case f.GoName == p.GoName:
+				name = p.GoName
+			default:
+				continue
+			}
+			return fmt.Errorf("resourcegen: %s.%s (column %q) is filterable, and %q is reserved for the list-query params (page, per_page, search, ordering, aggregate); rename it or remove filterable", r.TypeName, f.GoName, f.Column, name)
+		}
+	}
+	return nil
 }
 
 func (r modelResource) aggregateFields() []modelField {

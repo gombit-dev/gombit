@@ -22,6 +22,9 @@ version.
 
 ### Fixed
 
+- `gombit make resource` reads the UI preset as YAML, preserving MUI when
+  `ui: mui` has an inline comment. Unknown presets and malformed
+  `gombit.yaml` files are reported before generation ([#735](https://github.com/gombit-dev/gombit/issues/735)).
 - `gombit make resource` refuses a resource whose table the framework owns:
   `User`, `Group`, `Permission` and `RefreshToken`, and any name or
   `many_to_many` field that maps to another auth table, `storage_claims` or
@@ -30,6 +33,13 @@ version.
   `password_hash`), so register and login answered 500. The check runs while
   the resource is planned, so nothing is written
   ([#468](https://github.com/gombit-dev/gombit/issues/468)).
+- `gombit generate` refuses a model whose `filterable` field has the name of a
+  parameter the list already has: `page` or `per_page`, and `search`,
+  `ordering` or `aggregate` where the resource declares one. It used to exit 0
+  and write a `handler.gen.go` that did not compile, or, for a field that only
+  shares the column name (`gorm:"column:page"`), a list where `?page=2` also
+  filtered by it. Nothing is written now
+  ([#475](https://github.com/gombit-dev/gombit/issues/475)).
 - `gombit make resource` imports each resource's pages into
   `frontend/src/resources.tsx` under the names the pages export. It used to
   guess them from the directory name, so once another resource was generated,
@@ -83,6 +93,14 @@ version.
   A model generated before has to be corrected by hand: see the
   [upgrade notes](docs/upgrade-notes.md)
   ([#471](https://github.com/gombit-dev/gombit/issues/471)).
+- The form `gombit make resource` writes for a decimal field with `min=` or
+  `max=` passes the app's own typecheck. Its comparison helper had no parameter
+  types, which the scaffold's strict `tsconfig.json` refuses, so
+  `npm run build` and `gombit build --embed` failed. A bound with leading zeros
+  (`min=007`) also reached the MUI form as an octal literal; the zeros are now
+  dropped. A form generated before has to be corrected by hand: see the
+  [upgrade notes](docs/upgrade-notes.md)
+  ([#474](https://github.com/gombit-dev/gombit/issues/474)).
 
 ## [0.10.1] — 2026-12-16
 
