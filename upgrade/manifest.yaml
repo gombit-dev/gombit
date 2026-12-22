@@ -1981,6 +1981,23 @@ releases:
           A `+` in a key needs no special handling.
         refs: [695]
 
+      - id: generate-filter-name-clash
+        kind: manual
+        area: scaffold
+        summary: "`gombit generate` refuses a model whose `filterable` field has the name of a parameter the list already has, such as `page` or `per_page`."
+        details: |
+          `search`, `ordering` and `aggregate` are refused only where the
+          resource has that parameter: a `searchable`, `sortable` or
+          `aggregatable` field.
+
+          Most of these models generated a handler that did not compile. One
+          kind did compile: a field with another Go name and the parameter's
+          column name, such as `Number` with `gorm:"column:page"`. There,
+          `?page=2` picked the second page and also filtered by 2. Remove
+          `filterable` from the field, or rename its column, and run
+          `gombit generate`.
+        refs: [475]
+
       - id: resource-registry-page-names
         kind: informational
         area: scaffold

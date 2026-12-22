@@ -51,6 +51,19 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   dangling.
   A `+` in a key needs no special handling.
 
+- `gombit generate` refuses a model whose `filterable` field has the name of a parameter the list already has, such as `page` or `per_page`. (`generate-filter-name-clash`, scaffold, [#475](https://github.com/gombit-dev/gombit/issues/475))
+
+  `search`, `ordering` and `aggregate` are refused only where the
+  resource has that parameter: a `searchable`, `sortable` or
+  `aggregatable` field.
+
+  Most of these models generated a handler that did not compile. One
+  kind did compile: a field with another Go name and the parameter's
+  column name, such as `Number` with `gorm:"column:page"`. There,
+  `?page=2` picked the second page and also filtered by 2. Remove
+  `filterable` from the field, or rename its column, and run
+  `gombit generate`.
+
 - The create request `gombit generate` writes refuses a `uint` or `uint64` value of 2^63 or more with a 422; run `gombit generate` to get the bound, and on SQLite look for a row that already holds one. (`generated-uint-upper-bound`, behavior, [#472](https://github.com/gombit-dev/gombit/issues/472))
 
   `dto.gen.go` bounded an unsigned field below and not above. SQLite
