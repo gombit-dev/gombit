@@ -63,3 +63,98 @@ func TestFrontendPathConflictRequiresGeneratedListHeader(t *testing.T) {
 		t.Fatalf("path conflict for a generated page = %v, want /reports collision", err)
 	}
 }
+
+// The registry and the pages must agree on every component name and path,
+// whichever resource make resource is run for (#473).
+func TestFrontendRegistryImportsWhatPagesExport(t *testing.T) {
+	inputs := []string{"APIKey", "OrderId", "HTTPLog", "UrlId", "IdX", "order_line", "Book"}
+	for _, ui := range []string{"minimal", "mui"} {
+		for _, current := range inputs {
+			t.Run(ui+"/"+current, func(t *testing.T) {
+				workDir := t.TempDir()
+				var currentName ResourceName
+				want := map[string]ResourceName{}
+				for _, input := range inputs {
+					name, err := parseResourceName(input)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want[name.Package] = name
+					if input == current {
+						// Its pages are not on disk yet.
+						currentName = name
+						continue
+					}
+					page := renderListTSX(newRenderContext("example.com/demo", name, nil, defaultAPIPrefix, ui, false, false))
+					if !strings.Contains(page, "export function "+name.TypeName+"ListPage(") {
+						t.Fatalf("%s list page does not export %sListPage", input, name.TypeName)
+					}
+					writeFrontendListFixture(t, workDir, name.Package, "list.tsx", page)
+				}
+
+				resources := collectFrontendResources(workDir, currentName)
+				if len(resources) != len(want) {
+					t.Fatalf("registry has %d resources, want %d", len(resources), len(want))
+				}
+				got := string(renderResourcesTS(resources))
+				for pkg, name := range want {
+					for _, line := range []string{
+						`import { ` + name.TypeName + `ListPage } from "./` + pkg + `/list";`,
+						`import { ` + name.TypeName + `FormPage } from "./` + pkg + `/form";`,
+						`title: "` + name.TypeName + `",`,
+						`{ path: "` + name.Kebab + `", element: <` + name.TypeName + `ListPage /> },`,
+						`{ path: "` + name.Kebab + `/new", element: <` + name.TypeName + `FormPage /> },`,
+					} {
+						if !strings.Contains(got, line) {
+							t.Errorf("registry missing %s", line)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestListPageTypeName(t *testing.T) {
+	for _, tc := range []struct {
+		name, src, want string
+	}{
+		{"generated", "export function APIKeyListPage() {\n", "APIKey"},
+		{"crlf", "\r\nexport function APIKeyListPage() {\r\n", "APIKey"},
+		{"after a helper", "export function cellValue(v: unknown) {\n}\nexport function OrderIdListPage() {\n", "OrderId"},
+		{"form component", "export function APIKeyFormPage() {\n", ""},
+		{"no type name", "export function ListPage() {\n", ""},
+		{"not a component", "export function apiKeyListPage() {\n", ""},
+		{"not exported", "function APIKeyListPage() {\n", ""},
+		{"mentioned in a comment", " * export function APIKeyListPage() {\n", ""},
+		{"empty", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "list.tsx")
+			if err := os.WriteFile(path, []byte(tc.src), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, ok := listPageTypeName(path)
+			if got != tc.want || ok != (tc.want != "") {
+				t.Fatalf("listPageTypeName() = %q, %v, want %q", got, ok, tc.want)
+			}
+		})
+	}
+}
+
+// The path check compares the path a resource on disk really has: url_ids and
+// url_id both serve /url-ids.
+func TestPathConflictUsesTheDirectoryName(t *testing.T) {
+	workDir := t.TempDir()
+	writeFrontendListFixture(t, workDir, "url_id", "list.tsx", tsBanner()+"export function UrlIdListPage() {\n")
+	for input, conflict := range map[string]bool{"UrlIds": true, "UrlId": false, "Urlid": false} {
+		name, err := parseResourceName(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = checkHTTPPathConflict(workDir, name)
+		if (err != nil) != conflict {
+			t.Errorf("checkHTTPPathConflict(%s) = %v, want conflict %v", input, err, conflict)
+		}
+	}
+}
