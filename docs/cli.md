@@ -561,6 +561,14 @@ Install Atlas and retry, or run:
 to create the resource without generating migration SQL
 ```
 
+The SQL is written for the database the app is configured for, the same one
+`gombit db makemigrations` uses: `GOMBIT_DATABASE_DRIVER`, from the environment
+or `.env`. The `database:` line of `gombit.yaml` records what `gombit new` was
+given and does not choose the driver. When the variable is set nowhere, as in a
+fresh clone without a `.env`, and that line names something other than the
+`sqlite` default, `make resource` fails before writing anything. It also fails
+on a configuration the app would not start with.
+
 Pass `--skip-migrations` to scaffold the resource and persist the
 loader/registry state (`models.json`) now, deferring only the SQL diff — a
 registry-ahead-of-SQL state you opt into explicitly. Generate the SQL later,

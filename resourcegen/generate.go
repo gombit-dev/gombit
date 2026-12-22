@@ -207,6 +207,13 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	if err := opts.ensureAtlas(); err != nil {
 		return nil, err
 	}
+	// Likewise the database the SQL is for: SQL in another one's dialect stops
+	// every later migration command (#476).
+	if opts.writesSQL() {
+		if opts.driver, err = databaseDriver(opts.WorkDir); err != nil {
+			return nil, err
+		}
+	}
 	models, err := CollectAutoMigrateModels(newPlatform)
 	if err != nil {
 		return nil, err
@@ -816,11 +823,10 @@ func maybeMakeMigrations(ctx context.Context, opts Options, spec renderContext, 
 	// No "Atlas not on PATH" fallback: Plan already failed closed if Atlas was
 	// missing, and a silent skip here is what made the committed tree depend on
 	// PATH (#300). If Atlas vanished since Plan, makeMigrations errors loudly.
-	driver := readDatabaseDriver(opts.WorkDir)
 	err := makeMigrations(ctx, migrations.Options{
 		WorkDir:      opts.WorkDir,
 		Name:         "create_" + spec.Resource.PluralSnake,
-		Driver:       driver,
+		Driver:       opts.driver,
 		MigrationDir: "database/migrations",
 		AtlasBinary:  opts.AtlasBin,
 		Models:       models,
@@ -885,30 +891,62 @@ func ensureModel(models []migrations.Model, extra migrations.Model) []migrations
 	return append(models, extra)
 }
 
-func readDatabaseDriver(workDir string) config.DatabaseDriver {
-	path := filepath.Join(workDir, "gombit.yaml")
-	// #nosec G304 -- optional project file
-	data, err := os.ReadFile(path)
+const envDatabaseDriver = "GOMBIT_DATABASE_DRIVER"
+
+// databaseDriver is the driver make resource writes migration SQL for: the
+// application's own, from the environment and .env, as gombit db makemigrations
+// and the running app read it. gombit.yaml records what gombit new was given,
+// which an app outgrows (#476).
+//
+// It does decide one case. With no driver set the configuration defaults to
+// sqlite, as in a fresh clone that has no .env yet. When gombit.yaml says the
+// app was made for another database, that default is a wrong guess, and the
+// migration directory would get SQL its database cannot run.
+func databaseDriver(workDir string) (config.DatabaseDriver, error) {
+	lookup, err := config.LookupFromDir(workDir)
 	if err != nil {
-		return config.DatabaseDriverSQLite
+		return "", fmt.Errorf("resourcegen: read the database driver: %w", err)
+	}
+	cfg, err := config.LoadFromEnv(lookup)
+	if err != nil {
+		return "", fmt.Errorf("resourcegen: read the database driver: %w", err)
+	}
+	driver := cfg.Database.Driver
+	if _, set := lookup(envDatabaseDriver); set {
+		return driver, nil
+	}
+	recorded, err := recordedDatabase(workDir)
+	if err != nil {
+		return "", err
+	}
+	if recorded != "" && recorded != string(driver) {
+		return "", fmt.Errorf(
+			"resourcegen: %s is not set, and gombit.yaml says database: %s, so the migration would be written for the default, %s.\n\n"+
+				"Set it in .env or in the environment and retry, or pass --skip-migrations to write no migration SQL",
+			envDatabaseDriver, recorded, driver)
+	}
+	return driver, nil
+}
+
+// recordedDatabase is the database: line of gombit.yaml, or "" without one.
+func recordedDatabase(workDir string) (string, error) {
+	// #nosec G304 -- optional project file
+	data, err := os.ReadFile(filepath.Join(workDir, "gombit.yaml"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("resourcegen: read gombit.yaml: %w", err)
 	}
 	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "database:") {
+		value, ok := strings.CutPrefix(line, "database:")
+		if !ok {
 			continue
 		}
-		value := strings.TrimSpace(strings.TrimPrefix(line, "database:"))
-		value = strings.Trim(value, `"'`)
-		switch value {
-		case "postgres":
-			return config.DatabaseDriverPostgres
-		case "mysql":
-			return config.DatabaseDriverMySQL
-		default:
-			return config.DatabaseDriverSQLite
-		}
+		value, _, _ = strings.Cut(value, " #")
+		return strings.Trim(strings.TrimSpace(value), `"'`), nil
 	}
-	return config.DatabaseDriverSQLite
+	return "", nil
 }
 
 func displayPath(workDir, full string) (string, error) {

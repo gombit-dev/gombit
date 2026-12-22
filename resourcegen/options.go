@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/migrations"
 )
 
@@ -49,6 +50,10 @@ type Options struct {
 	MigrationGate migrations.Gate
 
 	skipAtlas bool
+
+	// driver is the database the migration SQL is written for. Plan resolves
+	// it when the run writes any.
+	driver config.DatabaseDriver
 }
 
 func (opts *Options) normalize() error {
@@ -72,13 +77,18 @@ func (opts *Options) normalize() error {
 	return nil
 }
 
+// writesSQL reports whether this run generates migration SQL.
+func (opts Options) writesSQL() bool {
+	return !opts.DryRun && !opts.SkipMigrations && !opts.skipAtlas
+}
+
 // ensureAtlas fails closed when this run would generate migration SQL but the
 // Atlas binary (opts.AtlasBin) cannot be resolved. A dry run writes nothing and
 // SkipMigrations is the explicit opt-out, so neither needs Atlas. This is the
 // single place make resource resolves Atlas; there is no silent fallback that
 // scaffolds without migrations (#300).
 func (opts Options) ensureAtlas() error {
-	if opts.DryRun || opts.SkipMigrations || opts.skipAtlas {
+	if !opts.writesSQL() {
 		return nil
 	}
 	if path, err := lookPath(opts.AtlasBin); err == nil && path != "" {

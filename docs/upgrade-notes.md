@@ -51,6 +51,21 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   dangling.
   A `+` in a key needs no special handling.
 
+- `gombit make resource` writes its migration for `GOMBIT_DATABASE_DRIVER` instead of the `database:` line of `gombit.yaml`; a script or CI job that runs it in a Postgres or MySQL app without a `.env` has to set the variable. (`make-resource-runtime-driver`, cli, [#476](https://github.com/gombit-dev/gombit/issues/476))
+
+  `gombit db makemigrations` and the app already read the driver from
+  the environment and `.env`. Where the variable is set nowhere and
+  `gombit.yaml` names another database than the default, `sqlite`,
+  `make resource` stops before it writes anything. It also stops on a
+  configuration the app would not start with. `--skip-migrations`
+  needs neither.
+
+  If the app was moved from SQLite to another database, look in
+  `database/migrations` for SQLite SQL that `make resource` wrote
+  since (backticks, `AUTOINCREMENT`). A migration like that was never
+  applied to the new database: delete the file, run `gombit db hash`,
+  and write it again with `gombit db makemigrations`.
+
 - The create request `gombit generate` writes refuses a `uint` or `uint64` value of 2^63 or more with a 422; run `gombit generate` to get the bound, and on SQLite look for a row that already holds one. (`generated-uint-upper-bound`, behavior, [#472](https://github.com/gombit-dev/gombit/issues/472))
 
   `dto.gen.go` bounded an unsigned field below and not above. SQLite

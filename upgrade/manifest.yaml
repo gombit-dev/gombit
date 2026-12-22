@@ -1987,6 +1987,25 @@ releases:
         summary: "`gombit make resource` imports each resource's pages into `frontend/src/resources.tsx` under the names they export; a registry that imports `APIKey`'s pages as `ApiKey` is corrected the next time it runs."
         refs: [473]
 
+      - id: make-resource-runtime-driver
+        kind: manual
+        area: cli
+        summary: "`gombit make resource` writes its migration for `GOMBIT_DATABASE_DRIVER` instead of the `database:` line of `gombit.yaml`; a script or CI job that runs it in a Postgres or MySQL app without a `.env` has to set the variable."
+        details: |
+          `gombit db makemigrations` and the app already read the driver from
+          the environment and `.env`. Where the variable is set nowhere and
+          `gombit.yaml` names another database than the default, `sqlite`,
+          `make resource` stops before it writes anything. It also stops on a
+          configuration the app would not start with. `--skip-migrations`
+          needs neither.
+
+          If the app was moved from SQLite to another database, look in
+          `database/migrations` for SQLite SQL that `make resource` wrote
+          since (backticks, `AUTOINCREMENT`). A migration like that was never
+          applied to the new database: delete the file, run `gombit db hash`,
+          and write it again with `gombit db makemigrations`.
+        refs: [476]
+
       - id: make-resource-ignores-handwritten-list-pages
         kind: informational
         area: scaffold
