@@ -298,10 +298,10 @@ func modelStructTag(f Field) string {
 	base := structTag(f.gormTag(), f.gombitPolicy(), logical.FormatConstraints(f.constraints()))
 	var extras []string
 	if format := f.openAPIFormat(); format != "" {
-		extras = append(extras, `format:"`+format+`"`)
+		extras = append(extras, tagPair("format", format))
 	}
 	if pattern := f.semanticPattern(); pattern != "" {
-		extras = append(extras, `pattern:"`+pattern+`"`)
+		extras = append(extras, tagPair("pattern", pattern))
 	}
 	if len(extras) == 0 {
 		return base
@@ -319,18 +319,26 @@ func modelStructTag(f Field) string {
 func structTag(gormPart, gombitPart, validatePart string) string {
 	var parts []string
 	if gormPart != "" {
-		parts = append(parts, `gorm:"`+gormPart+`"`)
+		parts = append(parts, tagPair("gorm", gormPart))
 	}
 	if gombitPart != "" {
-		parts = append(parts, `gombit:"`+gombitPart+`"`)
+		parts = append(parts, tagPair("gombit", gombitPart))
 	}
 	if validatePart != "" {
-		parts = append(parts, `validate:"`+validatePart+`"`)
+		parts = append(parts, tagPair("validate", validatePart))
 	}
 	if len(parts) == 0 {
 		return ""
 	}
 	return " `" + strings.Join(parts, " ") + "`"
+}
+
+// tagPair is one key:"value" of a struct tag, for a tag in back quotes. The
+// value is a Go string literal: with a backslash in it as it is, such as a
+// pattern's \d, reflect.StructTag.Get returns "" for the whole key (#471). A
+// back quote would end the tag, so it is escaped too.
+func tagPair(key, value string) string {
+	return key + ":" + strings.ReplaceAll(strconv.Quote(value), "`", `\x60`)
 }
 
 func passThroughImports(strategy idStrategy) string {
