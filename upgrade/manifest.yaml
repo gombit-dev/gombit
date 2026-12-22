@@ -2001,9 +2001,10 @@ releases:
 
           If the app was moved from SQLite to another database, look in
           `database/migrations` for SQLite SQL that `make resource` wrote
-          since (backticks, `AUTOINCREMENT`). A migration like that was never
-          applied to the new database: delete the file, run `gombit db hash`,
-          and write it again with `gombit db makemigrations`.
+          since: `AUTOINCREMENT`, or backticks in a Postgres app (MySQL's own
+          migrations have backticks too). If `gombit db status` lists the file as
+          pending, delete it, run `gombit db hash`, and write it again with
+          `gombit db makemigrations`.
         refs: [476]
 
       - id: make-resource-ignores-handwritten-list-pages
