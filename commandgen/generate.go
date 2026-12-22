@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/gombit-dev/gombit/internal/goimport"
 )
 
 // Generate writes a management command into an existing Gombit app.
@@ -67,7 +69,10 @@ func Generate(ctx context.Context, opts Options) error {
 	}
 	newMain, err := AddImportAndRegister(mainSrc, importPath, name.Package)
 	if err != nil {
-		return err
+		return explainNameError(err)
+	}
+	if err := goimport.Check(filepath.Dir(mainPath), gombitMainRel, newMain, importPath, name.Package, registerCommandsName); err != nil {
+		return explainNameError(fmt.Errorf("commandgen: %w", err))
 	}
 
 	files := []fileSpec{
@@ -99,6 +104,16 @@ func Generate(ctx context.Context, opts Options) error {
 		}
 	}
 	return nil
+}
+
+// explainNameError says what to do about a package name the app cannot import.
+// Any other error is returned as it is.
+func explainNameError(err error) error {
+	var taken *goimport.NameError
+	if !errors.As(err, &taken) {
+		return err
+	}
+	return fmt.Errorf("commandgen: %w; choose another --package", taken)
 }
 
 type plannedFile struct {

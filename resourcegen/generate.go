@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/goimport"
 	"github.com/gombit-dev/gombit/migrations"
 )
 
@@ -77,9 +78,9 @@ func (p *ResourcePlan) ModelSpec() string { return p.spec.ModelSpec }
 
 // Plan computes a resource scaffold without writing anything. It runs every static
 // check make resource can before touching the tree — app layout, name, HTTP path
-// collision, and the legacy-layout guard — so a caller can preflight
-// the whole operation (including the Program-Mode phase 2) and apply the result
-// atomically.
+// collision, a package name the wired files cannot import, and the
+// legacy-layout guard — so a caller can preflight the whole operation
+// (including the Program-Mode phase 2) and apply the result atomically.
 func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	if ctx == nil {
 		return nil, errors.New("resourcegen: nil context")
@@ -135,14 +136,6 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	if err := checkReservedOperationIDs(name, fields); err != nil {
 		return nil, err
 	}
-	// Fail closed on a missing Atlas here, in the library, not in a caller: whether
-	// Atlas happens to be on PATH must never change what make resource commits
-	// (#300). It runs after the input checks above, so a bad name or field is
-	// reported as such rather than masked by an environment error, and before
-	// anything is written — Plan writes nothing — so the failure stays atomic.
-	if err := opts.ensureAtlas(); err != nil {
-		return nil, err
-	}
 	module, err := readModulePath(opts.WorkDir)
 	if err != nil {
 		return nil, err
@@ -188,10 +181,24 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	}
 	newMain, err := AddImportAndRegister(mainSrc, ctxData.ImportPath, name.Package)
 	if err != nil {
-		return nil, err
+		return nil, explainNameError(name, err)
+	}
+	if err := goimport.Check(filepath.Dir(mainPath), serverMainRel, newMain, ctxData.ImportPath, name.Package, "Register"); err != nil {
+		return nil, explainNameError(name, fmt.Errorf("resourcegen: %w", err))
 	}
 	newPlatform, err := AddAutoMigrateModel(platformSrc, ctxData.ImportPath, name.Package, name.TypeName)
 	if err != nil {
+		return nil, explainNameError(name, err)
+	}
+	if err := goimport.Check(filepath.Dir(platformPath), platformDBRel, newPlatform, ctxData.ImportPath, name.Package, name.TypeName); err != nil {
+		return nil, explainNameError(name, fmt.Errorf("resourcegen: %w", err))
+	}
+	// Fail closed on a missing Atlas here, in the library, not in a caller: whether
+	// Atlas happens to be on PATH must never change what make resource commits
+	// (#300). It runs after the input checks above, so a bad name or field is
+	// reported as such rather than masked by an environment error, and before
+	// anything is written — Plan writes nothing — so the failure stays atomic.
+	if err := opts.ensureAtlas(); err != nil {
 		return nil, err
 	}
 	models, err := CollectAutoMigrateModels(newPlatform)
@@ -465,6 +472,16 @@ func planWrites(opts Options, files []fileSpec) ([]plannedFile, error) {
 		})
 	}
 	return planned, nil
+}
+
+// explainNameError says which resource name a package name the app cannot
+// import comes from. Any other error is returned as it is.
+func explainNameError(name ResourceName, err error) error {
+	var taken *goimport.NameError
+	if !errors.As(err, &taken) {
+		return err
+	}
+	return fmt.Errorf("resourcegen: resource name %q: %w; choose another name", name.Input, taken)
 }
 
 // ensureNotLegacyResource refuses to scaffold over a resource still on the legacy
