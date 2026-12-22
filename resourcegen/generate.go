@@ -18,8 +18,8 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"github.com/gombit-dev/gombit/config"
-	"github.com/gombit-dev/gombit/internal/uipreset"
 	"github.com/gombit-dev/gombit/internal/goimport"
+	"github.com/gombit-dev/gombit/internal/uipreset"
 	"github.com/gombit-dev/gombit/migrations"
 )
 
