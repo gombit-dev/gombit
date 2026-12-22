@@ -51,6 +51,23 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   dangling.
   A `+` in a key needs no special handling.
 
+- The create request `gombit generate` writes refuses a `uint` or `uint64` value of 2^63 or more with a 422; run `gombit generate` to get the bound, and on SQLite look for a row that already holds one. (`generated-uint-upper-bound`, behavior, [#472](https://github.com/gombit-dev/gombit/issues/472))
+
+  `dto.gen.go` bounded an unsigned field below and not above. SQLite
+  stored 18446744073709551615 as -1, which does not scan back into the
+  field: the create answered 500 with the row stored, and so did every
+  later read of it or of a list with it. A resource
+  keeps accepting such a value until its `dto.gen.go` is regenerated:
+  run `gombit generate` and `gombit client generate`. The request
+  publishes the bound as `exclusiveMaximum`, and refuses the last 512
+  values below 2^63 too, because it compares integers as floating-point
+  numbers. A field with a smaller `max=` is unchanged.
+
+  On SQLite, a negative value in an unsigned column is such a row:
+  `SELECT id FROM items WHERE n < 0`. Correct or delete it. MySQL's
+  column is unsigned and holds these values: existing rows still read,
+  and new ones are refused.
+
 - `gombit make resource` uses one name for a field in the form, the list page, the `min`/`max` CHECK, the API and the database; a page or CHECK it generated before for a field such as `address_line_1`, `x_y` or `url_id` may use a name the API or the database doesn't, and a few names are refused or change in the API. (`make-resource-one-field-name`, scaffold, [#470](https://github.com/gombit-dev/gombit/issues/470))
 
   The pages and the CHECK used the name as typed. The API and the
@@ -110,6 +127,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 ### Informational
 
 - `gombit make resource` reads the UI preset as YAML. Unknown presets or malformed `gombit.yaml` stop the command before it writes files. (`resource-ui-preset-yaml`, cli, [#735](https://github.com/gombit-dev/gombit/issues/735))
+
+- `gombit make resource` imports each resource's pages into `frontend/src/resources.tsx` under the names they export; a registry that imports `APIKey`'s pages as `ApiKey` is corrected the next time it runs. (`resource-registry-page-names`, scaffold, [#473](https://github.com/gombit-dev/gombit/issues/473))
 
 - `gombit make resource` leaves hand-written frontend list pages out of the generated route registry and HTTP-path check. (`make-resource-ignores-handwritten-list-pages`, scaffold, [#734](https://github.com/gombit-dev/gombit/issues/734))
 

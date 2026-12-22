@@ -644,8 +644,11 @@ func checkHTTPPathConflict(workDir string, name ResourceName) error {
 			},
 		},
 		{
-			root:   filepath.Join(workDir, "frontend", "src"),
-			accept: hasGeneratedListPage,
+			root: filepath.Join(workDir, "frontend", "src"),
+			accept: func(root, pkg string) bool {
+				_, ok := generatedListPage(root, pkg)
+				return ok
+			},
 		},
 	}
 	for _, dir := range dirs {
@@ -663,7 +666,7 @@ func checkHTTPPathConflict(workDir string, name ResourceName) error {
 			if !dir.accept(dir.root, entry.Name()) {
 				continue
 			}
-			other, err := parseResourceName(entry.Name())
+			other, err := resourceNameFromDir(entry.Name())
 			if err != nil {
 				continue
 			}
@@ -678,6 +681,11 @@ func checkHTTPPathConflict(workDir string, name ResourceName) error {
 	return nil
 }
 
+// collectFrontendResources lists the resources the frontend registry imports:
+// current, and every feature directory with a generated list page. A resource
+// on disk is imported under the name its page exports. The directory name
+// cannot give that name back: api_key is the directory of APIKey and of ApiKey
+// (#473).
 func collectFrontendResources(workDir string, current ResourceName) []ResourceName {
 	result := []ResourceName{current}
 	seen := map[string]struct{}{current.Package: {}}
@@ -693,14 +701,18 @@ func collectFrontendResources(workDir string, current ResourceName) []ResourceNa
 		if _, ok := seen[entry.Name()]; ok {
 			continue
 		}
-		if !hasGeneratedListPage(dir, entry.Name()) {
+		page, ok := generatedListPage(dir, entry.Name())
+		if !ok {
 			continue
 		}
-		parsed, err := parseResourceName(entry.Name())
+		res, err := resourceNameFromDir(entry.Name())
 		if err != nil {
 			continue
 		}
-		result = append(result, parsed)
+		if typeName, ok := listPageTypeName(page); ok {
+			res.TypeName = typeName
+		}
+		result = append(result, res)
 		seen[entry.Name()] = struct{}{}
 	}
 	sort.Slice(result, func(i, j int) bool {
@@ -709,7 +721,35 @@ func collectFrontendResources(workDir string, current ResourceName) []ResourceNa
 	return result
 }
 
-func hasGeneratedListPage(srcDir, pkg string) bool {
+// listPageTypeName is the resource type name in a list page's component, X in
+// "export function XListPage(". It reports false for a page that declares no
+// such component, which only an edited page does.
+func listPageTypeName(path string) (string, bool) {
+	// #nosec G304 -- list pages are under the application's frontend/src
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	for _, line := range strings.Split(string(src), "\n") {
+		decl, ok := strings.CutPrefix(line, "export function ")
+		if !ok {
+			continue
+		}
+		component, _, ok := strings.Cut(decl, "(")
+		if !ok {
+			continue
+		}
+		typeName, ok := strings.CutSuffix(strings.TrimSpace(component), "ListPage")
+		if ok && isExportedIdent(typeName) {
+			return typeName, true
+		}
+	}
+	return "", false
+}
+
+// generatedListPage is the path of a feature directory's list page, and whether
+// it has one that this generator wrote.
+func generatedListPage(srcDir, pkg string) (string, bool) {
 	// A hand-written page can have the same filename; use the generator's
 	// header to decide whether it belongs in the generated resource registry.
 	banner := []byte(tsBanner())
@@ -729,10 +769,10 @@ func hasGeneratedListPage(srcDir, pkg string) bool {
 		n, _ := io.ReadFull(file, header)
 		_ = file.Close()
 		if bytes.HasPrefix(header[:n], banner) || bytes.HasPrefix(header[:n], crlfBanner) {
-			return true
+			return path, true
 		}
 	}
-	return false
+	return "", false
 }
 
 func renderResourcesTS(resources []ResourceName) []byte {
