@@ -5,6 +5,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/gombit-dev/gombit/build"
 )
 
 func TestBuildWithoutEmbedRefusesSplitDefault(t *testing.T) {
@@ -76,5 +78,42 @@ func TestRootUsageListsBuild(t *testing.T) {
 	out := stderr.String()
 	if !strings.Contains(out, "build") {
 		t.Fatalf("usage missing build:\n%s", out)
+	}
+}
+
+// An omitted --out must reach build.Run empty: build.Run fills DefaultOut and
+// only then adds the target's executable suffix. Passing DefaultOut from the
+// flag would make an omitted --out indistinguishable from an explicit one.
+func TestBuildCommandLeavesOmittedOutEmpty(t *testing.T) {
+	orig := RunBuild
+	t.Cleanup(func() { RunBuild = orig })
+	var got build.Options
+	RunBuild = func(_ context.Context, opts build.Options) error {
+		got = opts
+		return nil
+	}
+	err := ExecuteRoot(context.Background(), NewRoot(new(bytes.Buffer), new(bytes.Buffer)), []string{"build", "--embed"})
+	if err != nil {
+		t.Fatalf("gombit build --embed: %v", err)
+	}
+	if got.Out != "" {
+		t.Fatalf("omitted --out reached build.Run as %q, want empty so only the default takes the target suffix", got.Out)
+	}
+}
+
+func TestBuildCommandPassesExplicitOutLiterally(t *testing.T) {
+	orig := RunBuild
+	t.Cleanup(func() { RunBuild = orig })
+	var got build.Options
+	RunBuild = func(_ context.Context, opts build.Options) error {
+		got = opts
+		return nil
+	}
+	err := ExecuteRoot(context.Background(), NewRoot(new(bytes.Buffer), new(bytes.Buffer)), []string{"build", "--embed", "--out", "bin/"})
+	if err != nil {
+		t.Fatalf("gombit build --embed --out bin/: %v", err)
+	}
+	if got.Out != "bin/" {
+		t.Fatalf("explicit --out reached build.Run as %q, want bin/", got.Out)
 	}
 }

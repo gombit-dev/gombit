@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -250,6 +251,109 @@ func TestRunDryRunOmitsInstallWhenNodeModulesPresent(t *testing.T) {
 	}
 	if !strings.Contains(got, "npm run build") {
 		t.Fatalf("dry-run stdout missing npm run build:\n%s", got)
+	}
+}
+
+// goexeCommand answers the read-only `go env GOEXE` probe, which is the only
+// command a dry run of the default output runs.
+func goexeCommand(t *testing.T, goexe string) CommandFunc {
+	t.Helper()
+	return func(name string, args ...string) *exec.Cmd {
+		if len(args) == 2 && args[0] == "env" && args[1] == "GOEXE" {
+			return goexeProbeCommand(t, goexe)
+		}
+		t.Fatalf("unexpected command %s %v", name, args)
+		return exec.Command("false")
+	}
+}
+
+// TestGoexeProbeHelperProcess is the helper process goexeProbeCommand starts.
+// It prints GOEXE_VALUE verbatim, including an empty value, without a shell.
+func TestGoexeProbeHelperProcess(t *testing.T) {
+	if os.Getenv("GO_WANT_GOEXE_HELPER") != "1" {
+		return
+	}
+	fmt.Print(os.Getenv("GOEXE_VALUE"))
+	os.Exit(0)
+}
+
+func goexeProbeCommand(t *testing.T, goexe string) *exec.Cmd {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable(): %v", err)
+	}
+	cmd := exec.Command(executable, "-test.run=^TestGoexeProbeHelperProcess$") // #nosec G204 -- starts this test binary's own helper process
+	cmd.Env = append(os.Environ(), "GO_WANT_GOEXE_HELPER=1", "GOEXE_VALUE="+goexe)
+	return cmd
+}
+
+func TestRunDryRunDefaultOutUsesToolchainGOEXE(t *testing.T) {
+	cases := []struct{ goexe, want string }{
+		{"", "bin/server"},
+		{".exe", "bin/server.exe"},
+	}
+	for _, tc := range cases {
+		workDir := writeBuildApp(t)
+		writeFile(t, filepath.Join(workDir, "frontend", "node_modules", ".keep"), "")
+		stdout := new(bytes.Buffer)
+		err := Run(context.Background(), Options{
+			WorkDir: workDir,
+			Embed:   true,
+			DryRun:  true,
+			Stdout:  stdout,
+			LookPath: func(file string) (string, error) {
+				switch file {
+				case "go", "npm":
+					return file, nil
+				default:
+					return "", errors.New("not found")
+				}
+			},
+			Command: goexeCommand(t, tc.goexe),
+		})
+		if err != nil {
+			t.Fatalf("Run(dry-run, GOEXE=%q) error = %v", tc.goexe, err)
+		}
+		got := stdout.String()
+		if !strings.Contains(got, "-o "+tc.want+" ") {
+			t.Fatalf("dry-run stdout missing -o %s with GOEXE=%q:\n%s", tc.want, tc.goexe, got)
+		}
+	}
+}
+
+func TestRunDryRunLeavesExplicitOutAlone(t *testing.T) {
+	for _, out := range []string{"bin/", "dist", "dist/app-v1.2", "bin/server.EXE"} {
+		workDir := writeBuildApp(t)
+		writeFile(t, filepath.Join(workDir, "frontend", "node_modules", ".keep"), "")
+		stdout := new(bytes.Buffer)
+		err := Run(context.Background(), Options{
+			WorkDir: workDir,
+			Embed:   true,
+			DryRun:  true,
+			Out:     out,
+			Stdout:  stdout,
+			LookPath: func(file string) (string, error) {
+				switch file {
+				case "go", "npm":
+					return file, nil
+				default:
+					return "", errors.New("not found")
+				}
+			},
+			// An explicit --out must not even ask the toolchain for GOEXE.
+			Command: func(name string, args ...string) *exec.Cmd {
+				t.Fatalf("explicit --out %q ran %s %v", out, name, args)
+				return exec.Command("false")
+			},
+		})
+		if err != nil {
+			t.Fatalf("Run(dry-run, Out=%q) error = %v", out, err)
+		}
+		got := stdout.String()
+		if strings.Contains(got, ".exe") {
+			t.Fatalf("explicit --out %q gained a suffix:\n%s", out, got)
+		}
 	}
 }
 
