@@ -41,8 +41,9 @@ var (
 	// password of app is //x.
 	dsnURLPattern = regexp.MustCompile(`(?i)^(?:postgres(?:ql)?|mysql|maria(?:db)?|sqlite3?)(?:\+[a-z0-9]+)?://`)
 	// dsnKeyValuePattern has the keys a libpq DSN can start with, since
-	// DATABASE_URL=postgres://... is not one.
-	dsnKeyValuePattern = regexp.MustCompile(`(?i)^(?:host|hostaddr|port|dbname|database|user|password|pass|pwd|passfile|service|servicefile|options|application_name|connect_timeout|client_encoding|search_path|timezone|statement_timeout|default_query_exec_mode|target_session_attrs|channel_binding|require_auth|(?:min|max)_protocol_version|(?:ssl|krb|gss|pool_)[a-z_]*)[ \t\n\r\v\f]*=`)
+	// DATABASE_URL=postgres://... is not one. Any other server parameter is
+	// one too when a password follows, if its value has no user:password@.
+	dsnKeyValuePattern = regexp.MustCompile(`(?is)^(?:[a-z_][a-z0-9_.]*\s*=\s*(?:'(?:[^'\\]|\\.)*'|[^\s:]*|[^\s@]*)[\s'](?:.*[\s'])?[a-z_]*(?:password|pass|pwd)|host|hostaddr|port|dbname|database|user|password|pass|pwd|passfile|service|servicefile|options|application_name|connect_timeout|client_encoding|search_path|timezone|statement_timeout|default_query_exec_mode|target_session_attrs|channel_binding|require_auth|(?:min|max)_protocol_version|(?:ssl|krb|gss|pool_)[a-z_]*)[ \t\n\r\v\f]*=`)
 	// dsnKeywordPattern is a password anywhere, with the end of its key. A
 	// quote that is not closed takes the rest.
 	dsnKeywordPattern = regexp.MustCompile(`(?is)(?:password|pwd|pass)\s*=\s*('(?:[^'\\]|\\.)*(?:'|\\?$)|"(?:[^"\\]|\\.)*(?:"|\\?$)|(?:[^&\s\\]|\\.)*\\?)`)

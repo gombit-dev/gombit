@@ -28,13 +28,18 @@ func TestRedactDSNFindsThePasswordOfTheDriver(t *testing.T) {
 		"tcp(db)/app?time_zone='00:00'&a=b@c":                        "tcp(db)/app?time_zone='00:00'&a=b@c",
 		"app:@tcp(db)/app":                                           "app:@tcp(db)/app",
 		// libpq: spaces around =, quotes, escapes.
-		"host=db user=app password = s3cr3t dbname=app":       "host=db user=app password = ***** dbname=app",
-		`host=db user=app password='it\'s-a tail' dbname=app`: "host=db user=app password=***** dbname=app",
-		`host=db user=app password=it\'s\ a\ tail dbname=app`: "host=db user=app password=***** dbname=app",
-		"password\t=\n'a = b' sslpassword=x host=db":          "password\t=\n***** sslpassword=***** host=db",
-		"host=db password='' dbname='a password=b'":           "host=db password=***** dbname='a password=*****",
-		"host=db password='a@tcp(x)/y' dbname=app":            "host=db password=***** dbname=app",
-		"host=db passfile=/x/.pgpass dbname=app":              "host=db passfile=/x/.pgpass dbname=app",
+		"host=db user=app password = s3cr3t dbname=app":         "host=db user=app password = ***** dbname=app",
+		`host=db user=app password='it\'s-a tail' dbname=app`:   "host=db user=app password=***** dbname=app",
+		`host=db user=app password=it\'s\ a\ tail dbname=app`:   "host=db user=app password=***** dbname=app",
+		"password\t=\n'a = b' sslpassword=x host=db":            "password\t=\n***** sslpassword=***** host=db",
+		"host=db password='' dbname='a password=b'":             "host=db password=***** dbname='a password=*****",
+		"host=db password='a@tcp(x)/y' dbname=app":              "host=db password=***** dbname=app",
+		"host=db passfile=/x/.pgpass dbname=app":                "host=db passfile=/x/.pgpass dbname=app",
+		"role=app host=db password='hun:t@er2' dbname=shop":     "role=app host=db password=***** dbname=shop",
+		"lock_timeout=5s host=db password=hun&ter2 dbname=shop": "lock_timeout=5s host=db password=***** dbname=shop",
+		"role='my \\'a@b:c' password=hun:t@er2":                 "role='my \\'a@b:c' password=*****",
+		"DateStyle=a@b\npassword = hun:t@er2":                   "DateStyle=a@b\npassword = *****",
+		"DATABASE_URL=postgres://app:hun@db/app password=ter":   "DATABASE_URL=postgres:*****@db/app password=*****",
 		// URLs.
 		"postgres://app:a%40b%2F@db:5432/app?sslmode=disable":      "postgres://app:*****@db:5432/app?sslmode=disable",
 		"postgres://app:a#b?c@db/app?application_name=x@y":         "postgres://app:*****@db/app?application_name=x@y",
@@ -140,7 +145,7 @@ func TestRedactDSNAgreesWithTheDrivers(t *testing.T) {
 			if kind == "quoted" {
 				raw = "'" + password("@/:?#&=% \\\\\\") + "'"
 			}
-			dsn = "host=db user=app" + pick(" ", "  ") + pick("password", "sslpassword=x password") + pick("=", " =", "= ", " = ") + raw + pick("", " ", " dbname=shop", "\tdbname = 'a password=b'")
+			dsn = pick("", "", "role=app ", "lock_timeout = 5s ", "app.name='a:b@c' ", "datestyle=iso\n") + "host=db user=app" + pick(" ", "  ") + pick("password", "sslpassword=x password") + pick("=", " =", "= ", " = ") + raw + pick("", " ", " dbname=shop", "\tdbname = 'a password=b'")
 			cfg, err := pgconn.ParseConfig(dsn)
 			if err != nil {
 				continue
