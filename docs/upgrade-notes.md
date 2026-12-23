@@ -195,6 +195,22 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `*migrations.UnrecognizedFilesError` for such a directory, where it
   got a list without those files.
 
+- `gombit db lint` and `gombit db verify` find destructive statements they missed, after a `--` in a string or with `-- atlas:delimiter`, and flag `ALTER TABLE` actions they do not know. (`migration-safety-reads-quotes`, cli, [#484](https://github.com/gombit-dev/gombit/issues/484))
+
+  Run `gombit db lint` and `gombit db verify --strict`. A migration that
+  passed may now need a confirmation: review it, then add the
+  `-- gombit:allow` line `gombit db lint` prints and run
+  `gombit db repair`.
+
+  The operations of a migration can differ from the ones in its
+  committed `.manifest.json`, mostly where it has block comments, and
+  `gombit db verify` then fails with `declared operations do not match
+  the SQL`. Review the migration and write the manifest again with
+  `gombit db verify --write`. On PostgreSQL, `gombit db lint` reads a
+  `$$` body as a part of its statement, so a later statement in the same
+  file has a lower number, and a `gombit:allow ...statement_<n>` line
+  for it has to be changed.
+
 - `gombit make resource` writes a decimal field's `min=`/`max=` into a form that typechecks; a form generated before with such a bound fails `npm run build` and `gombit build --embed`. (`decimal-bound-form-types`, scaffold, [#474](https://github.com/gombit-dev/gombit/issues/474))
 
   The form's `cmpDecimal` helper had no types, which the app's strict

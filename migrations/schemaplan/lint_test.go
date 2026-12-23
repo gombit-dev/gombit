@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"ariga.io/atlas/sql/schema"
+
 	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/migrations"
 )
@@ -289,7 +291,7 @@ func lintSteps(t *testing.T, driver config.DatabaseDriver, current, desired, sql
 	if err != nil {
 		t.Fatal(err)
 	}
-	return stepsByID(withStatementFindings(plan.Steps, sql, after))
+	return stepsByID(withStatementFindings(driver, plan.Steps, sql, after))
 }
 
 func pgProducts(col, typ, def string) string {
@@ -695,5 +697,50 @@ func TestAtlasRebuildShapesAreCopies(t *testing.T) {
 				t.Fatal("a copy that is not Atlas's must leave the DROP TABLE standing")
 			}
 		})
+	}
+}
+
+// TestStatementsBehindQuotesAndUnknownActions: the statement findings read the
+// SQL as the driver does, and an ALTER TABLE action they do not know counts.
+func TestStatementsBehindQuotesAndUnknownActions(t *testing.T) {
+	my, pg := config.DatabaseDriverMySQL, config.DatabaseDriverPostgres
+	for _, tc := range []struct {
+		name, sql, want string
+		driver          config.DatabaseDriver
+	}{
+		{"dashes in a string", "INSERT INTO settings (v) VALUES ('--');\nDELETE FROM products;", "data_change:products.statement_2", pg},
+		{"dollar quote", "COMMENT ON TABLE products IS $$ -- $$; DELETE FROM products;", "data_change:products.statement_2", pg},
+		{"function body", "CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN DELETE FROM products; RETURN NEW; END $$ LANGUAGE plpgsql;", "", pg},
+		{"unlogged", "ALTER TABLE products SET UNLOGGED;", "unclassified_sql:statement_1", pg},
+		{"subtraction", "SET @n = 5--1; DELETE FROM products;", "data_change:products.statement_2", my},
+		{"truncate partition", "ALTER TABLE products TRUNCATE PARTITION p0;", "unclassified_sql:statement_1", my},
+		{"a column named key", "ALTER TABLE settings DROP key;", "drop_column:settings.key", pg},
+		{"a column named index", "ALTER TABLE settings ALTER index TYPE text USING left(index, 1);", "alter_column:settings.index", pg},
+		{"a key", "ALTER TABLE settings DROP KEY k, ALTER INDEX i INVISIBLE;", "", my},
+		{"if exists only", "ALTER TABLE IF EXISTS ONLY products ADD COLUMN a text;", "", pg},
+		{"if exists only, a drop", "ALTER TABLE IF EXISTS ONLY products DROP COLUMN a;", "drop_column:products.a", pg},
+		{"words in a string", "ALTER TABLE products ADD COLUMN a text COMMENT 'change of address, drop it';", "", my},
+		{"words that are names", "ALTER TABLE products ADD COLUMN change text;", "", pg},
+		{"a name with a space", `ALTER TABLE products DROP "a b";`, "unclassified_sql:statement_1", pg},
+		{"after a comma in a string", `ALTER TABLE products COMMENT 'it\'s, x', ENGINE = MEMORY;`, "unclassified_sql:statement_1", my},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			steps := withStatementFindings(tc.driver, nil, tc.sql, &schema.Realm{})
+			var got []string
+			for _, s := range steps {
+				if s.NeedsAcknowledgement() {
+					got = append(got, s.ID)
+				}
+			}
+			if strings.Join(got, " ") != tc.want {
+				t.Fatalf("steps = %v, want %q", got, tc.want)
+			}
+		})
+	}
+	// Each action counts, also beside one that is reported by itself.
+	table := pgProducts("name", "text", "")
+	steps := lintSteps(t, pg, table, table, "ALTER TABLE products ALTER COLUMN name TYPE text USING left(name, 1), SET UNLOGGED;")
+	if len(steps) != 2 {
+		t.Fatalf("steps = %+v, want the rewrite and the unknown action", steps)
 	}
 }

@@ -51,6 +51,19 @@ quoting Atlas emits; where SQLite rewrites a drop-column as a table rebuild, the
 old-table `DROP` still flags data loss, and a multi-action `ALTER`
 (`ADD a, DROP b`) still surfaces the drop.
 
+An `ALTER TABLE` action it does not know is `data_loss` too: MySQL's
+`TRUNCATE PARTITION`, `DISCARD TABLESPACE` and `ENGINE = ...` (an engine can be
+one that stores nothing), or PostgreSQL's `SET UNLOGGED`. Adding, renaming,
+constraints, indexes, ownership, storage parameters, triggers, row level
+security and table comments are known.
+
+The databases do not agree on where a string or a comment ends: `5--1` is a
+subtraction only in MySQL, `$$` quotes only in PostgreSQL, and a backslash
+escapes a quote in MySQL. `gombit db verify` does not know which one a
+migration is for, so it reads the SQL as each of them does, and flags it if any
+reading loses data. It also follows an `-- atlas:delimiter` line. In Go,
+`manifest.ClassifyFor` reads for one driver, as `gombit db lint` does.
+
 ## The manifest
 
 `--write` emits `<version>_<name>.manifest.json` beside each migration:

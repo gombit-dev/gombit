@@ -67,6 +67,14 @@ version.
   mentioning it. `migrations.ListMigrationFiles` returns an
   `*migrations.UnrecognizedFilesError` for such a directory
   ([#483](https://github.com/gombit-dev/gombit/issues/483)).
+- `gombit db lint` and `gombit db verify` no longer miss a statement that
+  follows a `--` inside a string: `INSERT INTO settings VALUES ('--');` hid the
+  `DELETE FROM users;` after it. They read strings and comments as the database
+  does, and follow `-- atlas:delimiter`. An `ALTER TABLE` action they do not
+  know, such as `TRUNCATE PARTITION`, needs a confirmation, where it passed as
+  safe, and so does `DROP key` where that is a column. `manifest.ClassifyFor`
+  and `manifest.StatementsFor` read SQL for one driver
+  ([#484](https://github.com/gombit-dev/gombit/issues/484)).
 - `gombit make resource` writes its migration for the database the app is
   configured for (`GOMBIT_DATABASE_DRIVER`, from the environment or `.env`), as
   `gombit db makemigrations` does. It used the `database:` line of
