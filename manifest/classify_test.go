@@ -1,6 +1,9 @@
 package manifest
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestClassifySingleStatements(t *testing.T) {
 	tests := map[string]struct {
@@ -162,5 +165,126 @@ func TestClassifyAlterDropConstraintIsNotDataLoss(t *testing.T) {
 	ops := Classify(`ALTER TABLE "customers" DROP CONSTRAINT "fk_owner";`)
 	if len(ops) != 1 || ops[0].Safety != SafetyNonDestructive {
 		t.Fatalf("Classify() = %+v, want non_destructive", ops)
+	}
+}
+
+// TestClassifyFindsStatementsBehindQuotesAndComments: every one of these has a
+// DELETE, by the quoting rules of the drivers it names. Verify does not know the
+// driver, so Classify has to find all of them.
+func TestClassifyFindsStatementsBehindQuotesAndComments(t *testing.T) {
+	all := []string{"sqlite", "mysql", "postgres"}
+	for name, tc := range map[string]struct {
+		sql     string
+		drivers []string
+	}{
+		"dashes in a string":            {"INSERT INTO n (b) VALUES ('--'); DELETE FROM users;", all},
+		"dashes in a string, next line": {"INSERT INTO n (b) VALUES ('separator', '--');\nDELETE FROM users;\n", all},
+		"dashes in a default":           {"ALTER TABLE n ADD COLUMN sep text DEFAULT '--'; DELETE FROM users;", all},
+		"dashes after a doubled quote":  {"INSERT INTO n (b) VALUES ('it''s --'); DELETE FROM users;", all},
+		"dashes in an identifier":       {`CREATE TABLE q ("a--b" text); DELETE FROM users;`, all},
+		"dashes in backticks":           {"CREATE TABLE q (`a--b` text); DELETE FROM users;", []string{"sqlite", "mysql"}},
+		"comment opened in a string":    {"INSERT INTO n (b) VALUES ('/*'); DELETE FROM users; INSERT INTO n (b) VALUES ('*/');", all},
+		"quote in a line comment":       {"INSERT INTO n (b) VALUES (1) -- it's\n; DELETE FROM users;", all},
+		"quote in a block comment":      {"INSERT INTO n (b) VALUES (1) /* it's */; DELETE FROM users;", all},
+		"block comment in front":        {"/* a ; b */ DELETE FROM users;", all},
+		"backslash at the end":          {`INSERT INTO n (b) VALUES ('a\'); DELETE FROM users; -- ');`, []string{"sqlite", "postgres"}},
+		"escaped quote":                 {`INSERT INTO n (b) VALUES ('a\'); -- '); DELETE FROM users;`, []string{"mysql"}},
+		"escaped quote in E''":          {`INSERT INTO n (b) VALUES (E'a\' -- '); DELETE FROM users;`, []string{"postgres", "mysql"}},
+		"subtraction":                   {"SET @n = 5--1; DELETE FROM users;", []string{"mysql"}},
+		"quote in a hash comment":       {"INSERT INTO n (b) VALUES (1) # it's\n; DELETE FROM users;", []string{"mysql"}},
+		"executable comment":            {"INSERT INTO n (b) VALUES (1); /*!50003 DELETE FROM users */;", []string{"mysql"}},
+		"dashes in a dollar quote":      {"COMMENT ON TABLE n IS $$ -- $$; DELETE FROM users;", []string{"postgres"}},
+		"quote in a tagged dollar":      {"COMMENT ON TABLE n IS $x$ it's $$ $x$; DELETE FROM users;", []string{"postgres"}},
+		"custom delimiter":              {"-- atlas:delimiter \\n\\n\n\nINSERT INTO n (b) VALUES (1)\n\nDELETE FROM users\n", all},
+		"custom delimiter, a comment":   {"-- atlas:delimiter -- end\n\nINSERT INTO n (b) VALUES (1)\n-- end\nDELETE FROM users\n-- end\n", all},
+	} {
+		t.Run(name, func(t *testing.T) {
+			finds := func(stmts []string, ops []Operation) bool {
+				i := slices.Index(stmts, "DELETE FROM users")
+				return len(stmts) == len(ops) && i >= 0 && ops[i].Safety == SafetyDataLoss
+			}
+			if stmts, ops := Statements(tc.sql), Classify(tc.sql); !finds(stmts, ops) {
+				t.Errorf("Classify() = %+v for %q, want the DELETE", ops, stmts)
+			}
+			for _, driver := range tc.drivers {
+				if stmts, ops := StatementsFor(driver, tc.sql), ClassifyFor(driver, tc.sql); !finds(stmts, ops) {
+					t.Errorf("ClassifyFor(%s) = %+v for %q, want the DELETE", driver, ops, stmts)
+				}
+			}
+		})
+	}
+}
+
+// TestClassifyIgnoresWhatDoesNotRun: SQL in a comment or a string is not run.
+func TestClassifyIgnoresWhatDoesNotRun(t *testing.T) {
+	for _, sql := range []string{
+		"-- DELETE FROM users;\nCREATE TABLE a (id integer);",
+		"/* DELETE FROM users; */ CREATE TABLE a (id integer);",
+		"CREATE TABLE a (id integer /* the ; id */);",
+		"INSERT INTO n (b) VALUES ('; DELETE FROM users;');",
+	} {
+		if ops := Classify(sql); len(ops) != 1 || ops[0].Safety != SafetyNonDestructive {
+			t.Errorf("Classify(%q) = %+v, want one non_destructive", sql, ops)
+		}
+	}
+	function := "CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN DELETE FROM users; RETURN NEW; END $$ LANGUAGE plpgsql;"
+	if ops := ClassifyFor("postgres", function); len(ops) != 1 || ops[0].Safety != SafetyNonDestructive {
+		t.Errorf("ClassifyFor(postgres) = %+v, want the function alone", ops)
+	}
+	if !requiresConfirmation(Classify(function)) {
+		t.Error("Classify() trusts a body that another database would run")
+	}
+}
+
+func TestClassifyAlterActions(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want Operation
+	}{
+		{"TRUNCATE PARTITION p0", Operation{Kind: OpOther, Safety: SafetyDataLoss}},
+		{"DISCARD TABLESPACE", Operation{Kind: OpOther, Safety: SafetyDataLoss}},
+		{"EXCHANGE PARTITION p0 WITH TABLE u", Operation{Kind: OpOther, Safety: SafetyDataLoss}},
+		{"ENGINE = BLACKHOLE", Operation{Kind: OpOther, Safety: SafetyDataLoss}},
+		{"COMMENT = 'x' ENGINE = BLACKHOLE", Operation{Kind: OpOther, Safety: SafetyDataLoss}},
+		{"COMMENT = 'x'ENGINE = BLACKHOLE", Operation{Kind: OpOther, Safety: SafetyDataLoss}},
+		{"CONVERT TO CHARACTER SET latin1", Operation{Kind: OpOther, Safety: SafetyDataLoss}},
+		{"SET UNLOGGED", Operation{Kind: OpOther, Safety: SafetyDataLoss}},
+		{"ADD COLUMN a int, ENGINE = MEMORY", Operation{Kind: OpOther, Safety: SafetyDataLoss}},
+		{"ADD COLUMN a text DEFAULT 'x, y', TRUNCATE PARTITION p0", Operation{Kind: OpOther, Safety: SafetyDataLoss}},
+		{`ALTER "code" TYPE integer`, Operation{Kind: OpAlterColumn, Column: "code", Safety: SafetyDataLoss}},
+		{`ALTER CONSTRAINT c DEFERRABLE, ALTER code TYPE integer`, Operation{Kind: OpAlterColumn, Column: "code", Safety: SafetyDataLoss}},
+
+		{"ADD COLUMN a text DEFAULT 'TRUNCATE, it', ADD COLUMN b int", Operation{Kind: OpAddColumn, Column: "a", Safety: SafetyNonDestructive}},
+		{"ADD (a int, b int)", Operation{Kind: OpAddColumn, Column: "(a", Safety: SafetyNonDestructive}},
+		{"ADD CONSTRAINT c CHECK (a > 0) NOT VALID", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"VALIDATE CONSTRAINT c", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"ALTER CONSTRAINT c DEFERRABLE", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"ALTER INDEX i INVISIBLE", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"DROP PRIMARY KEY, ADD PRIMARY KEY (id)", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"OWNER TO app", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"SET (fillfactor = 70, autovacuum_enabled = false)", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"SET SCHEMA archive", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"ENABLE ROW LEVEL SECURITY", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"ENABLE ALWAYS TRIGGER tr", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"REPLICA IDENTITY FULL", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"ATTACH PARTITION p FOR VALUES FROM (1) TO (2)", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"COMMENT = 'the users' AUTO_INCREMENT 100", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+	} {
+		tc.want.Resource = "users"
+		if ops := Classify("ALTER TABLE users " + tc.body + ";"); len(ops) != 1 || ops[0] != tc.want {
+			t.Errorf("Classify(ALTER TABLE users %s) = %+v, want %+v", tc.body, ops, tc.want)
+		}
+	}
+	for _, sql := range []string{
+		`ALTER TABLE ONLY "users" ADD CONSTRAINT "c" UNIQUE ("a");`,
+		`ALTER TABLE IF EXISTS ONLY "public"."users" ADD COLUMN "a" text;`,
+	} {
+		if requiresConfirmation(Classify(sql)) {
+			t.Errorf("Classify(%s) = %+v, want no data loss", sql, Classify(sql))
+		}
+	}
+	if ops := ClassifyFor("mysql", "ALTER TABLE `my users` ADD COLUMN `a, b` text;"); requiresConfirmation(ops) {
+		t.Errorf("ClassifyFor(mysql) = %+v, want no data loss", ops)
 	}
 }

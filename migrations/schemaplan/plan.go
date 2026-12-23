@@ -24,6 +24,7 @@ import (
 	gormschema "gorm.io/gorm/schema"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/manifest"
 	"github.com/gombit-dev/gombit/migrations"
 )
 
@@ -71,11 +72,11 @@ func Build(in migrations.Inspection) (SchemaPlan, error) {
 // and the schema after it, the way Lint does, with the hints and
 // --forget-model acknowledgement of the run in.
 func buildMigration(in migrations.Inspection, sql string) (SchemaPlan, error) {
-	plan, desired, err := buildWithRenames(in, DeclaredRenames(sql))
+	plan, desired, err := buildWithRenames(in, declaredRenames(manifest.StatementsFor(string(in.Driver), sql)))
 	if err != nil {
 		return SchemaPlan{}, err
 	}
-	plan.Steps = withStatementFindings(plan.Steps, sql, desired)
+	plan.Steps = withStatementFindings(in.Driver, plan.Steps, sql, desired)
 	for i := range plan.Steps {
 		if plan.Steps[i].Code == StepDropTable {
 			plan.Steps[i].Hint = renameTableHint(plan.Steps[i], modelFlags(in))

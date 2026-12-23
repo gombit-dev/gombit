@@ -13,6 +13,7 @@ import (
 	"ariga.io/atlas/sql/schema"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/sqlscan"
 	"github.com/gombit-dev/gombit/manifest"
 	"github.com/gombit-dev/gombit/migrations"
 )
@@ -47,8 +48,12 @@ var (
 // DeclaredRenames reads the table and column renames a migration's SQL
 // states, in statement order. Comments are ignored.
 func DeclaredRenames(sql string) []DeclaredRename {
+	return declaredRenames(manifest.Statements(sql))
+}
+
+func declaredRenames(stmts []string) []DeclaredRename {
 	var out []DeclaredRename
-	for _, stmt := range manifest.Statements(sql) {
+	for _, stmt := range stmts {
 		switch {
 		case reRenameColumn.MatchString(stmt):
 			m := reRenameColumn.FindStringSubmatch(stmt)
@@ -299,9 +304,9 @@ func splitList(s string) []string {
 // adds nothing; any other becomes a destructive or unsafe step the migration
 // has to acknowledge. A declared rename is only safe if the migration does
 // not also drop the table. desired is the schema after the migration.
-func withStatementFindings(steps []PlanStep, sql string, desired *schema.Realm) []PlanStep {
-	stmts := manifest.Statements(sql)
-	ops := manifest.Classify(sql)
+func withStatementFindings(driver config.DatabaseDriver, steps []PlanStep, sql string, desired *schema.Realm) []PlanStep {
+	stmts := manifest.StatementsFor(string(driver), sql)
+	ops := manifest.ClassifyFor(string(driver), sql)
 	have := map[string]bool{}
 	columnInDiff := map[string]bool{}
 	tableAccounted := map[string]bool{}
@@ -380,13 +385,13 @@ func withStatementFindings(steps []PlanStep, sql string, desired *schema.Realm) 
 		}
 		if m := reAlterTableBody.FindStringSubmatch(stmt); m != nil {
 			table := unquote(m[1])
-			for _, action := range splitActions(m[2]) {
-				switch a := classifyAction(action); a.kind {
+			for _, action := range sqlscan.Actions(sqlscan.Dialect(driver), m[2]) {
+				switch a := classifyAction(driver, action); a.kind {
 				case actionDropColumn:
 					add(newStep(StepDropColumn, SeverityDestructive, table, a.column, fmt.Sprintf("The migration drops column %s.%s and the data in it.", table, a.column)))
 				case actionAlterColumn:
 					alterColumn(table, a.column, stmt, a.rewrite)
-				case actionUnknownDrop:
+				case actionUnknown:
 					add(newStep(StepUnclassifiedSQL, SeverityDestructive, fmt.Sprintf("statement_%d", i+1), "", fmt.Sprintf("Gombit cannot classify statement %d (%s), so it is treated as destructive.", i+1, firstWords(stmt))))
 				}
 			}
@@ -461,7 +466,7 @@ const (
 	actionOther actionKind = iota
 	actionDropColumn
 	actionAlterColumn
-	actionUnknownDrop
+	actionUnknown
 )
 
 type alterAction struct {
@@ -475,13 +480,12 @@ var (
 	reActionAlter     = regexp.MustCompile(`(?is)^(?:ALTER\s+(?:COLUMN\s+)?|MODIFY\s+(?:COLUMN\s+)?|CHANGE\s+(?:COLUMN\s+)?)` + ident + `(?:\s+(.*))?$`)
 	reActionKeyword   = regexp.MustCompile(`(?is)^DROP\s+(?:CONSTRAINT|INDEX|KEY|PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK)\b`)
 	reActionAlterMeta = regexp.MustCompile(`(?is)^ALTER\s+(?:CONSTRAINT|INDEX)\b`)
-	reActionDropAny   = regexp.MustCompile(`(?is)^DROP\b`)
 )
 
 // classifyAction reads one ALTER TABLE action. Additive and metadata actions
-// (ADD, RENAME, a dropped constraint or index) are actionOther; a DROP the
-// reader cannot place is actionUnknownDrop.
-func classifyAction(action string) alterAction {
+// (ADD, RENAME, a dropped constraint or index) are actionOther; one that
+// manifest.ClassifyFor does not recognize either is actionUnknown.
+func classifyAction(driver config.DatabaseDriver, action string) alterAction {
 	switch {
 	case reActionKeyword.MatchString(action):
 		return alterAction{kind: actionOther}
@@ -490,8 +494,10 @@ func classifyAction(action string) alterAction {
 	case reActionAlter.MatchString(action) && !reActionAlterMeta.MatchString(action):
 		m := reActionAlter.FindStringSubmatch(action)
 		return alterAction{kind: actionAlterColumn, column: unquote(m[1]), rewrite: reTypeUsing.MatchString(stripLiterals(action))}
-	case reActionDropAny.MatchString(action):
-		return alterAction{kind: actionUnknownDrop}
+	}
+	ops := manifest.ClassifyFor(string(driver), "ALTER TABLE t "+action)
+	if len(ops) != 1 || ops[0].Safety == manifest.SafetyDataLoss {
+		return alterAction{kind: actionUnknown}
 	}
 	return alterAction{kind: actionOther}
 }
@@ -659,11 +665,11 @@ func Lint(ctx context.Context, opts LintOptions) (LintReport, error) {
 		if err != nil {
 			return report, err
 		}
-		plan, desired, err := buildWithRenames(migrations.Inspection{Driver: opts.Driver, Current: before, Desired: after}, DeclaredRenames(string(sql)))
+		plan, desired, err := buildWithRenames(migrations.Inspection{Driver: opts.Driver, Current: before, Desired: after}, declaredRenames(manifest.StatementsFor(string(opts.Driver), string(sql))))
 		if err != nil {
 			return report, fmt.Errorf("schemaplan: %s: %w", f.Name, err)
 		}
-		plan.Steps = withStatementFindings(plan.Steps, string(sql), desired)
+		plan.Steps = withStatementFindings(opts.Driver, plan.Steps, string(sql), desired)
 		plan.Acknowledge(migrations.AllowDirectives(string(sql)))
 		report.Migrations = append(report.Migrations, MigrationLint{Version: f.Version, Name: f.Name, File: filepath.Base(f.UpPath), Steps: plan.Steps})
 	}

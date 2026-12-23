@@ -2,7 +2,10 @@ package manifest
 
 import (
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/gombit-dev/gombit/internal/sqlscan"
 )
 
 // OpKind is a classified migration operation. The set is closed; unrecognized
@@ -80,15 +83,53 @@ var dropKeywords = map[string]bool{
 // recognized additive/metadata statements are non_destructive; anything it does
 // not positively recognize as safe — including UPDATE, unrecognized DROPs, and
 // statements it cannot parse — classifies as data_loss so a host reviews it.
+//
+// The databases do not agree on where a string or a comment ends, and Classify
+// does not know which one runs the SQL. It reads it as each of them does, and
+// returns a reading that loses data if there is one. ClassifyFor reads it as
+// one database.
 func Classify(sql string) []Operation {
-	ops := []Operation{}
-	for _, stmt := range splitStatements(sql) {
-		ops = append(ops, classifyStatement(stmt))
+	_, ops := read(sql)
+	return ops
+}
+
+// ClassifyFor is Classify for SQL that runs on driver: "sqlite", "postgres" or
+// "mysql". Any other name is Classify.
+func ClassifyFor(driver, sql string) []Operation {
+	d := sqlscan.Dialect(driver)
+	if !slices.Contains(sqlscan.Dialects, d) {
+		return Classify(sql)
+	}
+	return classifyAll(d, sqlscan.Statements(d, sql))
+}
+
+// read returns the statements of sql and their operations, as the first
+// database that loses data by them reads it, or else as the first one does.
+func read(sql string) ([]string, []Operation) {
+	var stmts []string
+	var ops []Operation
+	for i, d := range sqlscan.Dialects {
+		s := sqlscan.Statements(d, sql)
+		o := classifyAll(d, s)
+		if requiresConfirmation(o) {
+			return s, o
+		}
+		if i == 0 {
+			stmts, ops = s, o
+		}
+	}
+	return stmts, ops
+}
+
+func classifyAll(d sqlscan.Dialect, stmts []string) []Operation {
+	ops := make([]Operation, 0, len(stmts))
+	for _, stmt := range stmts {
+		ops = append(ops, classifyStatement(d, stmt))
 	}
 	return ops
 }
 
-func classifyStatement(stmt string) Operation {
+func classifyStatement(d sqlscan.Dialect, stmt string) Operation {
 	switch {
 	case reCreateTable.MatchString(stmt):
 		return Operation{Kind: OpCreateTable, Resource: ident(reCreateTable, stmt), Safety: SafetyNonDestructive}
@@ -104,7 +145,7 @@ func classifyStatement(stmt string) Operation {
 		// DROP SCHEMA / DATABASE / VIEW / SEQUENCE / … — destructive by default.
 		return Operation{Kind: OpOther, Safety: SafetyDataLoss}
 	case reAlterTable.MatchString(stmt):
-		return classifyAlter(stmt)
+		return classifyAlter(d, stmt)
 	case reDataChange.MatchString(stmt):
 		return Operation{Kind: OpOther, Safety: SafetyDataLoss}
 	case reSafeStmt.MatchString(stmt):
@@ -118,8 +159,8 @@ func classifyStatement(stmt string) Operation {
 
 // classifyAlter classifies an ALTER TABLE statement, scanning the whole body so
 // a destructive action is caught even in a multi-action ALTER
-// (e.g. ADD a, DROP b). Destructive actions win.
-func classifyAlter(stmt string) Operation {
+// (e.g. ADD a, DROP b). Destructive actions win, then one it does not recognize.
+func classifyAlter(d sqlscan.Dialect, stmt string) Operation {
 	m := reAlterTable.FindStringSubmatch(stmt)
 	table := clean(m[1])
 	body := m[2]
@@ -129,6 +170,12 @@ func classifyAlter(stmt string) Operation {
 	}
 	if reAlterColumn.MatchString(body) {
 		return Operation{Kind: OpAlterColumn, Resource: table, Column: ident(reAlterColumn, body), Safety: SafetyDataLoss}
+	}
+	if col, ok := alteredColumn(d, stmt, body); ok {
+		return Operation{Kind: OpAlterColumn, Resource: table, Column: col, Safety: SafetyDataLoss}
+	}
+	if !safeAlter(d, stmt) {
+		return Operation{Kind: OpOther, Resource: table, Safety: SafetyDataLoss}
 	}
 	if reRenameColumn.MatchString(body) {
 		return Operation{Kind: OpRenameColumn, Resource: table, Column: ident(reRenameColumn, body), Safety: SafetyNonDestructive}
@@ -142,11 +189,77 @@ func classifyAlter(stmt string) Operation {
 	if strings.Contains(strings.ToUpper(body), "RENAME") {
 		return Operation{Kind: OpRenameTable, Resource: table, Column: ident(reRenameTo, body), Safety: SafetyNonDestructive}
 	}
-	// Remaining ALTER actions (ADD/DROP CONSTRAINT, SET/OWNER/ENABLE, …) are
-	// additive or metadata — non-destructive. The destructive ALTER actions are
-	// the finite set handled above.
+	// What is left is in safeAlterAction: a dropped constraint, SET (…), OWNER
+	// TO, …
 	return Operation{Kind: OpOther, Resource: table, Safety: SafetyNonDestructive}
 }
+
+var (
+	reAlterActions = regexp.MustCompile(`(?is)^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+(.*)$`)
+	reAlterAction  = regexp.MustCompile(`(?i)^ALTER\s`)
+	reAlterBare    = regexp.MustCompile(`(?is)\bALTER\s+(\S+)`)
+
+	// safeAlterAction is every ALTER TABLE action that keeps the rows and their
+	// values, apart from the ones classifyAlter names. An action that is not
+	// here needs a confirmation: TRUNCATE PARTITION, DISCARD TABLESPACE, and
+	// ENGINE = …, which can be one that stores nothing.
+	safeAlterAction = regexp.MustCompile(`(?is)^(?:` + strings.Join([]string{
+		`(?:ADD|RENAME)\b.*`,
+		`DROP\s+(?:CONSTRAINT|INDEX|KEY|PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK)\b.*`,
+		`ALTER\s+(?:CONSTRAINT|INDEX|CHECK)\b.*`,
+		// PostgreSQL
+		`(?:OWNER\s+TO|CLUSTER\s+ON|VALIDATE\s+CONSTRAINT|REPLICA\s+IDENTITY|(?:NO\s+)?INHERIT|(?:NOT\s+)?OF|(?:ATTACH|DETACH)\s+PARTITION)\b.*`,
+		`(?:RE)?SET\s*\(.*\)`,
+		`SET\s+(?:SCHEMA|TABLESPACE|LOGGED|WITHOUT|ACCESS\s+METHOD)\b.*`,
+		`(?:ENABLE|DISABLE)\s+(?:(?:REPLICA|ALWAYS)\s+)?(?:TRIGGER|RULE|ROW\s+LEVEL\s+SECURITY|KEYS)\b.*`,
+		`(?:NO\s+)?FORCE\s+ROW\s+LEVEL\s+SECURITY`,
+		// MySQL, where a list of table options needs no commas
+		`FORCE`,
+		`WITH(?:OUT)?\s+VALIDATION`,
+		tableOption + `(?:\s+` + tableOption + `)*`,
+	}, "|") + `)$`)
+)
+
+const tableOption = `(?:AUTO_INCREMENT|COMMENT|ROW_FORMAT|KEY_BLOCK_SIZE|STATS_\w+|ALGORITHM|LOCK|(?:DEFAULT\s+)?(?:CHARACTER\s+SET|CHARSET|COLLATE))(?:\s*=\s*|\s+)(?:\w+|''|"")`
+
+// alterActions are the actions of an ALTER TABLE, with what is quoted emptied.
+func alterActions(d sqlscan.Dialect, stmt string) []string {
+	m := reAlterActions.FindStringSubmatch(sqlscan.Mask(d, stmt))
+	if m == nil {
+		return nil
+	}
+	return sqlscan.Actions(d, m[1])
+}
+
+// safeAlter reports whether every action of an ALTER TABLE is a safe one.
+func safeAlter(d sqlscan.Dialect, stmt string) bool {
+	actions := alterActions(d, stmt)
+	for _, action := range actions {
+		if !safeAlterAction.MatchString(action) {
+			return false
+		}
+	}
+	return len(actions) > 0
+}
+
+// alteredColumn returns the column of a PostgreSQL ALTER <column> action, which
+// may leave out the COLUMN that reAlterColumn goes by.
+func alteredColumn(d sqlscan.Dialect, stmt, body string) (string, bool) {
+	if !slices.ContainsFunc(alterActions(d, stmt), func(action string) bool {
+		return reAlterAction.MatchString(action) && !safeAlterAction.MatchString(action)
+	}) {
+		return "", false
+	}
+	for _, m := range reAlterBare.FindAllStringSubmatch(body, -1) {
+		if col := clean(m[1]); !alterKeywords[strings.ToUpper(col)] {
+			return col, true
+		}
+	}
+	return "", false
+}
+
+// alterKeywords are the tokens after ALTER that are not a column.
+var alterKeywords = map[string]bool{"CONSTRAINT": true, "INDEX": true, "CHECK": true}
 
 // droppedColumn returns the name of a column dropped by the ALTER body, if any.
 // It recognizes DROP COLUMN and a bare DROP <ident> that is not a keyword
@@ -168,27 +281,17 @@ func droppedColumn(body string) (string, bool) {
 // stripped, split on ';', trimmed, empty statements dropped. Classify returns
 // one Operation per element, in the same order.
 func Statements(sql string) []string {
-	return splitStatements(sql)
+	stmts, _ := read(sql)
+	return stmts
 }
 
-// splitStatements strips comments and splits SQL into trimmed, non-empty
-// statements on ';'.
-func splitStatements(sql string) []string {
-	var b strings.Builder
-	for _, line := range strings.Split(sql, "\n") {
-		if i := strings.Index(line, "--"); i >= 0 {
-			line = line[:i]
-		}
-		b.WriteString(line)
-		b.WriteByte('\n')
+// StatementsFor is Statements the way ClassifyFor reads the SQL.
+func StatementsFor(driver, sql string) []string {
+	d := sqlscan.Dialect(driver)
+	if !slices.Contains(sqlscan.Dialects, d) {
+		return Statements(sql)
 	}
-	var out []string
-	for _, stmt := range strings.Split(b.String(), ";") {
-		if s := strings.TrimSpace(stmt); s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
+	return sqlscan.Statements(d, sql)
 }
 
 // ident returns the cleaned first captured identifier of re against s.
