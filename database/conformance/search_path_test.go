@@ -50,6 +50,9 @@ func TestMigrateFindsMisplacedAtlasRevisions(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), move) {
 		t.Fatalf("Migrate() error = %v, want it to say %s", err, move)
 	}
+	if out := h.run(migrations.Status, h.opts("tenant_1")); !strings.Contains(out, "warning: ") || !strings.Contains(out, move) {
+		t.Fatalf("status = %s, want a warning that says %s", out, move)
+	}
 	h.exec(move)
 	h.migrate(h.opts("tenant_1"), "Applied 1 migration(s) in batch 1.")
 	h.wantTables("tenant_1", "atlas_schema_revisions framework_migrations widgets")

@@ -238,11 +238,11 @@ func ledgerSchema(db *gorm.DB, driver config.DatabaseDriver) (string, error) {
 	return schema, nil
 }
 
-// misplacedAtlasRevisions refuses to migrate a database where Atlas's table is
-// in public and the migrations it lists ran in schema, as every migrate left it
-// before #482. Atlas would not find the table and run them all again. Gombit
-// cannot move it itself: with several schemas, the table does not say which one
-// they ran in.
+// misplacedAtlasRevisions is an errLedgerBehind for a database where Atlas's
+// table is in public and the migrations it lists ran in schema, as every
+// migrate left it before #482. Atlas would not find the table and run them all
+// again. Gombit cannot move it itself: with several schemas, the table does not
+// say which one they ran in.
 //
 // An app that lives in public has the same table there, next to a
 // framework_migrations that is not empty.
@@ -270,6 +270,6 @@ func misplacedAtlasRevisions(db *gorm.DB, schema string, pending []MigrationFile
 	if ran == 0 {
 		return nil
 	}
-	return fmt.Errorf(`migrations: %d pending migration(s) are already applied according to public.%[2]s, which an earlier version of gombit put there instead of in the schema of the app; if they ran in schema %[3]s, move it there and run gombit db migrate again to record them: ALTER TABLE public.%[2]s SET SCHEMA %[3]s; if they ran in another schema, move it to that one`,
-		ran, atlasRevisionsTable, quoteIdent(schema))
+	return fmt.Errorf(`%w: %d pending migration(s) are already applied according to public.%[3]s, which an earlier version of gombit put there instead of in the schema of the app; if they ran in schema %[4]s, move it there and run gombit db migrate again to record them: ALTER TABLE public.%[3]s SET SCHEMA %[4]s; if they ran in another schema, move it to that one`,
+		errLedgerBehind, ran, atlasRevisionsTable, quoteIdent(schema))
 }

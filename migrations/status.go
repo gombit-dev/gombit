@@ -77,6 +77,16 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 	if err != nil {
 		return err
 	}
+	behind := misplacedAtlasRevisions(db.DB, schema, pending)
+	if behind == nil {
+		behind = ledgerBehind(db.DB, files, revisions)
+	}
+	if errors.Is(behind, errLedgerBehind) {
+		_, _ = fmt.Fprintf(opts.Stderr, "warning: %v\n", behind)
+	} else if behind != nil {
+		return behind
+	}
+
 	absWorkDir, err := filepath.Abs(opts.WorkDir)
 	if err != nil {
 		return fmt.Errorf("migrations: resolve work dir: %w", err)

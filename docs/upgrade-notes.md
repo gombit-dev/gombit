@@ -80,6 +80,20 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   pending, delete it, run `gombit db hash`, and write it again with
   `gombit db makemigrations`.
 
+- `gombit db migrate` records what it applied before a migration that fails; a database where one failed before may have applied migrations that `gombit db status` lists as pending, and `gombit db rollback` refuses there until they are recorded. (`failed-migrate-is-recorded`, cli, [#481](https://github.com/gombit-dev/gombit/issues/481))
+
+  `gombit db rollback` rolled back an older batch in that state,
+  which could drop tables the unrecorded migrations depend on. If
+  `gombit db status` warns `applied but not recorded`, run
+  `gombit db migrate`: it records them, even when a later migration
+  fails again. They get a batch of their own. If it warns that a
+  migration `failed after` some of its statements, which can happen on
+  MySQL and with `-- atlas:txmode none`, fix the rest of that
+  migration and run `gombit db migrate`; until then
+  `gombit db rollback` refuses too. The repair may add or remove
+  statements after the ones that ran. If Atlas panics with `index out
+  of range` since such a repair, `gombit db migrate` corrects that.
+
 - The create request `gombit generate` writes refuses a `uint` or `uint64` value of 2^63 or more with a 422; run `gombit generate` to get the bound, and on SQLite look for a row that already holds one. (`generated-uint-upper-bound`, behavior, [#472](https://github.com/gombit-dev/gombit/issues/472))
 
   `dto.gen.go` bounded an unsigned field below and not above. SQLite
