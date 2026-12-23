@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/database"
 )
@@ -76,9 +78,12 @@ func openConfiguredDB(opts ApplyOptions) (*database.DB, error) {
 
 // Migrate applies pending Atlas migrations and mirrors them into framework_migrations.
 //
-// After atlas migrate apply succeeds, only pending versions that appear in
-// atlas_schema_revisions are recorded. This keeps Gombit's ledger aligned with
-// Atlas when the two previously diverged or when Atlas applies a subset.
+// After atlas migrate apply, only pending versions that atlas_schema_revisions
+// has as applied are recorded. This keeps Gombit's ledger aligned with Atlas
+// when the two previously diverged or when Atlas applies a subset. That
+// includes an apply that fails: the files before the failing one are
+// committed, so they are recorded, as a batch of their own, and the error is
+// returned (#481).
 func Migrate(ctx context.Context, opts ApplyOptions) error {
 	if ctx == nil {
 		return errors.New("migrations: nil context")
@@ -142,28 +147,44 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 	err = opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, args, opts.Stdout, hints)
 	hints.Flush()
 	if err != nil {
-		return fmt.Errorf("migrations: atlas migrate apply: %w", err)
+		err = fmt.Errorf("migrations: atlas migrate apply: %w", err)
+		applied, batch, recordErr := recordApplied(db.DB, pending, opts.now().UTC())
+		if recordErr != nil {
+			return fmt.Errorf("%w; the migrations applied before it are not recorded in %s: %w", err, revisionsTable, recordErr)
+		}
+		if len(applied) > 0 {
+			_, _ = fmt.Fprintf(opts.Stdout, "Applied %d migration(s) in batch %d before the failure.\n", len(applied), batch)
+		}
+		return err
 	}
 
-	atlasVersions, err := listAtlasVersions(db.DB)
+	applied, batch, err := recordApplied(db.DB, pending, opts.now().UTC())
 	if err != nil {
 		return err
 	}
-	applied := pendingPresentInAtlas(pending, atlasVersions)
 	if len(applied) == 0 {
 		return fmt.Errorf("migrations: atlas migrate apply succeeded but none of the %d pending version(s) appear in %s", len(pending), atlasRevisionsTable)
 	}
 	if len(applied) < len(pending) {
 		_, _ = fmt.Fprintf(opts.Stderr, "migrations: warning: recording %d of %d pending version(s) present in %s\n", len(applied), len(pending), atlasRevisionsTable)
 	}
-
-	batch, err := nextBatch(db.DB)
-	if err != nil {
-		return err
-	}
-	if err := insertBatch(db.DB, batch, applied, opts.now().UTC()); err != nil {
-		return err
-	}
 	_, _ = fmt.Fprintf(opts.Stdout, "Applied %d migration(s) in batch %d.\n", len(applied), batch)
 	return nil
+}
+
+// recordApplied records the pending migrations Atlas has applied as the next
+// batch, and returns them and its number. With none, there is no batch.
+func recordApplied(db *gorm.DB, pending []MigrationFile, at time.Time) ([]MigrationFile, int, error) {
+	applied, err := appliedInAtlas(db, pending)
+	if err != nil || len(applied) == 0 {
+		return nil, 0, err
+	}
+	batch, err := nextBatch(db)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := insertBatch(db, batch, applied, at); err != nil {
+		return nil, 0, err
+	}
+	return applied, batch, nil
 }

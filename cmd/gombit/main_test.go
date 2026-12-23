@@ -773,7 +773,6 @@ case "$cmd" in
 import os
 import sqlite3
 import sys
-from datetime import datetime, timezone
 
 url, dir_url = sys.argv[1], sys.argv[2]
 if not url.startswith("sqlite://"):
@@ -789,8 +788,9 @@ try:
         CREATE TABLE IF NOT EXISTS atlas_schema_revisions (
           version TEXT PRIMARY KEY,
           description TEXT,
-          type TEXT,
-          applied_at TEXT
+          type INTEGER NOT NULL,
+          applied INTEGER NOT NULL,
+          total INTEGER NOT NULL
         )
         """
     )
@@ -812,8 +812,8 @@ try:
             sql = f.read()
         conn.executescript(sql)
         conn.execute(
-            "INSERT INTO atlas_schema_revisions (version, description, type, applied_at) VALUES (?, ?, ?, ?)",
-            (version, name, "sql", datetime.now(timezone.utc).isoformat()),
+            "INSERT INTO atlas_schema_revisions (version, description, type, applied, total) VALUES (?, ?, 2, 1, 1)",
+            (version, name),
         )
     conn.commit()
 finally:

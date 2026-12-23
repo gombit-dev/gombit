@@ -482,6 +482,12 @@ gombit db rollback [--dir database/migrations] [--atlas-bin atlas]
    `applied_at`; no checksum; D4). This keeps the Gombit ledger aligned with
    Atlas when the two previously diverged.
 
+When a migration fails, the ones before it stay applied. They are recorded as a
+batch, the command reports them and exits non-zero, and `gombit db rollback`
+rolls that batch back first. The failing migration is not recorded. On SQLite
+and PostgreSQL nothing of it is applied; on MySQL the statements before the
+failing one are, and Atlas continues after them on the next run.
+
 If nothing is pending relative to `framework_migrations`, migrate prints
 `No pending migrations.` and does not invoke Atlas apply.
 
@@ -492,7 +498,11 @@ warning on stderr.
 
 `gombit db status` prints Gombit applied/pending rows from the migration
 directory plus `framework_migrations`, then runs `atlas migrate status` for
-Atlas bookkeeping.
+Atlas bookkeeping. It warns about a migration Atlas has applied that
+`framework_migrations` does not record, which a `gombit db migrate` killed
+partway can leave. `gombit db rollback` refuses until the next
+`gombit db migrate` records it, since the latest batch is not the latest
+migration then.
 
 ### Rollback
 

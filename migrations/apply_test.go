@@ -225,7 +225,7 @@ func TestMigrateRecordsOnlyVersionsPresentInAtlas(t *testing.T) {
 		Stdout:       io.Discard,
 		Stderr:       stderr,
 		runner: &applyFakeAtlas{
-			t:            t,
+			t:             t,
 			applyVersions: map[string]bool{"20260101000000": true},
 		},
 	}
@@ -356,6 +356,174 @@ func TestRollbackMidBatchFailureAbortsTransaction(t *testing.T) {
 	}
 }
 
+// failingMigration is an app with migration a applied as batch 1, and b and c
+// pending, of which c fails.
+func failingMigration(t *testing.T) (ApplyOptions, *bytes.Buffer, *bytes.Buffer) {
+	t.Helper()
+	workDir := t.TempDir()
+	migrationDir := filepath.Join(workDir, "database", "migrations")
+	stdout, stderr := new(bytes.Buffer), new(bytes.Buffer)
+	opts := ApplyOptions{
+		WorkDir:      workDir,
+		MigrationDir: migrationDir,
+		Database:     config.DatabaseConfig{Driver: config.DatabaseDriverSQLite, DSN: "file:" + filepath.Join(workDir, "app.db") + "?cache=shared&_fk=1"},
+		Stdout:       stdout,
+		Stderr:       stderr,
+		runner:       &applyFakeAtlas{t: t},
+	}
+	writeFile(t, filepath.Join(migrationDir, "20260101000000_a.sql"), "CREATE TABLE a (id INTEGER PRIMARY KEY);")
+	writeFile(t, filepath.Join(migrationDir, "downs", "20260101000000_a.down.sql"), "DROP TABLE a;")
+	if err := Migrate(context.Background(), opts); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+	writeFile(t, filepath.Join(migrationDir, "20260102000000_b.sql"), "CREATE TABLE b (id INTEGER PRIMARY KEY, a_id INTEGER REFERENCES a(id));")
+	writeFile(t, filepath.Join(migrationDir, "downs", "20260102000000_b.down.sql"), "DROP TABLE b;")
+	writeFile(t, filepath.Join(migrationDir, "20260103000000_c.sql"), "INSERT INTO nope (id) VALUES (1);")
+	stdout.Reset()
+	return opts, stdout, stderr
+}
+
+func recordedBatches(t *testing.T, opts ApplyOptions) string {
+	t.Helper()
+	db, err := database.Open(opts.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	revisions, err := listRevisions(db.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, rev := range revisions {
+		out = append(out, fmt.Sprintf("%s:%d", rev.Name, rev.Batch))
+	}
+	return strings.Join(out, " ")
+}
+
+// A migrate that fails partway records what it applied before the failure, so
+// status and rollback see it (#481).
+func TestMigrateRecordsWhatAFailedApplyApplied(t *testing.T) {
+	opts, stdout, stderr := failingMigration(t)
+	for range 2 { // the second time, only c is left to try
+		if err := Migrate(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "atlas migrate apply") {
+			t.Fatalf("Migrate() error = %v, want the failed apply", err)
+		}
+		if got := recordedBatches(t, opts); got != "a:1 b:2" {
+			t.Fatalf("recorded = %q, want a:1 b:2", got)
+		}
+	}
+	if got := strings.Count(stdout.String(), "Applied 1 migration(s) in batch 2 before the failure."); got != 1 {
+		t.Fatalf("stdout = %q, want one report of b", stdout.String())
+	}
+
+	stdout.Reset()
+	if err := Status(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stdout.String(), "pending  20260102000000") || !strings.Contains(stdout.String(), "pending  20260103000000") || strings.Contains(stderr.String(), "not recorded") {
+		t.Fatalf("status = %q, stderr = %q, want only c pending", stdout.String(), stderr.String())
+	}
+
+	if err := Rollback(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if got := recordedBatches(t, opts); got != "a:1" {
+		t.Fatalf("recorded after rollback = %q, want a:1", got)
+	}
+}
+
+// A database left as #481 did, or by a migrate that was killed: b is applied
+// and not recorded. Rolling back the latest batch would drop a from under it.
+func TestRollbackRefusesAnUnrecordedMigration(t *testing.T) {
+	opts, _, stderr := failingMigration(t)
+	ctx := context.Background()
+	if err := Migrate(ctx, opts); err == nil {
+		t.Fatal("Migrate() error = nil, want the failed apply")
+	}
+	db, err := database.Open(opts.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := deleteRevisions(db.DB, []string{"20260102000000"}); err != nil {
+		t.Fatal(err)
+	}
+
+	const want = "not recorded in framework_migrations: 20260102000000_b; run gombit db migrate"
+	if err := Rollback(ctx, opts); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("Rollback() error = %v, want it to contain %q", err, want)
+	}
+	if !db.Migrator().HasTable("a") {
+		t.Fatal("the refused rollback dropped a")
+	}
+	if err := Status(ctx, opts); err != nil || !strings.Contains(stderr.String(), want) {
+		t.Fatalf("Status() error = %v, stderr = %q, want a warning", err, stderr.String())
+	}
+
+	// c still fails, and b is recorded all the same.
+	if err := Migrate(ctx, opts); err == nil {
+		t.Fatal("Migrate() error = nil, want the failed apply")
+	}
+	if got := recordedBatches(t, opts); got != "a:1 b:2" {
+		t.Fatalf("recorded = %q, want a:1 b:2", got)
+	}
+	if err := Rollback(ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The rows are what Atlas writes on the three databases.
+func TestAppliedInAtlas(t *testing.T) {
+	db, err := database.Open(config.DatabaseConfig{Driver: config.DatabaseDriverSQLite, DSN: "file:" + filepath.Join(t.TempDir(), "app.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	rows := []struct {
+		name                string
+		typ, applied, total int
+		want                bool
+	}{
+		{"executed", 2, 3, 3, true},
+		{"failed_partway", 2, 1, 3, false}, // MySQL
+		{"failed_at_once", 2, 0, 1, false}, // MySQL
+		{"baseline", 1, 0, 0, true},
+		{"set", 4, 0, 0, true},
+		{"failed_then_set", 6, 1, 3, true},
+		{"empty_file", 2, 0, 0, true},
+	}
+	files := []MigrationFile{{Version: "0", Name: "not_there"}}
+	if got, err := appliedInAtlas(db.DB, files); err != nil || len(got) != 0 {
+		t.Fatalf("without the table: %v, %v", got, err)
+	}
+	if err := db.Exec("CREATE TABLE " + atlasRevisionsTable + " (version text, type integer, applied integer, total integer)").Error; err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for i, row := range rows {
+		version := fmt.Sprint(i + 1)
+		if err := db.Exec("INSERT INTO "+atlasRevisionsTable+" VALUES (?, ?, ?, ?)", version, row.typ, row.applied, row.total).Error; err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, MigrationFile{Version: version, Name: row.name})
+		if row.want {
+			want = append(want, row.name)
+		}
+	}
+	applied, err := appliedInAtlas(db.DB, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, file := range applied {
+		got = append(got, file.Name)
+	}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("applied = %v, want %v", got, want)
+	}
+}
+
 type applyFakeAtlas struct {
 	t             *testing.T
 	applyCalls    [][]string
@@ -404,8 +572,9 @@ func (r *applyFakeAtlas) apply(workDir string, args []string, stdout io.Writer) 
 CREATE TABLE IF NOT EXISTS %s (
   version varchar(255) PRIMARY KEY,
   description text,
-  type varchar(255),
-  applied_at datetime
+  type integer NOT NULL,
+  applied integer NOT NULL,
+  total integer NOT NULL
 )`, atlasRevisionsTable)).Error; err != nil {
 		return err
 	}
@@ -438,11 +607,9 @@ CREATE TABLE IF NOT EXISTS %s (
 			return err
 		}
 		if err := db.Exec(
-			fmt.Sprintf("INSERT INTO %s (version, description, type, applied_at) VALUES (?, ?, ?, ?)", atlasRevisionsTable),
+			fmt.Sprintf("INSERT INTO %s (version, description, type, applied, total) VALUES (?, ?, 2, 1, 1)", atlasRevisionsTable),
 			file.Version,
 			file.Name,
-			"sql",
-			time.Now().UTC(),
 		).Error; err != nil {
 			return err
 		}

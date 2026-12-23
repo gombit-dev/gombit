@@ -13,6 +13,9 @@ import (
 )
 
 // Rollback rolls back the latest framework_migrations batch using companion down SQL.
+// It refuses while Atlas has applied a migration that framework_migrations
+// does not record, since the latest batch is then not the latest migration.
+//
 // Each down file is split into individual statements (like Seed) and executed
 // one Exec per statement, so a down file is no longer required to be a single
 // SQL statement on MySQL.
@@ -48,6 +51,22 @@ func Rollback(ctx context.Context, opts ApplyOptions) error {
 		return err
 	}
 
+	files, skipped, err := listMigrationFiles(migrationDir)
+	if err != nil {
+		return err
+	}
+	warnSkippedMigrationFiles(opts.Stderr, skipped)
+
+	// The latest batch is not the latest migration when a later one is missing
+	// from the ledger, and may be what that one is built on.
+	recorded, err := listRevisions(db.DB)
+	if err != nil {
+		return err
+	}
+	if err := unrecordedError(db.DB, files, recorded); err != nil {
+		return err
+	}
+
 	batch, revisions, err := lastBatch(db.DB)
 	if err != nil {
 		return err
@@ -56,12 +75,6 @@ func Rollback(ctx context.Context, opts ApplyOptions) error {
 		_, _ = fmt.Fprintln(opts.Stdout, "Nothing to roll back.")
 		return nil
 	}
-
-	files, skipped, err := listMigrationFiles(migrationDir)
-	if err != nil {
-		return err
-	}
-	warnSkippedMigrationFiles(opts.Stderr, skipped)
 
 	byVersion := make(map[string]MigrationFile, len(files))
 	for _, file := range files {

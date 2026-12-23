@@ -62,6 +62,14 @@ version.
   nowhere and a `gombit.yaml` that names another database than the default, it
   now refuses, before writing anything
   ([#476](https://github.com/gombit-dev/gombit/issues/476)).
+- `gombit db migrate` records the migrations it applied before one that fails,
+  as a batch of their own. They were left out of `framework_migrations`, so
+  `gombit db status` listed them as pending and `gombit db rollback` rolled
+  back an older batch, dropping tables they depend on. `gombit db rollback`
+  now also refuses while Atlas has applied a migration that is not recorded,
+  as an earlier failure or a killed `migrate` leaves it, and
+  `gombit db status` warns about it; the next `gombit db migrate` records it
+  ([#481](https://github.com/gombit-dev/gombit/issues/481)).
 - `gombit make resource` leaves hand-written frontend list pages out of the
   generated route registry and HTTP-path check
   ([#734](https://github.com/gombit-dev/gombit/issues/734)).

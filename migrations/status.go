@@ -73,6 +73,12 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		return fmt.Errorf("migrations: write status: %w", err)
 	}
 
+	if err := unrecordedError(db.DB, files, revisions); errors.Is(err, errUnrecorded) {
+		_, _ = fmt.Fprintf(opts.Stderr, "warning: %v\n", err)
+	} else if err != nil {
+		return err
+	}
+
 	absWorkDir, err := filepath.Abs(opts.WorkDir)
 	if err != nil {
 		return fmt.Errorf("migrations: resolve work dir: %w", err)
