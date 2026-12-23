@@ -25,7 +25,7 @@ type appRun struct {
 	stopping, ended bool
 
 	// ctx is the start hooks', for the work they leave running: it is done as
-	// soon as every owner's is.
+	// soon as every owner's is, or an owner that fails ends the run.
 	ctx    context.Context
 	cancel context.CancelFunc
 	// started is closed after the start hooks, which startErr is the error of.
@@ -123,7 +123,8 @@ func (r *appRunner) start() error {
 	}
 }
 
-// stopWorkers tells the workers in the web process r to stop.
+// stopWorkers tells the workers in the web process r, and the start hooks, to
+// stop.
 func (r *appRunner) stopWorkers() {
 	r.app.runMu.Lock()
 	defer r.app.runMu.Unlock()
@@ -131,6 +132,7 @@ func (r *appRunner) stopWorkers() {
 		return
 	}
 	r.run.stopping = true
+	r.run.cancel() // also the start hooks, which a worker can be running
 	for other := range r.run.runners {
 		if other != r {
 			other.cancel()

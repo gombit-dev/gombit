@@ -299,6 +299,32 @@ func TestAFailedRunnerNextToAnother(t *testing.T) {
 		mustReturn(t, "RunWorker", worker)
 		app.wantEvents(t, "start", "stop")
 	})
+	t.Run("a web process that cannot listen stops the start hooks a worker runs", func(t *testing.T) {
+		busy, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = busy.Close() }()
+		app := newLifecycleApp(t)
+		app.cfg.HTTP.Addr = busy.Addr().String()
+		app.OnStart(func(ctx context.Context) error {
+			app.record("slow hook")
+			<-ctx.Done()
+			time.Sleep(20 * time.Millisecond)
+			app.record("slow hook done")
+			return ctx.Err()
+		})
+		worker := app.worker(context.Background())
+		app.waitFor(t, "slow hook")
+		// Sooner than the shutdown timeout, which is 10s.
+		if err := returns(t, "RunContext", app.web(context.Background())); err == nil || errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("RunContext() = %v, want only the listen error", err)
+		}
+		if err := returns(t, "RunWorker", worker); !errors.Is(err, context.Canceled) {
+			t.Fatalf("RunWorker() = %v, want the hook's error", err)
+		}
+		app.wantEvents(t, "start", "slow hook", "slow hook done", "stop")
+	})
 	t.Run("a failed start hook fails both", func(t *testing.T) {
 		app := newLifecycleApp(t)
 		failed := errors.New("no")
