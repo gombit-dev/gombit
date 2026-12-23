@@ -95,7 +95,7 @@ func (r *Registry) Import(importPath string) (*types.Package, error) {
 	if pkg, ok := r.packages[importPath]; ok {
 		return pkg, nil
 	}
-	return nil, errors.New("goedit: package is not loaded")
+	return nil, errNotLoaded
 }
 
 // ErrNoRegistrationPoint is a file with no place to register a package at.
@@ -123,7 +123,7 @@ func (f *File) Register(r *Registry, importPath, local string) error {
 	if !ok {
 		return ErrNoRegistrationPoint
 	}
-	call := local + "." + r.Func + "(" + f.text(at.value) + ")"
+	call := local + "." + r.Func + "(" + f.Text(at.value) + ")"
 	if at.before {
 		f.insertLineBefore(at.stmt, call)
 	} else {
@@ -147,10 +147,6 @@ func (f *File) callsFunc(pkg, name string) bool {
 	return found
 }
 
-func (f *File) text(node ast.Node) string {
-	return string(f.src[f.offset(node.Pos()):f.offset(node.End())])
-}
-
 // search looks for the place to register a package at.
 type search struct {
 	file     *File
@@ -165,17 +161,7 @@ type search struct {
 }
 
 func newSearch(f *File, r *Registry) *search {
-	s := &search{file: f, registry: r, declared: map[types.Object]bool{}, info: &types.Info{
-		Types:  map[ast.Expr]types.TypeAndValue{},
-		Defs:   map[*ast.Ident]types.Object{},
-		Uses:   map[*ast.Ident]types.Object{},
-		Scopes: map[ast.Node]*types.Scope{},
-	}}
-	// Only this file and the registry's type are known, so most of what
-	// go/types reports is about packages it could not load.
-	conf := types.Config{Importer: r, Error: func(error) {}, DisableUnusedImportCheck: true}
-	_, _ = conf.Check(f.AST.Name.Name, f.fset, []*ast.File{f.AST}, s.info)
-
+	s := &search{file: f, registry: r, declared: map[types.Object]bool{}, info: f.check(r)}
 	ast.Inspect(f.AST, func(n ast.Node) bool {
 		var names []*ast.Ident
 		switch n := n.(type) {
@@ -396,7 +382,7 @@ func (s *search) isRegistry(arg ast.Expr) bool {
 		return true
 	}
 	return s.untyped(arg) && slices.ContainsFunc(s.run, func(run ast.Expr) bool {
-		return s.file.text(run) == s.file.text(arg) && s.object(root(run)) == s.object(root(arg))
+		return s.file.Text(run) == s.file.Text(arg) && s.object(root(run)) == s.object(root(arg))
 	})
 }
 

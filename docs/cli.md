@@ -377,7 +377,8 @@ Route registration is appended in `cmd/server/main.go` via `go/ast` +
 `go/parser` + `go/format` (never regex), next to `product.Register(app)`.
 `internal/platform` AutoMigrate is updated the same way. Both files are yours
 to edit: comments stay where they are, and the call is passed the app under
-the name it has there. When the generator finds neither a registration nor a
+the name it has there. With several `AutoMigrate` calls, the model goes to the
+one `func AutoMigrate` always makes, not to one inside an `if`. When the generator finds neither a registration nor a
 `framework.Run` call with the app in a variable, or when `AutoMigrate` is
 passed a slice (`models()...`), it writes nothing and says what to add
 yourself. Re-running does not duplicate the `Register` call. A second resource whose plural HTTP path

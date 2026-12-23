@@ -347,8 +347,6 @@ func TestAddAutoMigrateModelInAnEditedDatabase(t *testing.T) {
 			"	return db.AutoMigrate(\n		&product.Product{}, // the example\n		&book.Book{},\n		// &old.Old{},\n	)\n"},
 		{"a slice beside a list", "	if err := db.AutoMigrate(models()...); err != nil {\n		return err\n	}\n" + call,
 			"	if err := db.AutoMigrate(models()...); err != nil {\n		return err\n	}\n	return db.AutoMigrate(&product.Product{}, &book.Book{})\n"},
-		{"two lists", "	if err := db.AutoMigrate(&product.Product{}); err != nil {\n		return err\n	}\n	return db.AutoMigrate(&product.Variant{})\n",
-			"	if err := db.AutoMigrate(&product.Product{}, &book.Book{}); err != nil {\n		return err\n	}\n	return db.AutoMigrate(&product.Variant{})\n"},
 		{"a package's AutoMigrate", "	if err := product.AutoMigrate(db); err != nil {\n		return err\n	}\n" + call,
 			"	if err := product.AutoMigrate(db); err != nil {\n		return err\n	}\n	return db.AutoMigrate(&product.Product{}, &book.Book{})\n"},
 	} {
@@ -362,6 +360,133 @@ func TestAddAutoMigrateModelInAnEditedDatabase(t *testing.T) {
 		if body != tc.want+"}\n" {
 			t.Errorf("%s: got:\n%s\nwant:\n%s", tc.name, body, tc.want)
 		}
+	}
+}
+
+// The model goes where it is migrated whenever the app is, in the app's
+// database. A line starting with + is what the call becomes; the one before it
+// is what it was.
+func TestAddAutoMigrateModelChoosesTheCall(t *testing.T) {
+	t.Parallel()
+	const imports = "package platform\n\nimport (\n\t\"github.com/gombit-dev/gombit/database\"\n\n\t\"github.com/example/demo/internal/db\"\n\t\"github.com/example/demo/internal/legacy\"\n\t\"github.com/example/demo/internal/product\"\n)\n\n"
+	for _, tc := range []struct{ name, src string }{
+		{"a conditional call first", `func AutoMigrate(conn *database.DB) error {
+	if legacyEnabled {
+		if err := conn.AutoMigrate(&legacy.Item{}); err != nil {
+			return err
+		}
+	}
+	return conn.AutoMigrate(&product.Product{})
++	return conn.AutoMigrate(&product.Product{}, &book.Book{})
+}`},
+		{"another function first", `func AutoMigrateAudit(audit *database.DB) error {
+	return audit.AutoMigrate(&legacy.Item{})
+}
+
+func AutoMigrate(conn *database.DB) error {
+	return conn.AutoMigrate(&product.Product{})
++	return conn.AutoMigrate(&product.Product{}, &book.Book{})
+}`},
+		{"a variable with the name of an import", `func AutoMigrate(db *database.DB) error {
+	return db.AutoMigrate(&product.Product{})
++	return db.AutoMigrate(&product.Product{}, &book.Book{})
+}`},
+		{"two calls on one database", `func AutoMigrate(conn *database.DB) error {
+	if err := conn.AutoMigrate(&product.Product{}); err != nil {
++	if err := conn.AutoMigrate(&product.Product{}, &book.Book{}); err != nil {
+		return err
+	}
+	return conn.AutoMigrate(&product.Variant{})
+}`},
+		{"two databases in one function", `func AutoMigrate(audit, conn *database.DB) error {
+	if err := audit.AutoMigrate(&legacy.Item{}); err != nil {
++	if err := audit.AutoMigrate(&legacy.Item{}, &book.Book{}); err != nil {
+		return err
+	}
+	return conn.AutoMigrate(&product.Product{})
++	return conn.AutoMigrate(&product.Product{}, &book.Book{})
+}`},
+		{"a helper", `func migrateAudit(audit *database.DB) error {
+	return audit.AutoMigrate(&legacy.Item{})
+}
+
+func migrateTables(conn *database.DB) error {
+	return conn.AutoMigrate(&product.Product{})
++	return conn.AutoMigrate(&product.Product{}, &book.Book{})
+}
+
+func AutoMigrate(conn *database.DB) error {
+	if legacyEnabled {
+		if err := conn.AutoMigrate(&legacy.Item{}); err != nil {
+			return err
+		}
+	}
+	return migrateTables(conn)
+}`},
+		{"a transaction", `func AutoMigrate(conn *database.DB) error {
+	if legacyEnabled {
+		_ = conn.AutoMigrate(&legacy.Item{})
+	}
+	return conn.Transaction(func(tx *database.DB) error {
+		return tx.AutoMigrate(&product.Product{})
++		return tx.AutoMigrate(&product.Product{}, &book.Book{})
+	})
+}`},
+		{"only conditional calls", `func AutoMigrateAudit(audit *database.DB) error {
+	return audit.AutoMigrate(&legacy.Item{})
+}
+
+func AutoMigrate(conn *database.DB) error {
+	switch legacyEnabled {
+	case true:
+		return conn.AutoMigrate(&legacy.Item{})
++		return conn.AutoMigrate(&legacy.Item{}, &book.Book{})
+	default:
+		return conn.AutoMigrate(&product.Product{})
++		return conn.AutoMigrate(&product.Product{}, &book.Book{})
+	}
+}`},
+		{"no func AutoMigrate", `func Migrate(conn *database.DB) error {
+	for legacyEnabled {
+		_ = conn.AutoMigrate(&legacy.Item{})
+	}
+	return conn.AutoMigrate(&product.Product{})
++	return conn.AutoMigrate(&product.Product{}, &book.Book{})
+}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var src, want []string
+			for _, line := range strings.Split(tc.src, "\n") {
+				if changed, ok := strings.CutPrefix(line, "+"); ok {
+					want[len(want)-1] = changed
+					continue
+				}
+				src, want = append(src, line), append(want, line)
+			}
+			got, err := AddAutoMigrateModel([]byte(imports+strings.Join(src, "\n")+"\n"), "github.com/example/demo/internal/book", "book", "Book")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, body, _ := strings.Cut(string(got), "\n)\n\n")
+			if body != strings.Join(want, "\n")+"\n" {
+				t.Fatalf("got:\n%s\nwant:\n%s", body, strings.Join(want, "\n"))
+			}
+			again, err := AddAutoMigrateModel(got, "github.com/example/demo/internal/book", "book", "Book")
+			if err != nil || string(again) != string(got) {
+				t.Fatalf("second run: error = %v, got:\n%s", err, again)
+			}
+		})
+	}
+}
+
+// Another call that takes the model does not make up for the one that is
+// passed a slice, when that is the one the app always runs.
+func TestAddAutoMigrateModelRefusesASliceBesideAnotherDatabase(t *testing.T) {
+	t.Parallel()
+	src := strings.Replace(fixturePlatform, "	return db.AutoMigrate(&product.Product{})\n", "	if err := audit.AutoMigrate(&product.Product{}); err != nil {\n		return err\n	}\n	return db.AutoMigrate(models()...)\n", 1)
+	if _, err := AddAutoMigrateModel([]byte(src), "github.com/example/demo/internal/book", "book", "Book"); err == nil || !strings.Contains(err.Error(), "passes a slice") {
+		t.Fatalf("error = %v, want a refusal of the slice", err)
 	}
 }
 

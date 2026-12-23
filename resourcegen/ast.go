@@ -1,12 +1,10 @@
 package resourcegen
 
 import (
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -45,7 +43,8 @@ func AddImportAndRegister(src []byte, importPath, pkgName string) ([]byte, error
 }
 
 // AddAutoMigrateModel adds `&<pkg>.<type>{}` to the AutoMigrate call in
-// internal/platform and ensures importPath is imported. Idempotent, and
+// internal/platform that always runs (see migrateTargets for a file with
+// several) and ensures importPath is imported. Idempotent, and
 // refuses a package name as AddImportAndRegister does. A call that passes a
 // slice is refused: no argument can follow it, and
 // CollectAutoMigrateModels would not see the models in it.
@@ -74,66 +73,6 @@ func source(file *goedit.File) ([]byte, error) {
 	}
 	return src, nil
 }
-
-// addAutoMigrateArg adds the model to one AutoMigrate call: the first that
-// lists models already, or else the first it can be added to.
-func addAutoMigrateArg(file *goedit.File, pkgName, typeName string) error {
-	calls := autoMigrateCalls(file.AST)
-	if len(calls) == 0 {
-		return fmt.Errorf("resourcegen: %w in %s", errNoAutoMigrate, platformDBRel)
-	}
-	var target *ast.CallExpr
-	listsModels := false
-	for _, call := range calls {
-		if hasAutoMigrateModel(call, pkgName, typeName) {
-			return nil
-		}
-		lists := slices.ContainsFunc(call.Args, func(arg ast.Expr) bool {
-			_, _, ok := parseAutoMigrateArg(arg)
-			return ok
-		})
-		if !call.Ellipsis.IsValid() && (target == nil || lists && !listsModels) {
-			target, listsModels = call, lists
-		}
-	}
-	if target == nil {
-		target = calls[0]
-	}
-	if err := file.AppendArg(target, "&"+pkgName+"."+typeName+"{}"); err != nil {
-		return fmt.Errorf("resourcegen: cannot add &%s.%s{} to AutoMigrate in %s: %w, and gombit reads an app's models from the arguments; list them in the call, as &product.Product{}, and run this again",
-			pkgName, typeName, platformDBRel, err)
-	}
-	return nil
-}
-
-// autoMigrateCalls are the calls of an AutoMigrate method in file. A function
-// of an imported package (legacy.AutoMigrate(db)) takes no models.
-func autoMigrateCalls(file *ast.File) []*ast.CallExpr {
-	imports := importPathByName(file)
-	var calls []*ast.CallExpr
-	ast.Inspect(file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != "AutoMigrate" {
-			return true
-		}
-		if ident, ok := sel.X.(*ast.Ident); ok && imports[ident.Name] != "" {
-			return true
-		}
-		calls = append(calls, call)
-		return true
-	})
-	return calls
-}
-
-// errNoAutoMigrate is a platform database.go that calls no AutoMigrate
-// method, as in an app whose schema comes from its migrations. The file then
-// lists no models; a migration the app runs some other way (auth.Migrate, a
-// helper in another file) is not visible in it.
-var errNoAutoMigrate = errors.New("no AutoMigrate call")
 
 // CollectAutoMigrateModels returns every `&pkg.Type{}` argument of AutoMigrate
 // calls in src, resolved to import path + type name via the file's imports.

@@ -15,6 +15,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"slices"
 	"strconv"
 )
@@ -68,6 +69,34 @@ func (f *File) Source() ([]byte, error) {
 	}
 	return formatted, nil
 }
+
+// Text is the source of node.
+func (f *File) Text(node ast.Node) string {
+	return string(f.src[f.offset(node.Pos()):f.offset(node.End())])
+}
+
+// Resolve says what each name in the file refers to. Nothing is loaded, so
+// what comes from another file or package has no type.
+func (f *File) Resolve() *types.Info { return f.check(nothing{}) }
+
+func (f *File) check(importer types.Importer) *types.Info {
+	info := &types.Info{
+		Types:  map[ast.Expr]types.TypeAndValue{},
+		Defs:   map[*ast.Ident]types.Object{},
+		Uses:   map[*ast.Ident]types.Object{},
+		Scopes: map[ast.Node]*types.Scope{},
+	}
+	// Most of what go/types reports is about packages it could not load.
+	conf := types.Config{Importer: importer, Error: func(error) {}, DisableUnusedImportCheck: true}
+	_, _ = conf.Check(f.AST.Name.Name, f.fset, []*ast.File{f.AST}, info)
+	return info
+}
+
+type nothing struct{}
+
+func (nothing) Import(string) (*types.Package, error) { return nil, errNotLoaded }
+
+var errNotLoaded = errors.New("goedit: package is not loaded")
 
 // AddImport imports path, unaliased, after the file's other imports.
 func (f *File) AddImport(path string) {
