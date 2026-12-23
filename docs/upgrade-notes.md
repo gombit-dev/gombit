@@ -293,6 +293,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
+- A job that a stopping worker reserved but did not start goes back to its queue without using one of its attempts. (`handed-back-job-keeps-its-attempts`, behavior, [#495](https://github.com/gombit-dev/gombit/issues/495))
+
 - Generated docs tell apps to edit `.env` and not to copy `.env.example` over the per-project JWT secret. (`config-readme-no-env-example-copy`, scaffold, [#742](https://github.com/gombit-dev/gombit/issues/742))
 
   The root README already warned against that copy after #126; the

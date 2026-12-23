@@ -22,6 +22,10 @@ version.
 
 ### Fixed
 
+- A worker that is told to stop while it reserves a job hands it back without
+  using one of its attempts. The attempt was counted although the handler never
+  ran, so deploys could use up `MaxAttempts` of a waiting job
+  ([#495](https://github.com/gombit-dev/gombit/issues/495)).
 - Generated `config/README.md` no longer tells apps to copy `.env.example` over
   the per-project `.env` JWT secret
   ([#742](https://github.com/gombit-dev/gombit/issues/742)).
