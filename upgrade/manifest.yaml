@@ -1934,6 +1934,30 @@ releases:
   - version: unreleased
     changes:
 
+      - id: validate-sees-the-update
+        kind: manual
+        area: behavior
+        summary: "A model's `Validate` sees the row as `Updates` and `Update` leave it, so an update that used to commit an invalid value is refused; an update through `db.Model(&T{}).Where(...)` now reads the rows it matches."
+        details: |
+          `db.Model(&row).Updates(...)` and `.Update(col, val)` ran `Validate`
+          on the row as loaded, and an update through an empty model ran it on
+          that empty model. Both now run it on the row with the new values, so
+          expect a `*database.ValidationError` (a 422 through
+          `MapPersistError`) from code that wrote values `Validate` refuses,
+          and from an update of a stored row that is already invalid in
+          another column. Find and repair such rows before upgrading.
+
+          For a model with `Validate`, `db.Model(&T{}).Where(...).Update(...)`
+          first reads the rows it matches, with `FOR UPDATE` on PostgreSQL and
+          MySQL. If a bulk update of many rows can't afford it, run it as SQL
+          with `db.Exec`, which has no hooks. A model passed with its key and
+          only some of its other fields is validated as it is: pass the whole
+          row or only the key.
+
+          A column set to an SQL expression (`gorm.Expr`) still shows its old
+          value to `Validate`.
+        refs: [487]
+
       - id: resource-ui-preset-yaml
         kind: informational
         area: cli

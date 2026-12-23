@@ -175,7 +175,7 @@ func (w *assignWalker) walk(v reflect.Value, fn func(assignedValue)) {
 func (w *assignWalker) walkStruct(rv reflect.Value, fn func(assignedValue)) {
 	if rv.Type() == w.stmt.Schema.ModelType {
 		for _, f := range w.targets {
-			w.emit(f, f.ReflectValueOf(w.ctx, rv), true, fn)
+			w.emit(f, fieldValue(f, rv), true, fn)
 		}
 		return
 	}
@@ -192,9 +192,27 @@ func (w *assignWalker) walkStruct(rv reflect.Value, fn func(assignedValue)) {
 	}
 	for dbName, f := range w.targets {
 		if src := parse.Schema.LookUpField(dbName); src != nil && src.DBName == dbName {
-			w.emit(f, src.ReflectValueOf(w.ctx, rv), true, fn)
+			w.emit(f, fieldValue(src, rv), true, fn)
 		}
 	}
+}
+
+// fieldValue is f's value in rv, and the zero value when the embedded struct
+// that has f is a nil pointer. schema.Field.ReflectValueOf allocates that
+// struct in rv, which is the caller's, and panics when it can't.
+func fieldValue(f *schema.Field, rv reflect.Value) reflect.Value {
+	for _, i := range f.StructField.Index {
+		if i >= 0 {
+			rv = rv.Field(i)
+			continue
+		}
+		// GORM's index of an embedded pointer.
+		if rv = rv.Field(-i - 1); rv.IsNil() {
+			return reflect.Zero(f.FieldType)
+		}
+		rv = rv.Elem()
+	}
+	return rv
 }
 
 func (w *assignWalker) upsertLiterals(fn func(assignedValue)) {

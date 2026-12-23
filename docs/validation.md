@@ -58,11 +58,36 @@ err := app.Tx(ctx, func(tx *gorm.DB) error {
 })
 ```
 
-`Validate` hooks fire inside this transaction too. Write structs
-(`Create`/`Save`/`Updates(struct)`) so `Validate` sees the new values — a rule
-checked in `Validate` then cannot commit next to a change that violates it. A
-map `Updates`/`Update(col, val)` still runs `Validate`, but on the model as
-loaded (it cannot see the map's changes).
+`Validate` hooks fire inside this transaction too, so a rule checked in
+`Validate` cannot commit next to a change that violates it.
+
+### What `Validate` sees on an update
+
+`Validate` runs on the row as the update leaves it, whichever way the update is
+written:
+
+| Update | Validated |
+|---|---|
+| `tx.Save(&row)`, `tx.Updates(&row)` | `row` |
+| `tx.Model(&row).Updates(...)`, `.Update(col, val)` | a copy of `row`, the loaded model, with the new values |
+| `tx.Model(&Rental{}).Where(...).Updates(...)`, `tx.Model(&Rental{ID: id})...` | every row the update matches, with the new values |
+
+The new values can be a struct, a DTO or a map. The model you pass is not
+changed by validation.
+
+In the last form the model is not the row, so the framework first reads the
+rows, in the update's transaction and with `FOR UPDATE` on PostgreSQL and
+MySQL. An update of many rows therefore reads them all, 500 at a time, and one
+invalid row refuses the whole update. Models without `Validate` are not read.
+
+Two things to know:
+
+- A model with its key and any other field set counts as loaded, and is
+  validated as it is. Pass the whole row or only its key, not a part of it.
+- The result of an SQL expression, such as
+  `Update("stock", gorm.Expr("stock - ?", n))`, isn't known before the
+  statement runs, so `Validate` sees that column's old value. Use a `CHECK`
+  constraint for such a rule, or read the row with a lock and write the value.
 
 ## Optimistic locking
 

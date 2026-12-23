@@ -22,6 +22,17 @@ version.
 
 ### Fixed
 
+- A model's `Validate` sees the row as an update leaves it.
+  `db.Model(&row).Updates(...)` and `.Update(col, val)` used to validate the
+  row as loaded, so an invalid value was committed, and
+  `db.Model(&Product{}).Where(...).Update(...)` validated the empty model, so a
+  valid update was refused. The rows such an update matches are now read, and
+  locked on PostgreSQL and MySQL, to validate them
+  ([#487](https://github.com/gombit-dev/gombit/issues/487)).
+- `Updates` with a struct passed by value no longer panics when the model has
+  a nil embedded pointer with a string, time, float or decimal column, and
+  writing a model no longer allocates that pointer
+  ([#487](https://github.com/gombit-dev/gombit/issues/487)).
 - Huma-registered root-API operations now use the framework's 8MiB default
   body limit instead of Huma's 1MiB default, and Huma-generated 413 responses
   use `payload_too_large`
