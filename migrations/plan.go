@@ -208,7 +208,7 @@ func (ws *workspace) hasMigrations() (bool, error) {
 func (ws *workspace) inspect(ctx context.Context, opts Options) (Inspection, error) {
 	in := Inspection{Driver: opts.Driver, NewModels: ws.newModels, ForgetModels: opts.ForgetModels}
 	var err error
-	if in.Desired, err = ws.inspectHCL(ctx, opts, "file://"+filepath.ToSlash(ws.schemaPath)); err != nil {
+	if in.Desired, err = ws.inspectHCL(ctx, opts, fileURL(ws.schemaPath)); err != nil {
 		return Inspection{}, fmt.Errorf("migrations: inspect the models' schema: %w", err)
 	}
 	has, err := ws.hasMigrations()
@@ -216,7 +216,7 @@ func (ws *workspace) inspect(ctx context.Context, opts Options) (Inspection, err
 		return Inspection{}, err
 	}
 	if has {
-		if in.Current, err = ws.inspectHCL(ctx, opts, "file://"+filepath.ToSlash(ws.migrationDir)); err != nil {
+		if in.Current, err = ws.inspectHCL(ctx, opts, fileURL(ws.migrationDir)); err != nil {
 			return Inspection{}, fmt.Errorf("migrations: inspect the migration directory: %w (if a migration was edited by hand, run 'gombit db hash' first)", err)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/sqlitedsn"
 	"github.com/gombit-dev/gombit/migrations"
 	"github.com/gombit-dev/gombit/resourcegen"
 	"github.com/gombit-dev/gombit/upgrade"
@@ -1440,7 +1441,10 @@ func TestGenerateAppliesBootstrapMigrationForSQLite(t *testing.T) {
 		return nil
 	})
 
-	workDir := t.TempDir()
+	workDir := filepath.Join(t.TempDir(), "My c#%20apps")
+	if err := os.Mkdir(workDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
 	err := Generate(context.Background(), Options{
 		Name:             "demo",
 		Database:         "sqlite",
@@ -1463,9 +1467,12 @@ func TestGenerateAppliesBootstrapMigrationForSQLite(t *testing.T) {
 	if got.Database.Driver != config.DatabaseDriverSQLite {
 		t.Errorf("apply driver = %q, want sqlite", got.Database.Driver)
 	}
-	wantDSN := "file:" + filepath.Join(dest, "gombit.db") + "?cache=shared&_fk=1"
-	if got.Database.DSN != wantDSN {
-		t.Errorf("apply DSN = %q, want absolute path %q (not the app's own relative DSN, which resolves against gombit's process cwd here, not the app dir)", got.Database.DSN, wantDSN)
+	db, err := sqlitedsn.Parse(got.Database.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dest, "gombit.db"); filepath.Clean(db.Path) != want || db.Params != "cache=shared&_fk=1" {
+		t.Errorf("apply DSN = %q opens %q with %q, want absolute path %q (not the app's own relative DSN, which resolves against gombit's process cwd here, not the app dir)", got.Database.DSN, db.Path, db.Params, want)
 	}
 }
 
