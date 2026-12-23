@@ -23,6 +23,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   resource`, `--force` included, writes nothing, so run it under
   another name.
 
+- `gombit config show`, `gombit doctor` and `config.RedactDSN` hide the whole database password. If the DSN is one they printed part of, and that output was shared, change the password. (`redact-dsn-as-the-driver-reads-it`, security, [#486](https://github.com/gombit-dev/gombit/issues/486))
+
+  Only for a MySQL password with an `@`, or a PostgreSQL `key=value`
+  DSN with spaces around the `=` of the password (`password = x`) or
+  an escaped quote in it (`password='it\'s'`). There, the output had
+  all or the end of the password. If it is in a log or a ticket that
+  others can read, change the password. Otherwise there is nothing to
+  do.
+
 - The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; a field default or a model hook that builds such keys must change, and rows already stored need cleanup, not an upgrade step. (`admin-slash-in-string-key`, behavior, [#695](https://github.com/gombit-dev/gombit/issues/695))
 
   The admin addresses a row by the `{id}` path segment, and the router

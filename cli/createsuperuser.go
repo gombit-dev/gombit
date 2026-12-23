@@ -67,7 +67,7 @@ works. Production never AutoMigrates: run gombit db migrate first.`,
 
 			db, err := database.Open(cfg.Database)
 			if err != nil {
-				return fmt.Errorf("gombit createsuperuser: open database: %w", err)
+				return fmt.Errorf("gombit createsuperuser: open database: %s", config.SanitizeError(err, cfg))
 			}
 			defer func() { _ = db.Close() }()
 

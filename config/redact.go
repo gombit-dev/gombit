@@ -1,19 +1,9 @@
 package config
 
-import (
-	"net/url"
-	"regexp"
-	"strings"
-)
+import "strings"
 
 // RedactedSecret is the placeholder used in place of passwords and DSN userinfo.
 const RedactedSecret = "*****"
-
-// keywordSecretPattern matches password-like keys in URL query strings and
-// libpq keyword/value DSNs. Values stop at '&' or whitespace so
-// `password=secret dbname=app` does not swallow the rest of the DSN (#136).
-// Quoted libpq values (`password='has spaces'`) are consumed as one token.
-var keywordSecretPattern = regexp.MustCompile(`(?i)((?:password|pwd|pass)=)('[^']*'|"[^"]*"|[^&\s]*)`)
 
 // Redacted returns a copy of c with secret-bearing fields replaced so it is
 // safe to print (DSN userinfo/passwords and Redis password).
@@ -35,32 +25,24 @@ func (c Config) Redacted() Config {
 	return out
 }
 
-// RedactDSN returns dsn with userinfo passwords, libpq keyword passwords
-// (password=/pwd=/pass=), and password-like query parameters replaced.
-// SQLite file paths without those keys are unchanged.
+// RedactDSN returns dsn with every password replaced: the one of the user in a
+// URL or a MySQL DSN, and the value of any key that ends in password, pwd or
+// pass, in a libpq key=value DSN or in the parameters of the others. A DSN
+// without one is unchanged.
 func RedactDSN(dsn string) string {
 	trimmed := strings.TrimSpace(dsn)
 	if trimmed == "" {
 		return dsn
 	}
-
-	if strings.Contains(trimmed, "://") {
-		u, err := url.Parse(trimmed)
-		if err == nil && u.Scheme != "" {
-			return redactURL(u)
-		}
+	var b strings.Builder
+	end := 0
+	for _, s := range findDSNSecrets(trimmed).spans {
+		b.WriteString(trimmed[end:s.start])
+		b.WriteString(RedactedSecret)
+		end = s.end
 	}
-
-	if !strings.HasPrefix(trimmed, "file:") {
-		if at := strings.Index(trimmed, "@"); at > 0 {
-			userinfo := trimmed[:at]
-			if colon := strings.Index(userinfo, ":"); colon >= 0 {
-				return redactQuerySecrets(userinfo[:colon+1] + RedactedSecret + trimmed[at:])
-			}
-		}
-	}
-
-	return redactQuerySecrets(trimmed)
+	b.WriteString(trimmed[end:])
+	return b.String()
 }
 
 // SanitizeError returns err.Error() with known secrets from cfg removed.
@@ -77,26 +59,7 @@ func SanitizeSecretText(text string, cfg Config) string {
 		return text
 	}
 	if dsn := strings.TrimSpace(cfg.Database.DSN); dsn != "" {
-		text = strings.ReplaceAll(text, dsn, RedactDSN(dsn))
-		if u, err := url.Parse(dsn); err == nil && u.User != nil {
-			if password, ok := u.User.Password(); ok && password != "" {
-				text = strings.ReplaceAll(text, password, RedactedSecret)
-			}
-		}
-		if !strings.Contains(dsn, "://") && !strings.HasPrefix(dsn, "file:") {
-			if at := strings.Index(dsn, "@"); at > 0 {
-				userinfo := dsn[:at]
-				if colon := strings.Index(userinfo, ":"); colon >= 0 {
-					password := userinfo[colon+1:]
-					if password != "" {
-						text = strings.ReplaceAll(text, password, RedactedSecret)
-					}
-				}
-			}
-		}
-		for _, secret := range keywordSecretValues(dsn) {
-			text = strings.ReplaceAll(text, secret, RedactedSecret)
-		}
+		text = sanitizeDSNText(text, dsn)
 	}
 	if password := cfg.Cache.Redis.Password; password != "" {
 		text = strings.ReplaceAll(text, password, RedactedSecret)
@@ -107,58 +70,4 @@ func SanitizeSecretText(text string, cfg Config) string {
 		}
 	}
 	return text
-}
-
-func redactQuerySecrets(value string) string {
-	return keywordSecretPattern.ReplaceAllString(value, "${1}"+RedactedSecret)
-}
-
-func keywordSecretValues(dsn string) []string {
-	matches := keywordSecretPattern.FindAllStringSubmatch(dsn, -1)
-	out := make([]string, 0, len(matches))
-	for _, match := range matches {
-		if len(match) < 3 {
-			continue
-		}
-		if secret := unquoteDSNValue(match[2]); secret != "" {
-			out = append(out, secret)
-		}
-	}
-	return out
-}
-
-func unquoteDSNValue(value string) string {
-	if len(value) >= 2 {
-		if (value[0] == '\'' && value[len(value)-1] == '\'') || (value[0] == '"' && value[len(value)-1] == '"') {
-			return value[1 : len(value)-1]
-		}
-	}
-	return value
-}
-
-func redactURL(u *url.URL) string {
-	var b strings.Builder
-	b.WriteString(u.Scheme)
-	b.WriteString("://")
-	if u.User != nil {
-		b.WriteString(u.User.Username())
-		if _, hasPassword := u.User.Password(); hasPassword {
-			b.WriteByte(':')
-			b.WriteString(RedactedSecret)
-		}
-		b.WriteByte('@')
-	}
-	b.WriteString(u.Host)
-	if path := u.EscapedPath(); path != "" {
-		b.WriteString(path)
-	}
-	if u.RawQuery != "" {
-		b.WriteByte('?')
-		b.WriteString(redactQuerySecrets(u.RawQuery))
-	}
-	if u.Fragment != "" {
-		b.WriteByte('#')
-		b.WriteString(u.Fragment)
-	}
-	return b.String()
 }
