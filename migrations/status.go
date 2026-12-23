@@ -73,10 +73,18 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		return fmt.Errorf("migrations: write status: %w", err)
 	}
 
-	if err := ledgerBehind(db.DB, files, revisions); errors.Is(err, errLedgerBehind) {
-		_, _ = fmt.Fprintf(opts.Stderr, "warning: %v\n", err)
-	} else if err != nil {
+	schema, err := ledgerSchema(db.DB, opts.Database.Driver)
+	if err != nil {
 		return err
+	}
+	behind := misplacedAtlasRevisions(db.DB, schema, pending)
+	if behind == nil {
+		behind = ledgerBehind(db.DB, files, revisions)
+	}
+	if errors.Is(behind, errLedgerBehind) {
+		_, _ = fmt.Fprintf(opts.Stderr, "warning: %v\n", behind)
+	} else if behind != nil {
+		return behind
 	}
 
 	absWorkDir, err := filepath.Abs(opts.WorkDir)
@@ -93,7 +101,7 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		"--dir",
 		"file://" + filepath.ToSlash(migrationDir),
 	}
-	args = withAtlasRevisionsSchema(opts.Database.Driver, args)
+	args = withAtlasRevisionsSchema(schema, args)
 	hints := newHintWriter(opts.Stderr)
 	runErr := opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, args, opts.Stdout, hints)
 	hints.Flush()

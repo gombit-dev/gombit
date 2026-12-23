@@ -148,6 +148,18 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   field keeps working, and `gombit generate` still accepts it, but
   running `make resource` with that field again fails.
 
+- `gombit db migrate` works with a PostgreSQL `search_path`: `atlas_schema_revisions` is in the app's schema, not always in `public`. A database where it failed before needs that table moved once. (`migrate-with-search-path`, cli, [#482](https://github.com/gombit-dev/gombit/issues/482))
+
+  Only for an app whose DSN or role sets a `search_path` to another
+  schema than `public`. There, `gombit db migrate` applied the
+  migrations and then failed on every run, and left
+  `public.atlas_schema_revisions` behind. It now stops before
+  applying anything and prints the statement that moves the table to
+  the schema of the app: run it if that is where the migrations ran,
+  then run `gombit db migrate` again to record them. Where several
+  schemas shared the table, move it to the one that has the tables
+  of the migrations. The others start with a history of their own.
+
 - `gombit make resource` and `gombit generate` escape backslashes in struct tags; a model generated before with a backslash in `regex=` or `default=` has a `validate` tag Go can't read, so the API and the admin ignore its pattern and default. (`make-resource-escapes-tag-backslashes`, scaffold, [#471](https://github.com/gombit-dev/gombit/issues/471))
 
   `regex=^\d+$` was written as `validate:"pattern=^\d+$"`. A tag value

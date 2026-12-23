@@ -2,6 +2,7 @@ package migrations
 
 import (
 	"net/url"
+	"slices"
 	"testing"
 
 	"github.com/gombit-dev/gombit/config"
@@ -205,23 +206,17 @@ func TestAtlasURL(t *testing.T) {
 }
 
 func TestWithAtlasRevisionsSchema(t *testing.T) {
-	base := []string{"migrate", "apply", "--url", "postgres://localhost/db", "--dir", "file://migrations"}
-
-	gotPG := withAtlasRevisionsSchema(config.DatabaseDriverPostgres, append([]string{}, base...))
-	wantPG := append(append([]string{}, base...), "--revisions-schema", "public")
-	if len(gotPG) != len(wantPG) {
-		t.Fatalf("postgres args = %v, want %v", gotPG, wantPG)
+	base := []string{"migrate", "apply"}
+	if got := withAtlasRevisionsSchema("tenant1", base); !slices.Equal(got, []string{"migrate", "apply", "--revisions-schema", "tenant1"}) {
+		t.Fatalf("args = %v", got)
 	}
-	for i := range wantPG {
-		if gotPG[i] != wantPG[i] {
-			t.Fatalf("postgres args[%d] = %q, want %q", i, gotPG[i], wantPG[i])
-		}
+	if got := withAtlasRevisionsSchema("", base); !slices.Equal(got, base) {
+		t.Fatalf("args without a schema = %v, want unchanged", got)
 	}
-
+	// The database is not asked: only PostgreSQL has a schema to say.
 	for _, driver := range []config.DatabaseDriver{config.DatabaseDriverSQLite, config.DatabaseDriverMySQL} {
-		got := withAtlasRevisionsSchema(driver, append([]string{}, base...))
-		if len(got) != len(base) {
-			t.Fatalf("%s args = %v, want unchanged %v", driver, got, base)
+		if got, err := ledgerSchema(nil, driver); got != "" || err != nil {
+			t.Fatalf("ledgerSchema(%s) = %q, %v", driver, got, err)
 		}
 	}
 }

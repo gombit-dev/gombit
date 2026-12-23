@@ -46,6 +46,12 @@ version.
   shares the column name (`gorm:"column:page"`), a list where `?page=2` also
   filtered by it. Nothing is written now
   ([#475](https://github.com/gombit-dev/gombit/issues/475)).
+- With a PostgreSQL DSN or role that sets a `search_path`, `gombit db migrate`
+  records what it applies, so `gombit db status` and `gombit db rollback` work
+  there. It kept Atlas's table in `public` and looked for it in the app's
+  schema, and failed on every run after applying the migration. Each schema now
+  has its own migration history
+  ([#482](https://github.com/gombit-dev/gombit/issues/482)).
 - `gombit make resource` imports each resource's pages into
   `frontend/src/resources.tsx` under the names the pages export. It used to
   guess them from the directory name, so once another resource was generated,
