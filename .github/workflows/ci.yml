@@ -106,9 +106,11 @@ jobs:
       # build resolves the executable suffix from `go env GOEXE` and
       # scaffold writes host-independent files, so the Windows-host
       # branches must run on a Windows host, not only where a
-      # contributor happened to compile them (#741 review).
+      # contributor happened to compile them (#741 review). goldentest
+      # scaffolds apps and runs npm, which exceeds the Windows runner
+      # timeout; the Ubuntu test job runs it.
       - name: Run build and scaffold tests
-        run: go test -count=1 ./build/... ./scaffold/... ./goldentest/...
+        run: go test -count=1 ./build/... ./scaffold/...
 
   ci-scripts:
     name: CI script tests
