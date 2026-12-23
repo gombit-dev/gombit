@@ -108,18 +108,19 @@ func sqliteMemoryAtlasURL(extraQuery string) string {
 // parts. They do not quote it, nor what the driver says about it: any piece of
 // such a DSN may be the password.
 var (
-	errPostgresDSN = errors.New("migrations: cannot read the postgres DSN: want postgres://user:password@host:port/dbname?param=value, or key=value pairs, with single quotes around a value that has spaces")
+	errPostgresDSN = errors.New("migrations: cannot read the postgres DSN: want postgres://user:password@host:port/dbname?param=value, with %40 for an @ and %2F for a / in the password, or key=value pairs, with single quotes around a value that has spaces")
 	errMySQLDSN    = errors.New("migrations: cannot read the mysql DSN: want user:password@tcp(host:port)/dbname?param=value")
 )
 
 // checkDSN returns the error for a DSN the app's driver refuses, without the
-// password that the driver's own error may have. pgx hides the one in a URL.
+// password that the driver's own error may have.
 func checkDSN(cfg config.DatabaseConfig) error {
 	dsn := strings.TrimSpace(cfg.DSN)
 	switch cfg.Driver {
 	case config.DatabaseDriverPostgres:
 		if isPostgresURL(dsn) {
-			return nil
+			_, err := parsePostgresURL(dsn)
+			return err
 		}
 		_, _, err := parsePostgresKeyValues(dsn)
 		return err
@@ -137,9 +138,59 @@ func isPostgresURL(dsn string) bool {
 
 func postgresAtlasURL(dsn string) (string, error) {
 	if isPostgresURL(dsn) {
-		return dsn, nil
+		return parsePostgresURL(dsn)
 	}
 	return postgresKeyValueURL(dsn)
+}
+
+// parsePostgresURL returns a postgres:// DSN with the user and password escaped
+// as Atlas needs them: pgx takes a # or ^ as it is, and Atlas refuses it, with
+// a piece of the password in the error for a #.
+//
+// pgx ends the user and password at the first @, unless there is a / before
+// it. After that, an @ before the parameters is most likely one of the
+// password's, and a piece of the password is where the host or the database
+// should be, for an error to print.
+func parsePostgresURL(dsn string) (string, error) {
+	scheme, rest, _ := strings.Cut(dsn, "://")
+	credentials := ""
+	if i := strings.IndexAny(rest, "@/"); i >= 0 && rest[i] == '@' {
+		credentials, rest = rest[:i], rest[i+1:]
+	}
+	if target, _, _ := strings.Cut(rest, "?"); strings.Contains(target, "@") {
+		return "", errPostgresDSN
+	}
+	if _, err := pgconn.ParseConfig(dsn); err != nil {
+		return "", postgresDSNError(err)
+	}
+	if credentials != "" {
+		user, password, _ := strings.Cut(credentials, ":")
+		var err error
+		if user, err = url.PathUnescape(user); err != nil {
+			return "", errPostgresDSN
+		}
+		if password, err = url.PathUnescape(password); err != nil {
+			return "", errPostgresDSN
+		}
+		if info := userinfo(user, password); info != nil {
+			rest = info.String() + "@" + rest
+		}
+	}
+	return scheme + "://" + rest, nil
+}
+
+// postgresDSNError is pgx's reason to refuse a DSN: "cannot parse `<the DSN>`:
+// <why>" without the DSN. The reason a DSN does not split quotes a piece of it.
+func postgresDSNError(err error) error {
+	i := strings.LastIndex(err.Error(), "`: ")
+	if i < 0 {
+		return errPostgresDSN
+	}
+	reason := err.Error()[i+len("`: "):]
+	if strings.HasPrefix(reason, "failed to parse as ") {
+		return errPostgresDSN
+	}
+	return fmt.Errorf("migrations: cannot use the postgres DSN: %s", reason)
 }
 
 // parsePostgresKeyValues reads a key=value DSN: what pgx makes of it, and the
@@ -151,12 +202,7 @@ func parsePostgresKeyValues(dsn string) (*pgconn.Config, map[string]string, erro
 	}
 	cfg, err := pgconn.ParseConfig(dsn)
 	if err != nil {
-		// "cannot parse `<the DSN>`: <why>", with most passwords hidden.
-		i := strings.LastIndex(err.Error(), "`: ")
-		if i < 0 {
-			return nil, nil, errPostgresDSN
-		}
-		return nil, nil, fmt.Errorf("migrations: cannot use the postgres DSN: %s", err.Error()[i+len("`: "):])
+		return nil, nil, postgresDSNError(err)
 	}
 	return cfg, values, nil
 }

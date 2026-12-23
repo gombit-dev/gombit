@@ -669,8 +669,10 @@ What a keyword/value DSN leaves out (host, port, database) is what the app
 uses, so also `PGHOST`, `PGPORT` and `PGDATABASE`. Libpq keyword/value DSNs
 with a slash-prefixed `host` become a unix-socket URI
 (`postgres://user@/dbname?host=/path/to/sockets`);
-IPv6 hosts are bracketed (`[::1]:5432`). A `postgres://` DSN goes to Atlas as
-it is. Atlas cannot use a MySQL database whose name has a `%`, `/` or `?`, so
+IPv6 hosts are bracketed (`[::1]:5432`). A `postgres://` DSN goes to Atlas
+with the user and password escaped, and is refused when they have an `@` or
+`/` that is not (write `%40` and `%2F`): the driver would take the rest of the
+password for the host or the database. Atlas cannot use a MySQL database whose name has a `%`, `/` or `?`, so
 those are refused. A DSN the driver cannot read is refused by `migrate`,
 `status`, `rollback`, `reset` and `seed` with an error that does not print it,
 since any part of it may be the password. SQLite `file:///abs/path` maps to

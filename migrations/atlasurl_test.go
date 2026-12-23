@@ -249,6 +249,10 @@ func TestAtlasURLReadsDSNsAsTheDriverDoes(t *testing.T) {
 		{pg, "host=h port=1 user=app password='' dbname=shop", "postgres://app@h:1/shop"},
 		{pg, "host=h port=1 user=app password= dbname=shop", "postgres://app:dbname=shop@h:1/fromenv"},
 		{pg, "host=h1,h2 port=1,2 user=app dbname=shop", "postgres://app@/shop?host=h1%2Ch2&port=1%2C2"},
+		{pg, "postgres://app:a^b#c?d%20e%41%2F@h:1/shop?sslmode=disable", "postgres://app:a%5Eb%23c%3Fd%20eA%2F@h:1/shop?sslmode=disable"},
+		{pg, "postgres://app:hun%40ter@h:1/shop?application_name=a@b", "postgres://app:hun%40ter@h:1/shop?application_name=a@b"},
+		{pg, "postgres://h:1/shop", "postgres://h:1/shop"},
+		{pg, "postgresql:///shop?host=/run/pg&user=app", "postgresql:///shop?host=/run/pg&user=app"},
 		// What the DSN leaves out is what pgx takes, but for the password.
 		{pg, "user=app sslmode=disable", "postgres://app@db.internal:6543/fromenv?sslmode=disable"},
 	} {
@@ -286,6 +290,17 @@ func TestUnreadableDSNIsNotPrinted(t *testing.T) {
 		{pg, "host=db password=hunter dbname", "cannot read the postgres DSN"},
 		{pg, "host=db password = hunter port=abc", "cannot use the postgres DSN: invalid port"},
 		{pg, "host=db password='hun`: ter' port=abc", "cannot use the postgres DSN: invalid port"},
+		{pg, "postgres://app:hun@ter@db/shop", "cannot read the postgres DSN"},
+		{pg, "postgres://app:hun@ter@h1,h2/shop", "cannot read the postgres DSN"},
+		{pg, "postgres://app:hun%2/ter@db/shop", "cannot read the postgres DSN"},
+		{pg, "postgres://app:hun ter@db/shop", "cannot read the postgres DSN"},
+		{pg, "postgres://app:hun%zz@db/shop", "cannot read the postgres DSN"},
+		{pg, "postgres://app:hun/ter@db/shop", "cannot read the postgres DSN"},
+		{pg, "postgres://app:12/hunter@db/shop", "cannot read the postgres DSN"},
+		{pg, "postgres://app:1@db/hunter@db/shop", "cannot read the postgres DSN"},
+		{pg, "postgres://db/shop?password=hun%zz", "cannot read the postgres DSN"},
+		{pg, "postgres://app:hunter@db:abc/shop", "cannot use the postgres DSN: invalid port"},
+		{pg, "postgres://app:hunter@db/shop?sslmode=no", "cannot use the postgres DSN: failed to configure TLS (sslmode is invalid)"},
 	} {
 		cfg := config.DatabaseConfig{Driver: tt.driver, DSN: tt.dsn}
 		apply := ApplyOptions{WorkDir: workDir, MigrationDir: "migrations", Database: cfg, Stdout: io.Discard, Stderr: io.Discard}
@@ -296,7 +311,7 @@ func TestUnreadableDSNIsNotPrinted(t *testing.T) {
 			"rollback": Rollback(ctx, apply),
 			"seed":     Seed(ctx, SeedOptions{WorkDir: workDir, SeedDir: "seeds", Database: cfg, Stdout: io.Discard, Stderr: io.Discard}),
 		} {
-			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "hun") || strings.Contains(err.Error(), "ter ") {
+			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "hun") || strings.Contains(err.Error(), "ter@") {
 				t.Errorf("%s with %q: error = %v, want %q without the password", name, tt.dsn, err, tt.want)
 			}
 		}

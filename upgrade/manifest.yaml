@@ -2174,7 +2174,9 @@ releases:
           an `@`, a unix socket or the default address, and with `invalid
           postgres DSN fragment "..."` for a quoted password with a space.
           Those errors had the password, or part of it. If one is in a log
-          that others can read, such as a CI job's, change the password.
+          that others can read, such as a CI job's, change the password. The
+          same goes for the error of a `postgres://` DSN with an unescaped `@`
+          or `/` in the password, which is now refused: write `%40` or `%2F`.
           A `key=value` DSN without a `host`, `port` or `dbname` now means
           the ones the app connects to (`PGHOST`, or the local socket), not
           `localhost:5432`. Otherwise there is nothing to do.

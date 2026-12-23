@@ -52,7 +52,9 @@ version.
   to Atlas with its quotes. A `key=value` DSN without a host, port or database
   now means the ones the app connects to, not `localhost:5432`, and a MySQL
   DSN needs no `parseTime=true` for them. No `gombit db` command prints a DSN
-  its driver cannot read: the error had the password
+  its driver cannot read: the error had the password. A `postgres://` DSN
+  with an unescaped `@` or `/` in the password is refused before it connects,
+  since the rest of the password was looked up, and printed, as a host
   ([#485](https://github.com/gombit-dev/gombit/issues/485)).
 - With a PostgreSQL DSN or role that sets a `search_path`, `gombit db migrate`
   records what it applies, so `gombit db status` and `gombit db rollback` work
