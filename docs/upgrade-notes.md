@@ -293,6 +293,16 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
+- A worker that `framework.RunWorker` runs next to `RunContext` shares the app with it: the start and stop hooks run once, and the app stays open when the worker returns. (`worker-in-the-web-process`, behavior, [#492](https://github.com/gombit-dev/gombit/issues/492))
+
+  The worker used to run the start hooks again, and to run the stop
+  hooks and close the job queue and the cache when it stopped, with the
+  server still serving. When the web process stops, `RunContext` now
+  stops the worker too, even if the worker's own context is not done,
+  and waits for its jobs, up to `GOMBIT_SHUTDOWN_TIMEOUT`, before the
+  stop hooks. An app that waited for its worker in a stop hook, or
+  guarded its hooks against running twice, still works.
+
 - Generated docs tell apps to edit `.env` and not to copy `.env.example` over the per-project JWT secret. (`config-readme-no-env-example-copy`, scaffold, [#742](https://github.com/gombit-dev/gombit/issues/742))
 
   The root README already warned against that copy after #126; the
