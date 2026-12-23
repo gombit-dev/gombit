@@ -66,12 +66,13 @@ func TestAtlasURL(t *testing.T) {
 			want: "sqlite://file?mode=memory&cache=shared&_fk=1",
 		},
 		{
+			// SQLite reads cache only in a file: URI.
 			name: "sqlite bare memory dsn",
 			cfg: config.DatabaseConfig{
 				Driver: config.DatabaseDriverSQLite,
 				DSN:    ":memory:?cache=shared&_fk=1",
 			},
-			want: "sqlite://file?mode=memory&cache=shared&_fk=1",
+			want: "sqlite://file?mode=memory&_fk=1",
 		},
 		{
 			name: "sqlite already atlas",
@@ -154,10 +155,10 @@ func TestAtlasURL(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "sqlite file uri invalid percent escape",
+			name: "sqlite file uri with a host",
 			cfg: config.DatabaseConfig{
 				Driver: config.DatabaseDriverSQLite,
-				DSN:    "file:///tmp/foo%2.db",
+				DSN:    "file://data/gombit.db",
 			},
 			wantErr: true,
 		},

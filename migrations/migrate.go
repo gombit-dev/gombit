@@ -153,7 +153,7 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 		"--url",
 		atlasURL,
 		"--dir",
-		"file://" + filepath.ToSlash(migrationDir),
+		fileURL(migrationDir),
 		// framework_migrations (and later app tables) make the DB non-empty before Atlas runs.
 		"--allow-dirty",
 	}

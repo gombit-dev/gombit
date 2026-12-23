@@ -167,7 +167,7 @@ func MakeMigrations(ctx context.Context, opts Options) error {
 		"--env",
 		"gombit",
 		"--config",
-		"file://" + filepath.ToSlash(atlasPath),
+		fileURL(atlasPath),
 	}
 	hints := newHintWriter(opts.Stderr)
 	err = opts.runner.Run(ctx, ws.absWorkDir, opts.AtlasBinary, args, opts.Stdout, hints)
@@ -327,7 +327,7 @@ func atlasHCL(schemaPath string, migrationDir string, dev string) string {
     }
   }
 }
-`, "file://"+filepath.ToSlash(schemaPath), dev, "file://"+filepath.ToSlash(migrationDir))
+`, fileURL(schemaPath), dev, fileURL(migrationDir))
 }
 
 func loaderSource(driver config.DatabaseDriver, models []Model) string {

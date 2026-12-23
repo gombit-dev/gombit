@@ -1948,6 +1948,12 @@ releases:
           guarded its hooks against running twice, still works.
         refs: [492]
 
+      - id: special-characters-in-paths
+        kind: informational
+        area: cli
+        summary: "`gombit db` commands work when the path of the project or of the SQLite database has a space, `#`, `%` or another character that a URL cannot have."
+        refs: [490]
+
       - id: down-files-without-transactions
         kind: manual
         area: cli
