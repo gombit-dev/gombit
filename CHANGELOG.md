@@ -46,6 +46,14 @@ version.
   shares the column name (`gorm:"column:page"`), a list where `?page=2` also
   filtered by it. Nothing is written now
   ([#475](https://github.com/gombit-dev/gombit/issues/475)).
+- `gombit db migrate`, `status` and `check` read a MySQL DSN and a PostgreSQL
+  `key=value` DSN as the app's driver does. They refused a MySQL password with
+  an `@`, a unix socket and the default address, and sent `password='secret'`
+  to Atlas with its quotes. A `key=value` DSN without a host, port or database
+  now means the ones the app connects to, not `localhost:5432`, and a MySQL
+  DSN needs no `parseTime=true` for them. No `gombit db` command prints a DSN
+  its driver cannot read: the error had the password
+  ([#485](https://github.com/gombit-dev/gombit/issues/485)).
 - With a PostgreSQL DSN or role that sets a `search_path`, `gombit db migrate`
   records what it applies, so `gombit db status` and `gombit db rollback` work
   there. It kept Atlas's table in `public` and looked for it in the app's

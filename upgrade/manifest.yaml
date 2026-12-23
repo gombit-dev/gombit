@@ -2164,6 +2164,22 @@ releases:
           imports keeps working, and can be re-run.
         refs: [469]
 
+      - id: migration-dsn-as-the-driver-reads-it
+        kind: manual
+        area: cli
+        summary: "The migration commands accept the MySQL and PostgreSQL `key=value` DSNs the app's driver accepts, and no longer print one they cannot read. If one was printed, change its password."
+        details: |
+          `gombit db migrate`, `status` and `check` used to fail with
+          `migrations: unsupported mysql DSN "..."` for a MySQL password with
+          an `@`, a unix socket or the default address, and with `invalid
+          postgres DSN fragment "..."` for a quoted password with a space.
+          Those errors had the password, or part of it. If one is in a log
+          that others can read, such as a CI job's, change the password.
+          A `key=value` DSN without a `host`, `port` or `dbname` now means
+          the ones the app connects to (`PGHOST`, or the local socket), not
+          `localhost:5432`. Otherwise there is nothing to do.
+        refs: [485]
+
       - id: migrate-with-search-path
         kind: manual
         area: cli

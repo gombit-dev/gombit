@@ -662,9 +662,18 @@ URLs, so Docker must be available to generate, plan, lint, repair, or check
 migrations for those drivers.
 
 Apply/status convert the configured GORM DSN into an Atlas `--url` for the
-same three drivers. Libpq keyword/value DSNs with a slash-prefixed `host`
-become a unix-socket URI (`postgres://user@/dbname?host=/path/to/sockets`);
-IPv6 hosts are bracketed (`[::1]:5432`). SQLite `file:///abs/path` maps to
+same three drivers. A MySQL DSN and a libpq keyword/value DSN are read as the
+app's driver reads them: an `@` or `/` in a MySQL password, a unix socket, a
+default address, single quotes, `\` escapes and spaces around `=` all work.
+What a keyword/value DSN leaves out (host, port, database) is what the app
+uses, so also `PGHOST`, `PGPORT` and `PGDATABASE`. Libpq keyword/value DSNs
+with a slash-prefixed `host` become a unix-socket URI
+(`postgres://user@/dbname?host=/path/to/sockets`);
+IPv6 hosts are bracketed (`[::1]:5432`). A `postgres://` DSN goes to Atlas as
+it is. Atlas cannot use a MySQL database whose name has a `%`, `/` or `?`, so
+those are refused. A DSN the driver cannot read is refused by `migrate`,
+`status`, `rollback`, `reset` and `seed` with an error that does not print it,
+since any part of it may be the password. SQLite `file:///abs/path` maps to
 `sqlite:///abs/path` (three slashes), not four.
 
 ## Model Registration

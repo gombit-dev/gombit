@@ -148,6 +148,18 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   field keeps working, and `gombit generate` still accepts it, but
   running `make resource` with that field again fails.
 
+- The migration commands accept the MySQL and PostgreSQL `key=value` DSNs the app's driver accepts, and no longer print one they cannot read. If one was printed, change its password. (`migration-dsn-as-the-driver-reads-it`, cli, [#485](https://github.com/gombit-dev/gombit/issues/485))
+
+  `gombit db migrate`, `status` and `check` used to fail with
+  `migrations: unsupported mysql DSN "..."` for a MySQL password with
+  an `@`, a unix socket or the default address, and with `invalid
+  postgres DSN fragment "..."` for a quoted password with a space.
+  Those errors had the password, or part of it. If one is in a log
+  that others can read, such as a CI job's, change the password.
+  A `key=value` DSN without a `host`, `port` or `dbname` now means
+  the ones the app connects to (`PGHOST`, or the local socket), not
+  `localhost:5432`. Otherwise there is nothing to do.
+
 - `gombit db migrate` works with a PostgreSQL `search_path`: `atlas_schema_revisions` is in the app's schema, not always in `public`. A database where it failed before needs that table moved once. (`migrate-with-search-path`, cli, [#482](https://github.com/gombit-dev/gombit/issues/482))
 
   Only for an app whose DSN or role sets a `search_path` to another
