@@ -502,8 +502,15 @@ batch, and the command exits non-zero. The failing migration is not recorded:
 If nothing is pending relative to `framework_migrations`, migrate prints
 `No pending migrations.` and does not invoke Atlas apply.
 
-Unrecognized `*.sql` filenames in the migration directory are skipped with a
-warning on stderr.
+Atlas runs every `*.sql` file directly in the migration directory, whatever its
+name, so `migrate` refuses the directory while it has one that Gombit could not
+record: a name other than `<version>_<name>.sql` (digits, then letters, digits,
+`_` and `-`), such as the `20260102000000.sql` that `atlas migrate new` writes,
+or a down file outside `downs/`. Rename or move it and run `gombit db hash`.
+Keep the version of a file that is already applied: the next `migrate` records
+it and does not run it again. `rollback`, `reset`, `makemigrations`, `plan`,
+`repair` and `verify` refuse such a directory too, `lint` and `check` report the
+files, and `status` warns about them.
 
 ### Status
 

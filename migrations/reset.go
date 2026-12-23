@@ -74,6 +74,14 @@ func Reset(ctx context.Context, opts ResetOptions) error {
 	}
 
 	applyOpts := withApplyDefaults(opts.ApplyOptions)
+	// Migrate refuses such a directory too, but by then the data is gone.
+	migrationDir, err := resolveMigrationDir(applyOpts)
+	if err != nil {
+		return err
+	}
+	if _, err := ListMigrationFiles(migrationDir); err != nil {
+		return err
+	}
 	if err := DropSchema(ctx, applyOpts); err != nil {
 		return err
 	}

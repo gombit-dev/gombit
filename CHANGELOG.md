@@ -54,6 +54,13 @@ version.
   imported from a directory that does not exist, and the check for two
   resources on one path missed it, so `UrlIds` could be generated beside it
   ([#473](https://github.com/gombit-dev/gombit/issues/473)).
+- `gombit db migrate`, `rollback`, `reset`, `verify` and the other migration
+  commands refuse a migration directory with a `*.sql` file that is not named
+  `<version>_<name>.sql`. They said they were skipping it, but Atlas ran it, it
+  was never recorded, and `gombit db verify --strict` passed without
+  mentioning it. `migrations.ListMigrationFiles` returns an
+  `*migrations.UnrecognizedFilesError` for such a directory
+  ([#483](https://github.com/gombit-dev/gombit/issues/483)).
 - `gombit make resource` writes its migration for the database the app is
   configured for (`GOMBIT_DATABASE_DRIVER`, from the environment or `.env`), as
   `gombit db makemigrations` does. It used the `database:` line of

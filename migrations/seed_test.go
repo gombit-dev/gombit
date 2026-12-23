@@ -3,6 +3,7 @@ package migrations
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -358,5 +359,29 @@ func TestResetAllowsProductionWithForce(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	if !db.Migrator().HasTable("widgets") {
 		t.Fatal("expected widgets after forced production reset")
+	}
+}
+
+// TestResetKeepsTheDatabaseWithUnrecognizedFiles: migrate refuses them, so the
+// reset must before it drops anything.
+func TestResetKeepsTheDatabaseWithUnrecognizedFiles(t *testing.T) {
+	workDir := t.TempDir()
+	writeFile(t, filepath.Join(workDir, "database", "migrations", "20260101000000.sql"), "CREATE TABLE a (id integer);")
+	cfg := config.DatabaseConfig{Driver: config.DatabaseDriverSQLite, DSN: "file:" + filepath.Join(workDir, "app.db") + "?cache=shared&_fk=1"}
+	db, err := database.Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Exec("CREATE TABLE kept (id integer)").Error; err != nil {
+		t.Fatal(err)
+	}
+	err = Reset(context.Background(), ResetOptions{
+		ApplyOptions: ApplyOptions{WorkDir: workDir, Database: cfg, Stdout: io.Discard, Stderr: io.Discard, runner: &applyFakeAtlas{t: t}},
+		Environment:  config.EnvironmentDevelopment,
+	})
+	var unrecognized *UnrecognizedFilesError
+	if !errors.As(err, &unrecognized) || !db.Migrator().HasTable("kept") {
+		t.Fatalf("Reset() error = %v, table kept = %v, want a refusal that drops nothing", err, db.Migrator().HasTable("kept"))
 	}
 }

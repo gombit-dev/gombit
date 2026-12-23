@@ -3,10 +3,12 @@ package migrations
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -789,5 +791,42 @@ func TestCorrectAtlasTotals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestUnrecognizedFilesAreRefused: Atlas runs every *.sql file in the
+// directory, so migrate must not start, rollback must not trust the ledger,
+// and status must say so.
+func TestUnrecognizedFilesAreRefused(t *testing.T) {
+	workDir := t.TempDir()
+	dir := filepath.Join(workDir, "database", "migrations")
+	writeFile(t, filepath.Join(dir, "20260101000000_a.sql"), "CREATE TABLE a (id integer);")
+	writeFile(t, filepath.Join(dir, "downs", "20260101000000_a.down.sql"), "DROP TABLE a;")
+	cfg := config.DatabaseConfig{Driver: config.DatabaseDriverSQLite, DSN: "file:" + filepath.Join(workDir, "app.db") + "?cache=shared&_fk=1"}
+	runner := &applyFakeAtlas{t: t}
+	stderr := new(bytes.Buffer)
+	opts := ApplyOptions{WorkDir: workDir, Database: cfg, Stdout: io.Discard, Stderr: stderr, runner: runner}
+	if err := Migrate(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"20260102000000.sql", "20260103000000_drop.legacy.sql", "notes.sql", "20260101000000_a.down.sql"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(dir, name)
+			writeFile(t, path, "DROP TABLE a;")
+			defer func() { _ = os.Remove(path) }()
+			for command, run := range map[string]func(context.Context, ApplyOptions) error{"Migrate": Migrate, "Rollback": Rollback} {
+				var unrecognized *UnrecognizedFilesError
+				if err := run(context.Background(), opts); !errors.As(err, &unrecognized) || !slices.Equal(unrecognized.Files, []string{name}) {
+					t.Fatalf("%s() error = %v, want an UnrecognizedFilesError for %s", command, err, name)
+				}
+			}
+			stderr.Reset()
+			if err := Status(context.Background(), opts); err != nil || !strings.Contains(stderr.String(), "warning: ") || !strings.Contains(stderr.String(), name) {
+				t.Fatalf("Status() error = %v, stderr = %s, want a warning about %s", err, stderr, name)
+			}
+		})
+	}
+	if err := Rollback(context.Background(), opts); err != nil {
+		t.Fatalf("Rollback() without them: %v", err)
 	}
 }

@@ -3,11 +3,15 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/gombit-dev/gombit/migrations"
+	"github.com/spf13/cobra"
 )
 
 func TestLintAndRepairHelp(t *testing.T) {
@@ -106,5 +110,20 @@ func TestRepairAtlasCLISQLiteWhenAvailable(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(sum); string(after) != string(before) { // #nosec G304 -- atlas.sum in the test temp app
 		t.Fatalf("atlas.sum changed after a failed repair:\n%s\nwant\n%s", after, before)
+	}
+}
+
+// TestRepairRefusesUnrecognizedFiles: a rehash would make them ready to apply.
+func TestRepairRefusesUnrecognizedFiles(t *testing.T) {
+	dir := migrationsDir(t, map[string]string{"20260101000000.sql": "CREATE TABLE a (id integer);", "atlas.sum": "h1:old\n"})
+	var out bytes.Buffer
+	err := runRepair(&cobra.Command{}, migrations.DirOptions{MigrationDir: dir, AtlasBinary: "not-run"}, false, &out, &out)
+	var unrecognized *migrations.UnrecognizedFilesError
+	if !errors.As(err, &unrecognized) {
+		t.Fatalf("runRepair() error = %v, want an UnrecognizedFilesError", err)
+	}
+	sum, err := os.ReadFile(filepath.Join(dir, "atlas.sum")) // #nosec G304 -- a file in the test directory
+	if err != nil || string(sum) != "h1:old\n" {
+		t.Fatalf("atlas.sum = %q, %v, want it as it was", sum, err)
 	}
 }
