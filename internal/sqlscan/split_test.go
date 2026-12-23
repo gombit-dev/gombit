@@ -96,6 +96,9 @@ END`},
 			if got := Split(d, strings.Join(want, ";\n")); !slices.Equal(got, want) {
 				t.Errorf("%s on %s:\n%s", c.name, d, strings.Join(got, "\n--------\n"))
 			}
+			if got := Split(d, c.stmt); !slices.Equal(got, []string{c.stmt}) {
+				t.Errorf("%s on %s, without a last ';':\n%s", c.name, d, strings.Join(got, "\n--------\n"))
+			}
 		}
 	}
 }
@@ -139,7 +142,8 @@ func TestSplitGeneratedBodies(t *testing.T) {
 		cut, shortest := 0, ""
 		for range 5000 {
 			stmt := g.program()
-			if got := Split(d, stmt+";\nSELECT 1;"); len(got) != 2 || got[0] != stmt {
+			got, last := Split(d, stmt+";\nSELECT 1;"), Split(d, stmt)
+			if len(got) != 2 || got[0] != stmt || len(last) != 1 {
 				if cut++; cut == 1 || len(stmt) < len(shortest) {
 					shortest = stmt
 				}

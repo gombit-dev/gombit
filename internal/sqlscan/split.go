@@ -49,7 +49,7 @@ func (s *splitter) run() {
 	s.next(s.start)
 	for i := s.start; ; {
 		if i >= len(s.sql) {
-			if s.semicolon < 0 {
+			if s.semicolon < 0 || !s.inside() {
 				s.emit(len(s.sql))
 				return
 			}
