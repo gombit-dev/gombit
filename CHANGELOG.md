@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- `HEAD` works on every path that has a `GET` route, with the status and headers
+  of the `GET` and no body. It was a 405 on `/livez`, `/readyz`, `/metrics`,
+  `/openapi.json`, and every API and app route, so health checks and uptime
+  monitors that probe with `HEAD` saw a healthy app as down. The `Allow` header
+  of a 405 lists `HEAD` next to `GET`
+  ([#502](https://github.com/gombit-dev/gombit/issues/502)).
 - `gombit db` commands work when the path of the project or of the SQLite
   database has a space, `#`, `%` or any other character that a URL cannot
   have. Atlas got the path as it was, and failed or used another one: `/apps/c`

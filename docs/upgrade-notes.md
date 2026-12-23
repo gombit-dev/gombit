@@ -305,6 +305,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
+- `HEAD` on a path with a `GET` route answers with the status and headers of the `GET`, not a 405. (`head-on-get-routes`, behavior, [#502](https://github.com/gombit-dev/gombit/issues/502))
+
+  The `GET` route's middleware and handler run for the `HEAD`, and see
+  `HEAD` as the request method. If a raw Gin handler is registered for
+  both `GET` and `POST` and treats everything that is not a `GET` as the
+  write, make it test for `POST`. A route the app registered for `HEAD`
+  works as before, and so does an app with its own router
+  (`framework.WithRouter`).
+
 - `gombit db` commands work when the path of the project or of the SQLite database has a space, `#`, `%` or another character that a URL cannot have. (`special-characters-in-paths`, cli, [#490](https://github.com/gombit-dev/gombit/issues/490))
 
 - Generated docs tell apps to edit `.env` and not to copy `.env.example` over the per-project JWT secret. (`config-readme-no-env-example-copy`, scaffold, [#742](https://github.com/gombit-dev/gombit/issues/742))

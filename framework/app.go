@@ -976,7 +976,8 @@ func newRouter(cfg config.Config, csrfExemptPaths, rawBodyPaths []string, readyz
 	}
 
 	metrics := newHTTPMetrics()
-	route := new(storageRoute) // set only if New mounts the storage route
+	route := new(storageRoute)    // set only if New mounts the storage route
+	router.Use(headAsGet(router)) // must stay first: it runs the rest of the chain itself
 	router.Use(middlewareHandlers(runtimeMiddlewareStack(cfg, metrics, csrfExemptPaths, rawBodyPaths, route))...)
 	// Operational probes (HOST-2 / ADR-015). Raw Gin, out of OpenAPI — like
 	// /metrics and the admin SPA. /livez is liveness (process up); /readyz is

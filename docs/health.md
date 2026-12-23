@@ -18,6 +18,10 @@ They are installed on the default router. An app that supplies its own router
 via `framework.WithRouter` owns the whole HTTP surface, including these probes;
 the framework does not inject them there (the same caveat applies to `/metrics`).
 
+A probe can send `HEAD` too (`curl -I`, many load balancers and uptime
+monitors): it gets the status and headers of the `GET`, without the body. See
+[router.md § HEAD requests](router.md#head-requests).
+
 ## `/livez` — liveness
 
 Always returns `200` with a D10 success envelope while the process is up:
