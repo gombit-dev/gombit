@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- The Redis jobs driver takes a `Unique` or `UniqueFor` time, a `LockFor` or a
+  `KeepFor` below one millisecond, as the memory driver does. It sent Redis a
+  `0`, and the dispatch, or every attempt of the job, failed with
+  `ERR invalid expire time`. A part of a millisecond is now rounded up
+  ([#498](https://github.com/gombit-dev/gombit/issues/498)).
 - `gombit db` commands work when the path of the project or of the SQLite
   database has a space, `#`, `%` or any other character that a URL cannot
   have. Atlas got the path as it was, and failed or used another one: `/apps/c`
