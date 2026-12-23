@@ -32,6 +32,17 @@ version.
   `/*! ... */` comment, as `mysqldump` writes them, is run and no longer
   skipped
   ([#488](https://github.com/gombit-dev/gombit/issues/488)).
+- A model's `Validate` sees the row as an update leaves it.
+  `db.Model(&row).Updates(...)` and `.Update(col, val)` used to validate the
+  row as loaded, so an invalid value was committed, and
+  `db.Model(&Product{}).Where(...).Update(...)` validated the empty model, so a
+  valid update was refused. The rows such an update matches are now read, and
+  locked on PostgreSQL and MySQL, to validate them
+  ([#487](https://github.com/gombit-dev/gombit/issues/487)).
+- `Updates` with a struct passed by value no longer panics when the model has
+  a nil embedded pointer with a string, time, float or decimal column, and
+  writing a model no longer allocates that pointer
+  ([#487](https://github.com/gombit-dev/gombit/issues/487)).
 - Huma-registered root-API operations now use the framework's 8MiB default
   body limit instead of Huma's 1MiB default, and Huma-generated 413 responses
   use `payload_too_large`
@@ -49,6 +60,14 @@ version.
   `password_hash`), so register and login answered 500. The check runs while
   the resource is planned, so nothing is written
   ([#468](https://github.com/gombit-dev/gombit/issues/468)).
+- `gombit config show`, `gombit doctor`, `config.RedactDSN` and
+  `config.SanitizeError` hide the whole database password for every DSN the
+  driver accepts. They printed part of a MySQL password with an `@` and of a
+  quoted PostgreSQL password with an escaped quote, and all of one written
+  with spaces around the `=` (`password = x`). `gombit createsuperuser` hides
+  it too when it cannot open the database, and `database.Open` no longer lets
+  GORM log the error it returns, which can have a piece of the password
+  ([#486](https://github.com/gombit-dev/gombit/issues/486)).
 - `gombit generate` refuses a model whose `filterable` field has the name of a
   parameter the list already has: `page` or `per_page`, and `search`,
   `ordering` or `aggregate` where the resource declares one. It used to exit 0
@@ -56,6 +75,16 @@ version.
   shares the column name (`gorm:"column:page"`), a list where `?page=2` also
   filtered by it. Nothing is written now
   ([#475](https://github.com/gombit-dev/gombit/issues/475)).
+- `gombit db migrate`, `status` and `check` read a MySQL DSN and a PostgreSQL
+  `key=value` DSN as the app's driver does. They refused a MySQL password with
+  an `@`, a unix socket and the default address, and sent `password='secret'`
+  to Atlas with its quotes. A `key=value` DSN without a host, port or database
+  now means the ones the app connects to, not `localhost:5432`, and a MySQL
+  DSN needs no `parseTime=true` for them. No `gombit db` command prints a DSN
+  its driver cannot read: the error had the password. A `postgres://` DSN
+  with an unescaped `@` or `/` in the password is refused before it connects,
+  since the rest of the password was looked up, and printed, as a host
+  ([#485](https://github.com/gombit-dev/gombit/issues/485)).
 - With a PostgreSQL DSN or role that sets a `search_path`, `gombit db migrate`
   records what it applies, so `gombit db status` and `gombit db rollback` work
   there. It kept Atlas's table in `public` and looked for it in the app's

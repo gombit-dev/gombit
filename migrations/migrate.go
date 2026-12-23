@@ -69,7 +69,14 @@ func resolveMigrationDir(opts ApplyOptions) (string, error) {
 }
 
 func openConfiguredDB(opts ApplyOptions) (*database.DB, error) {
-	db, err := opts.openDB(opts.Database)
+	cfg := opts.Database
+	if err := checkDSN(cfg); err != nil {
+		return nil, err
+	}
+	if cfg.Driver == config.DatabaseDriverMySQL {
+		cfg.DSN = withMySQLParseTime(cfg.DSN)
+	}
+	db, err := opts.openDB(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("migrations: open database: %w", err)
 	}

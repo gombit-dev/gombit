@@ -1940,6 +1940,30 @@ releases:
         summary: "`gombit db rollback` and `gombit db seed` split a file by the quoting rules of its database and keep the bodies of triggers and stored programs whole; a file can set another delimiter with `-- atlas:delimiter` or `DELIMITER`. MySQL's `/*! ... */` statements, as `mysqldump` writes them, are no longer skipped."
         refs: [488]
 
+      - id: validate-sees-the-update
+        kind: manual
+        area: behavior
+        summary: "A model's `Validate` sees the row as `Updates` and `Update` leave it, so an update that used to commit an invalid value is refused; an update through `db.Model(&T{}).Where(...)` now reads the rows it matches."
+        details: |
+          `db.Model(&row).Updates(...)` and `.Update(col, val)` ran `Validate`
+          on the row as loaded, and an update through an empty model ran it on
+          that empty model. Both now run it on the row with the new values, so
+          expect a `*database.ValidationError` (a 422 through
+          `MapPersistError`) from code that wrote values `Validate` refuses,
+          and from an update of a stored row that is already invalid in
+          another column. Find and repair such rows before upgrading.
+
+          For a model with `Validate`, `db.Model(&T{}).Where(...).Update(...)`
+          first reads the rows it matches, with `FOR UPDATE` on PostgreSQL and
+          MySQL. If a bulk update of many rows can't afford it, run it as SQL
+          with `db.Exec`, which has no hooks. A model passed with its key and
+          only some of its other fields is validated as it is: pass the whole
+          row or only the key.
+
+          A column set to an SQL expression (`gorm.Expr`) still shows its old
+          value to `Validate`.
+        refs: [487]
+
       - id: resource-ui-preset-yaml
         kind: informational
         area: cli
@@ -1960,6 +1984,19 @@ releases:
           resource`, `--force` included, writes nothing, so run it under
           another name.
         refs: [468]
+
+      - id: redact-dsn-as-the-driver-reads-it
+        kind: manual
+        area: security
+        summary: "`gombit config show`, `gombit doctor` and `config.RedactDSN` hide the whole database password. If the DSN is one they printed part of, and that output was shared, change the password."
+        details: |
+          Only for a MySQL password with an `@`, or a PostgreSQL `key=value`
+          DSN with spaces around the `=` of the password (`password = x`) or
+          an escaped quote in it (`password='it\'s'`). There, the output had
+          all or the end of the password. If it is in a log or a ticket that
+          others can read, change the password. Otherwise there is nothing to
+          do.
+        refs: [486]
 
       - id: admin-slash-in-string-key
         kind: manual
@@ -2169,6 +2206,24 @@ releases:
           is refused for new resources only: a resource the app already
           imports keeps working, and can be re-run.
         refs: [469]
+
+      - id: migration-dsn-as-the-driver-reads-it
+        kind: manual
+        area: cli
+        summary: "The migration commands accept the MySQL and PostgreSQL `key=value` DSNs the app's driver accepts, and no longer print one they cannot read. If one was printed, change its password."
+        details: |
+          `gombit db migrate`, `status` and `check` used to fail with
+          `migrations: unsupported mysql DSN "..."` for a MySQL password with
+          an `@`, a unix socket or the default address, and with `invalid
+          postgres DSN fragment "..."` for a quoted password with a space.
+          Those errors had the password, or part of it. If one is in a log
+          that others can read, such as a CI job's, change the password. The
+          same goes for the error of a `postgres://` DSN with an unescaped `@`
+          or `/` in the password, which is now refused: write `%40` or `%2F`.
+          A `key=value` DSN without a `host`, `port` or `dbname` now means
+          the ones the app connects to (`PGHOST`, or the local socket), not
+          `localhost:5432`. Otherwise there is nothing to do.
+        refs: [485]
 
       - id: migrate-with-search-path
         kind: manual

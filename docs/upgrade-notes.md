@@ -12,6 +12,26 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- A model's `Validate` sees the row as `Updates` and `Update` leave it, so an update that used to commit an invalid value is refused; an update through `db.Model(&T{}).Where(...)` now reads the rows it matches. (`validate-sees-the-update`, behavior, [#487](https://github.com/gombit-dev/gombit/issues/487))
+
+  `db.Model(&row).Updates(...)` and `.Update(col, val)` ran `Validate`
+  on the row as loaded, and an update through an empty model ran it on
+  that empty model. Both now run it on the row with the new values, so
+  expect a `*database.ValidationError` (a 422 through
+  `MapPersistError`) from code that wrote values `Validate` refuses,
+  and from an update of a stored row that is already invalid in
+  another column. Find and repair such rows before upgrading.
+
+  For a model with `Validate`, `db.Model(&T{}).Where(...).Update(...)`
+  first reads the rows it matches, with `FOR UPDATE` on PostgreSQL and
+  MySQL. If a bulk update of many rows can't afford it, run it as SQL
+  with `db.Exec`, which has no hooks. A model passed with its key and
+  only some of its other fields is validated as it is: pass the whole
+  row or only the key.
+
+  A column set to an SQL expression (`gorm.Expr`) still shows its old
+  value to `Validate`.
+
 - `gombit make resource` refuses a resource whose table the framework owns, such as `User` (auth's `users`), or whose `many_to_many` field makes such a join table. (`resource-framework-table-collision`, cli, [#468](https://github.com/gombit-dev/gombit/issues/468))
 
   An app with such a resource used to build with the framework's
@@ -22,6 +42,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   An app without one has nothing to do: a refused `gombit make
   resource`, `--force` included, writes nothing, so run it under
   another name.
+
+- `gombit config show`, `gombit doctor` and `config.RedactDSN` hide the whole database password. If the DSN is one they printed part of, and that output was shared, change the password. (`redact-dsn-as-the-driver-reads-it`, security, [#486](https://github.com/gombit-dev/gombit/issues/486))
+
+  Only for a MySQL password with an `@`, or a PostgreSQL `key=value`
+  DSN with spaces around the `=` of the password (`password = x`) or
+  an escaped quote in it (`password='it\'s'`). There, the output had
+  all or the end of the password. If it is in a log or a ticket that
+  others can read, change the password. Otherwise there is nothing to
+  do.
 
 - The admin refuses to create a resource whose string primary key contains `/`, or is `.` or `..`; a field default or a model hook that builds such keys must change, and rows already stored need cleanup, not an upgrade step. (`admin-slash-in-string-key`, behavior, [#695](https://github.com/gombit-dev/gombit/issues/695))
 
@@ -147,6 +176,20 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `édition` and the database `Édition`. A resource that has such a
   field keeps working, and `gombit generate` still accepts it, but
   running `make resource` with that field again fails.
+
+- The migration commands accept the MySQL and PostgreSQL `key=value` DSNs the app's driver accepts, and no longer print one they cannot read. If one was printed, change its password. (`migration-dsn-as-the-driver-reads-it`, cli, [#485](https://github.com/gombit-dev/gombit/issues/485))
+
+  `gombit db migrate`, `status` and `check` used to fail with
+  `migrations: unsupported mysql DSN "..."` for a MySQL password with
+  an `@`, a unix socket or the default address, and with `invalid
+  postgres DSN fragment "..."` for a quoted password with a space.
+  Those errors had the password, or part of it. If one is in a log
+  that others can read, such as a CI job's, change the password. The
+  same goes for the error of a `postgres://` DSN with an unescaped `@`
+  or `/` in the password, which is now refused: write `%40` or `%2F`.
+  A `key=value` DSN without a `host`, `port` or `dbname` now means
+  the ones the app connects to (`PGHOST`, or the local socket), not
+  `localhost:5432`. Otherwise there is nothing to do.
 
 - `gombit db migrate` works with a PostgreSQL `search_path`: `atlas_schema_revisions` is in the app's schema, not always in `public`. A database where it failed before needs that table moved once. (`migrate-with-search-path`, cli, [#482](https://github.com/gombit-dev/gombit/issues/482))
 

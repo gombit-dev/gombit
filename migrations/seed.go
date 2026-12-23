@@ -89,6 +89,9 @@ func Seed(ctx context.Context, opts SeedOptions) error {
 		return nil
 	}
 
+	if err := checkDSN(opts.Database); err != nil {
+		return err
+	}
 	db, err := opts.openDB(opts.Database)
 	if err != nil {
 		return fmt.Errorf("migrations: open database: %w", err)
