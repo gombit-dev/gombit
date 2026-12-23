@@ -1940,6 +1940,22 @@ releases:
         summary: "A job that a stopping worker reserved but did not start goes back to its queue without using one of its attempts."
         refs: [495]
 
+      - id: down-files-without-transactions
+        kind: manual
+        area: cli
+        summary: "On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with `BEGIN`, `COMMIT`, `ROLLBACK` or another transaction statement; remove them."
+        details: |
+          The rollback runs the whole batch in one transaction, and a `COMMIT`
+          in a down file made a part of it permanent. Look for these statements
+          in `database/migrations/downs` and delete them: the file is atomic
+          without them. Savepoints can stay.
+
+          A down file that used `COMMIT` to run something outside a transaction,
+          such as PostgreSQL's `DROP INDEX CONCURRENTLY`, no longer works. Use
+          the form that can run in a transaction (`DROP INDEX`), or run the
+          statement by hand.
+        refs: [489]
+
       - id: config-readme-no-env-example-copy
         kind: informational
         area: scaffold

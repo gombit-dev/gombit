@@ -3,15 +3,12 @@
 package conformance_test
 
 import (
-	"bytes"
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/gombit-dev/gombit/config"
-	"github.com/gombit-dev/gombit/database"
 	"github.com/gombit-dev/gombit/migrations"
 )
 
@@ -91,30 +88,15 @@ CREATE RULE split_rule AS ON DELETE TO split_orders DO ALSO (SELECT 1; SELECT 2)
 // TestSplitStatements: gombit db rollback and gombit db seed run the SQL each
 // database accepts, trigger bodies and its own quoting included (#488).
 func TestSplitStatements(t *testing.T) {
-	cfg := databaseConfig(t)
+	h := newMigrate(t)
+	cfg := h.opts.Database
 	c := splitCases[cfg.Driver]
-	cleanupSchema(t, cfg)
-	t.Cleanup(func() { cleanupSchema(t, cfg) })
-	db, err := database.Open(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
 	if cfg.Driver == config.DatabaseDriverMySQL {
 		// Not in the schema cleanup, so left by a failed run.
-		if err := db.Exec("DROP PROCEDURE IF EXISTS split_order").Error; err != nil {
+		if err := h.db.Exec("DROP PROCEDURE IF EXISTS split_order").Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	output := new(bytes.Buffer)
-	h := &failedMigrate{t: t, ctx: context.Background(), db: db, output: output, opts: migrations.ApplyOptions{
-		WorkDir:      t.TempDir(),
-		MigrationDir: "database/migrations",
-		AtlasBinary:  findAtlas(t),
-		Database:     cfg,
-		Stdout:       output,
-		Stderr:       output,
-	}}
 
 	serial := map[config.DatabaseDriver]string{
 		config.DatabaseDriverSQLite:   "integer PRIMARY KEY",
@@ -145,7 +127,7 @@ func TestSplitStatements(t *testing.T) {
 		t.Fatalf("Seed() error = %v", err)
 	}
 	var names []string
-	if err := db.Table("split_audit").Order("id").Pluck("name", &names).Error; err != nil {
+	if err := h.db.Table("split_audit").Order("id").Pluck("name", &names).Error; err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(names, "|"); got != c.want {

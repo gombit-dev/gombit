@@ -26,6 +26,13 @@ version.
   using one of its attempts. The attempt was counted although the handler never
   ran, so deploys could use up `MaxAttempts` of a waiting job
   ([#495](https://github.com/gombit-dev/gombit/issues/495)).
+- On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with
+  transaction statements (`BEGIN`, `COMMIT`, `ROLLBACK`, ...) before it runs any
+  SQL. The file's `COMMIT` ended the transaction of the whole rollback, so when
+  a later down file failed, a part of the rollback was permanent and the error
+  said it was aborted. An empty down file is also refused before any SQL runs,
+  and the error no longer says that the transaction was aborted when aborting it
+  failed ([#489](https://github.com/gombit-dev/gombit/issues/489)).
 - Generated `config/README.md` no longer tells apps to copy `.env.example` over
   the per-project `.env` JWT secret
   ([#742](https://github.com/gombit-dev/gombit/issues/742)).
