@@ -22,6 +22,9 @@ version.
 
 ### Fixed
 
+- Generated `config/README.md` no longer tells apps to copy `.env.example` over
+  the per-project `.env` JWT secret
+  ([#742](https://github.com/gombit-dev/gombit/issues/742)).
 - `gombit db rollback` and `gombit db seed` run files whose SQL has a `;` that
   does not end a statement: in the body of a trigger or a stored program, after
   a backslash-escaped quote or in a `#` comment on MySQL, in a dollar-quoted
