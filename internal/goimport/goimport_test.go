@@ -1,15 +1,13 @@
 package goimport
 
 import (
-	"bytes"
 	"errors"
-	"go/format"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/gombit-dev/gombit/internal/goedit"
 )
 
 const mainRel = "cmd/server/main.go"
@@ -17,17 +15,16 @@ const mainRel = "cmd/server/main.go"
 // add runs Add on src and returns the local name and the edited source.
 func add(t *testing.T, src, importPath, name string) (string, string, error) {
 	t.Helper()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, mainRel, src, parser.ParseComments)
+	file, err := goedit.Parse(mainRel, []byte(src))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	local, err := Add(file, mainRel, importPath, name)
-	var buf bytes.Buffer
-	if ferr := format.Node(&buf, fset, file); ferr != nil {
-		t.Fatalf("format: %v", ferr)
+	local, err := Add(file, importPath, name)
+	got, serr := file.Source()
+	if serr != nil {
+		t.Fatalf("source: %v", serr)
 	}
-	return local, buf.String(), err
+	return local, string(got), err
 }
 
 func wantNameError(t *testing.T, err error, taken string) {

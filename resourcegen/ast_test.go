@@ -280,30 +280,97 @@ func TestGoEditPathUsesParserASTNotRegexp(t *testing.T) {
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
-	astPath := filepath.Join(filepath.Dir(thisFile), "ast.go")
-	// #nosec G304 -- package source next to this test
-	src, err := os.ReadFile(astPath)
-	if err != nil {
-		t.Fatalf("read ast.go: %v", err)
-	}
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, astPath, src, parser.ImportsOnly)
-	if err != nil {
-		t.Fatalf("parse ast.go: %v", err)
-	}
 	imports := map[string]bool{}
-	for _, imp := range file.Imports {
-		if imp.Path != nil {
+	for _, rel := range []string{"ast.go", "../internal/goedit/goedit.go", "../internal/goedit/register.go"} {
+		path := filepath.Join(filepath.Dir(thisFile), filepath.FromSlash(rel))
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("parse %s: %v", rel, err)
+		}
+		for _, imp := range file.Imports {
 			imports[strings.Trim(imp.Path.Value, `"`)] = true
 		}
 	}
 	for _, want := range []string{"go/ast", "go/parser", "go/format"} {
 		if !imports[want] {
-			t.Fatalf("ast.go missing import %q", want)
+			t.Fatalf("the Go edit path does not import %q", want)
 		}
 	}
 	if imports["regexp"] {
-		t.Fatal("ast.go must not import regexp")
+		t.Fatal("the Go edit path must not import regexp")
+	}
+}
+
+// The developer's comments stay where they are, and the new call is passed the
+// app that is there (#477). internal/goedit has the rest of the shapes.
+func TestAddImportAndRegisterInAnEditedMain(t *testing.T) {
+	t.Parallel()
+	src := strings.Replace(fixtureMain, "	product.Register(app)\n", "	/* features */\n	product.Register(server) // products first\n", 1)
+	src = strings.Replace(src, "app, err := framework.New", "server, err := framework.New", 1)
+	src = strings.Replace(src, "framework.Run(app)", "framework.Run(server)", 1)
+	src = strings.Replace(src, "internal/product\"", "internal/product\" // the example", 1)
+	got, err := AddImportAndRegister([]byte(src), "github.com/example/demo/internal/book", "book")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(src, "// products first\n", "// products first\n	book.Register(server)\n", 1)
+	want = strings.Replace(want, "	\"github.com/example/demo/internal/platform\"\n", "	\"github.com/example/demo/internal/book\"\n	\"github.com/example/demo/internal/platform\"\n", 1)
+	if string(got) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestAddImportAndRegisterKeepsAnAliasedRegistration(t *testing.T) {
+	t.Parallel()
+	src := strings.Replace(fixtureMain, "	\"github.com/example/demo/internal/product\"\n", "	bk \"github.com/example/demo/internal/book\"\n	\"github.com/example/demo/internal/product\"\n", 1)
+	src = strings.Replace(src, "	product.Register(app)\n", "	product.Register(app)\n	bk.Register(app)\n", 1)
+	got, err := AddImportAndRegister([]byte(src), "github.com/example/demo/internal/book", "book")
+	if err != nil || string(got) != src {
+		t.Fatalf("AddImportAndRegister() error = %v, got:\n%s", err, got)
+	}
+}
+
+func TestAddImportAndRegisterSaysWhatToAdd(t *testing.T) {
+	t.Parallel()
+	_, err := AddImportAndRegister([]byte("package main\n\nfunc main() { serve() }\n"), "github.com/example/demo/internal/book", "book")
+	if err == nil || !strings.Contains(err.Error(), "could not find where to register book in cmd/server/main.go") ||
+		!strings.Contains(err.Error(), `import "github.com/example/demo/internal/book", call book.Register with the app yourself`) {
+		t.Fatalf("error = %v, want what to add", err)
+	}
+}
+
+func TestAddAutoMigrateModelInAnEditedDatabase(t *testing.T) {
+	t.Parallel()
+	const call = "	return db.AutoMigrate(&product.Product{})\n"
+	for _, tc := range []struct{ name, body, want string }{
+		{"comments", "	return db.AutoMigrate(\n		&product.Product{}, // the example\n		// &old.Old{},\n	)\n",
+			"	return db.AutoMigrate(\n		&product.Product{}, // the example\n		&book.Book{},\n		// &old.Old{},\n	)\n"},
+		{"a slice beside a list", "	if err := db.AutoMigrate(models()...); err != nil {\n		return err\n	}\n" + call,
+			"	if err := db.AutoMigrate(models()...); err != nil {\n		return err\n	}\n	return db.AutoMigrate(&product.Product{}, &book.Book{})\n"},
+		{"two lists", "	if err := db.AutoMigrate(&product.Product{}); err != nil {\n		return err\n	}\n	return db.AutoMigrate(&product.Variant{})\n",
+			"	if err := db.AutoMigrate(&product.Product{}, &book.Book{}); err != nil {\n		return err\n	}\n	return db.AutoMigrate(&product.Variant{})\n"},
+		{"a package's AutoMigrate", "	if err := product.AutoMigrate(db); err != nil {\n		return err\n	}\n" + call,
+			"	if err := product.AutoMigrate(db); err != nil {\n		return err\n	}\n	return db.AutoMigrate(&product.Product{}, &book.Book{})\n"},
+	} {
+		src := strings.Replace(fixturePlatform, call, tc.body, 1)
+		got, err := AddAutoMigrateModel([]byte(src), "github.com/example/demo/internal/book", "book", "Book")
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		_, body, _ := strings.Cut(string(got), "error {\n")
+		if body != tc.want+"}\n" {
+			t.Errorf("%s: got:\n%s\nwant:\n%s", tc.name, body, tc.want)
+		}
+	}
+}
+
+func TestAddAutoMigrateModelRefusesASlice(t *testing.T) {
+	t.Parallel()
+	src := strings.Replace(fixturePlatform, "&product.Product{}", "models()...", 1)
+	_, err := AddAutoMigrateModel([]byte(src), "github.com/example/demo/internal/book", "book", "Book")
+	if err == nil || !strings.Contains(err.Error(), "cannot add &book.Book{} to AutoMigrate in internal/platform/database.go: the call passes a slice") {
+		t.Fatalf("error = %v, want a refusal of the slice", err)
 	}
 }
 

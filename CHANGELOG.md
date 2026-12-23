@@ -62,6 +62,16 @@ version.
   nowhere and a `gombit.yaml` that names another database than the default, it
   now refuses, before writing anything
   ([#476](https://github.com/gombit-dev/gombit/issues/476)).
+- `gombit make resource` and `gombit make command` edit `main.go`,
+  `database.go` and `commands.go` without moving your comments: one that ended
+  the line of `product.Register(app)` used to land inside the new call, and a
+  block comment above `framework.Run` made the command fail. The new call is
+  passed the app or root command under the name it has at that place, no longer
+  always `app` or `root`, and an unrelated `Register` such as `sql.Register` is
+  not taken for a registration point. With no place to register at, or an
+  `AutoMigrate(models()...)` call, which used to become invalid Go, nothing is
+  written and the error says what to add
+  ([#477](https://github.com/gombit-dev/gombit/issues/477)).
 - `gombit make resource` leaves hand-written frontend list pages out of the
   generated route registry and HTTP-path check
   ([#734](https://github.com/gombit-dev/gombit/issues/734)).

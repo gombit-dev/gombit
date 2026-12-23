@@ -195,6 +195,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   Huma 413 now carries `error.code` `payload_too_large` instead of
   `request_entity_too_large`.
 
+- `gombit make resource` and `gombit make command` keep your comments in place in the files they edit, and pass the new call the app or root command under the name it has there. (`generators-keep-comments`, cli, [#477](https://github.com/gombit-dev/gombit/issues/477))
+
+  They refuse, before writing anything, a `cmd/server/main.go` with
+  no feature registration and no `framework.Run` call that has the
+  app in a variable, and an `AutoMigrate` call that is passed a slice
+  (`models()...`). The error says what to add yourself.
+
 - `gombit make resource` and `gombit make command --package` refuse a name whose package the app's files cannot import, such as `Log`, `App`, `Error` or `--package errors`. (`generator-package-name-collision`, cli, [#469](https://github.com/gombit-dev/gombit/issues/469))
 
   The name is refused when a file the package is wired into already
