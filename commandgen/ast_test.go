@@ -166,3 +166,24 @@ func TestFormatGoFailsOnInvalidSource(t *testing.T) {
 		t.Fatalf("error = %v, want format source", err)
 	}
 }
+
+// The name the developer gives the root command is the one used, and comments
+// stay where they are (#477).
+func TestAddCommandCallInAnEditedFile(t *testing.T) {
+	src := "package commands\n\nimport \"github.com/gombit-dev/gombit/cli\"\n\nfunc RegisterCommands(cmd *cli.Command) {\n\tcli.AddCommand(cmd, NewGreetCommand()) // says hello\n\t// More to come.\n}\n"
+	got, err := AddCommandCall([]byte(src), "NewHelloCommand")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(src, "// says hello\n", "// says hello\n\tcli.AddCommand(cmd, NewHelloCommand())\n", 1)
+	if string(got) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestAddCommandCallRequiresANamedRoot(t *testing.T) {
+	src := "package commands\n\nimport \"github.com/gombit-dev/gombit/cli\"\n\nfunc RegisterCommands(_ *cli.Command) {}\n"
+	if _, err := AddCommandCall([]byte(src), "NewHelloCommand"); err == nil || !strings.Contains(err.Error(), "no named *cli.Command parameter") {
+		t.Fatalf("error = %v, want no named parameter", err)
+	}
+}
