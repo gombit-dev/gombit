@@ -36,6 +36,7 @@ func AutoMigrate(db *database.DB) error {
 		&auth.RecoveryCode{},
 		&auth.IdentityLink{},
 		&claims.Claim{},
-		&product.Product{}, &book.Book{},
+		&product.Product{},
+		&book.Book{},
 	)
 }

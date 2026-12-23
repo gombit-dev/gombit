@@ -2037,9 +2037,13 @@ releases:
         details: |
           `gombit db rollback` rolled back an older batch in that state,
           which could drop tables the unrecorded migrations depend on. If
-          `gombit db status` warns `applied by Atlas but not recorded`, run
+          `gombit db status` warns `applied but not recorded`, run
           `gombit db migrate`: it records them, even when a later migration
-          fails again. They get a batch of their own.
+          fails again. They get a batch of their own. If it warns that a
+          migration `failed after` some of its statements, which can happen on
+          MySQL and with `-- atlas:txmode none`, fix the rest of that
+          migration and run `gombit db migrate`; until then
+          `gombit db rollback` refuses too.
         refs: [481]
 
       - id: make-resource-ignores-handwritten-list-pages
@@ -2132,6 +2136,17 @@ releases:
           field keeps working, and `gombit generate` still accepts it, but
           running `make resource` with that field again fails.
         refs: [470]
+
+      - id: generators-keep-comments
+        kind: informational
+        area: cli
+        summary: "`gombit make resource` and `gombit make command` keep your comments in place in the files they edit, and pass the new call the app or root command under the name it has there."
+        details: |
+          They refuse, before writing anything, a `cmd/server/main.go` with
+          no feature registration and no `framework.Run` call that has the
+          app in a variable, and an `AutoMigrate` call that is passed a slice
+          (`models()...`). The error says what to add yourself.
+        refs: [477]
 
       - id: generator-package-name-collision
         kind: informational

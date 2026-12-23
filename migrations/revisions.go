@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const revisionsTable = "framework_migrations"
@@ -190,6 +191,8 @@ func nextBatch(db *gorm.DB) (int, error) {
 	return *maxBatch + 1, nil
 }
 
+// insertBatch records files as applied. One another gombit db migrate has
+// recorded in the meantime keeps the row it has.
 func insertBatch(db *gorm.DB, batch int, files []MigrationFile, appliedAt time.Time) error {
 	if len(files) == 0 {
 		return nil
@@ -203,7 +206,7 @@ func insertBatch(db *gorm.DB, batch int, files []MigrationFile, appliedAt time.T
 			AppliedAt: appliedAt,
 		})
 	}
-	if err := db.Create(&revisions).Error; err != nil {
+	if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&revisions).Error; err != nil {
 		return fmt.Errorf("migrations: insert batch %d: %w", batch, err)
 	}
 	return nil
@@ -250,33 +253,38 @@ func deleteAtlasRevisions(db *gorm.DB, versions []string) error {
 	return nil
 }
 
-// atlasResolved is the bit of an atlas_schema_revisions type that says
-// `atlas migrate set` marked the version applied, whatever ran of it.
-const atlasResolved = 4
-
 // atlasRevision is the part of an atlas_schema_revisions row that says how
-// much of a migration ran: Applied of its Total statements.
+// much of a migration ran: Applied of its Total statements. Both are 0 for a
+// version `atlas migrate set` or a baseline marked applied.
+//
+// A migration that failed partway outside a transaction keeps a row: always on
+// MySQL, which commits DDL as it goes, and elsewhere for a file with
+// `-- atlas:txmode none`. Atlas runs the rest of it on the next apply,
+// also after `atlas migrate set`, which leaves the counts of such a row alone.
 type atlasRevision struct {
 	Version string
-	Type    int
 	Applied int
 	Total   int
 }
 
-// appliedInAtlas is the files Atlas has applied, all of each. MySQL commits
-// DDL as it goes, so Atlas keeps a row there for a migration that failed
-// partway; it is not applied, and Atlas resumes it on the next run.
-func appliedInAtlas(db *gorm.DB, files []MigrationFile) ([]MigrationFile, error) {
-	if db == nil || len(files) == 0 || !db.Migrator().HasTable(atlasRevisionsTable) {
+func (r atlasRevision) partial() bool { return r.Applied < r.Total }
+
+func listAtlasRevisions(db *gorm.DB) ([]atlasRevision, error) {
+	if db == nil || !db.Migrator().HasTable(atlasRevisionsTable) {
 		return nil, nil
 	}
 	var revisions []atlasRevision
-	if err := db.Table(atlasRevisionsTable).Select("version", "type", "applied", "total").Find(&revisions).Error; err != nil {
+	if err := db.Table(atlasRevisionsTable).Select("version", "applied", "total").Order("version asc").Find(&revisions).Error; err != nil {
 		return nil, fmt.Errorf("migrations: list atlas revisions: %w", err)
 	}
+	return revisions, nil
+}
+
+// appliedInAtlas is the files Atlas has applied, all of each.
+func appliedInAtlas(revisions []atlasRevision, files []MigrationFile) []MigrationFile {
 	applied := make(map[string]bool, len(revisions))
 	for _, rev := range revisions {
-		applied[rev.Version] = rev.Applied >= rev.Total || rev.Type&atlasResolved != 0
+		applied[rev.Version] = !rev.partial()
 	}
 	var out []MigrationFile
 	for _, file := range files {
@@ -284,29 +292,40 @@ func appliedInAtlas(db *gorm.DB, files []MigrationFile) ([]MigrationFile, error)
 			out = append(out, file)
 		}
 	}
-	return out, nil
+	return out
 }
 
-// unrecordedError names migrations Atlas has applied that framework_migrations
-// does not record, or is nil when there are none. A gombit db migrate that was
-// killed before it recorded them leaves the two apart, as one that failed did
-// before #481. The next one records them.
-func unrecordedError(db *gorm.DB, files []MigrationFile, recorded []Revision) error {
-	unrecorded, err := appliedInAtlas(db, pendingFiles(files, appliedVersionSet(recorded)))
+// errLedgerBehind is a database where framework_migrations does not have the
+// last migration Atlas ran, so the latest batch is not the latest change.
+var errLedgerBehind = errors.New("migrations: " + revisionsTable + " is behind Atlas")
+
+// ledgerBehind is an errLedgerBehind that names those migrations and says what
+// to do, or nil when there are none.
+//
+// One that is applied and not recorded is what a gombit db migrate that was
+// killed leaves, or one that failed before #481. One that is applied in part
+// cannot be recorded, and Atlas refuses to run anything older than it: were an
+// earlier migration rolled back, no later migrate could apply it again.
+func ledgerBehind(db *gorm.DB, files []MigrationFile, recorded []Revision) error {
+	revisions, err := listAtlasRevisions(db)
 	if err != nil {
 		return err
 	}
-	if len(unrecorded) == 0 {
-		return nil
+	inLedger := appliedVersionSet(recorded)
+	if unrecorded := appliedInAtlas(revisions, pendingFiles(files, inLedger)); len(unrecorded) > 0 {
+		names := make([]string, len(unrecorded))
+		for i, file := range unrecorded {
+			names[i] = file.Version + "_" + file.Name
+		}
+		return fmt.Errorf("%w: %s applied but not recorded; run gombit db migrate to record what is applied", errLedgerBehind, strings.Join(names, ", "))
 	}
-	names := make([]string, len(unrecorded))
-	for i, file := range unrecorded {
-		names[i] = file.Version + "_" + file.Name
+	for _, rev := range revisions {
+		if _, ok := inLedger[rev.Version]; !ok && rev.partial() {
+			return fmt.Errorf("%w: %s failed after %d of its %d statements; fix the rest of it and run gombit db migrate", errLedgerBehind, rev.Version, rev.Applied, rev.Total)
+		}
 	}
-	return fmt.Errorf("%w: %s; run gombit db migrate to record them", errUnrecorded, strings.Join(names, ", "))
+	return nil
 }
-
-var errUnrecorded = errors.New("migrations: applied by Atlas but not recorded in " + revisionsTable)
 
 func pendingFiles(files []MigrationFile, applied map[string]Revision) []MigrationFile {
 	pending := make([]MigrationFile, 0)

@@ -413,7 +413,7 @@ func TestMigrateRecordsWhatAFailedApplyApplied(t *testing.T) {
 			t.Fatalf("recorded = %q, want a:1 b:2", got)
 		}
 	}
-	if got := strings.Count(stdout.String(), "Applied 1 migration(s) in batch 2 before the failure."); got != 1 {
+	if got := strings.Count(stdout.String(), "Recorded 1 applied migration(s) in batch 2."); got != 1 {
 		t.Fatalf("stdout = %q, want one report of b", stdout.String())
 	}
 
@@ -450,7 +450,7 @@ func TestRollbackRefusesAnUnrecordedMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const want = "not recorded in framework_migrations: 20260102000000_b; run gombit db migrate"
+	const want = "20260102000000_b applied but not recorded; run gombit db migrate"
 	if err := Rollback(ctx, opts); err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("Rollback() error = %v, want it to contain %q", err, want)
 	}
@@ -473,50 +473,140 @@ func TestRollbackRefusesAnUnrecordedMigration(t *testing.T) {
 	}
 }
 
-// The rows are what Atlas writes on the three databases.
-func TestAppliedInAtlas(t *testing.T) {
+// Rolling b back from under a c that is applied in part leaves Atlas a history
+// it refuses to add b to again.
+func TestRollbackRefusesUnderAPartialMigration(t *testing.T) {
+	opts, _, stderr := failingMigration(t)
+	ctx := context.Background()
+	if err := Migrate(ctx, opts); err == nil {
+		t.Fatal("Migrate() error = nil, want the failed apply")
+	}
+	db, err := database.Open(opts.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Exec("INSERT INTO " + atlasRevisionsTable + " (version, description, type, applied, total) VALUES ('20260103000000', 'c', 2, 1, 2)").Error; err != nil {
+		t.Fatal(err)
+	}
+	const want = "20260103000000 failed after 1 of its 2 statements; fix the rest of it and run gombit db migrate"
+	if err := Rollback(ctx, opts); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("Rollback() error = %v, want it to contain %q", err, want)
+	}
+	if got := recordedBatches(t, opts); got != "a:1 b:2" || !db.Migrator().HasTable("b") {
+		t.Fatalf("recorded = %q, want the refused rollback to change nothing", got)
+	}
+	if err := Status(ctx, opts); err != nil || !strings.Contains(stderr.String(), want) {
+		t.Fatalf("Status() error = %v, stderr = %q, want a warning", err, stderr.String())
+	}
+}
+
+// overlappingRunner is Atlas while another gombit db migrate records versions.
+type overlappingRunner struct {
+	applyFakeAtlas
+	db       config.DatabaseConfig
+	versions []string
+}
+
+func (r *overlappingRunner) Run(ctx context.Context, dir string, name string, args []string, stdout io.Writer, stderr io.Writer) error {
+	if err := r.applyFakeAtlas.Run(ctx, dir, name, args, stdout, stderr); err != nil {
+		return err
+	}
+	db, err := database.Open(r.db)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	var files []MigrationFile
+	for _, version := range r.versions {
+		files = append(files, MigrationFile{Version: version, Name: "other"})
+	}
+	return insertBatch(db.DB, 7, files, time.Now())
+}
+
+// A migrate that fails on Atlas's lock records what the one holding it has
+// applied so far. That one succeeds all the same.
+func TestMigrateBesideAnotherThatRecords(t *testing.T) {
+	for name, tc := range map[string]struct {
+		versions     []string
+		stdout, want string
+	}{
+		"some": {[]string{"20260101000000"}, "Applied 1 migration(s) in batch 8.", "other:7 b:8"},
+		"all":  {[]string{"20260101000000", "20260102000000"}, "2 migration(s) are already recorded", "other:7 other:7"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			workDir := t.TempDir()
+			stdout := new(bytes.Buffer)
+			opts := ApplyOptions{
+				WorkDir:  workDir,
+				Database: config.DatabaseConfig{Driver: config.DatabaseDriverSQLite, DSN: "file:" + filepath.Join(workDir, "app.db") + "?cache=shared&_fk=1"},
+				Stdout:   stdout,
+			}
+			opts.runner = &overlappingRunner{applyFakeAtlas: applyFakeAtlas{t: t}, db: opts.Database, versions: tc.versions}
+			dir := filepath.Join(workDir, filepath.FromSlash(defaultMigrationDir))
+			writeFile(t, filepath.Join(dir, "20260101000000_a.sql"), "CREATE TABLE a (id INTEGER PRIMARY KEY);")
+			writeFile(t, filepath.Join(dir, "20260102000000_b.sql"), "CREATE TABLE b (id INTEGER PRIMARY KEY);")
+			if err := Migrate(context.Background(), opts); err != nil {
+				t.Fatalf("Migrate() error = %v, want nil: every migration is applied", err)
+			}
+			if got := recordedBatches(t, opts); got != tc.want || !strings.Contains(stdout.String(), tc.stdout) {
+				t.Fatalf("recorded = %q, stdout = %q, want %q and %q", got, stdout.String(), tc.want, tc.stdout)
+			}
+		})
+	}
+}
+
+// The gap between reading the ledger and adding to it.
+func TestInsertBatchKeepsARecordedVersion(t *testing.T) {
 	db, err := database.Open(config.DatabaseConfig{Driver: config.DatabaseDriverSQLite, DSN: "file:" + filepath.Join(t.TempDir(), "app.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	rows := []struct {
-		name                string
-		typ, applied, total int
-		want                bool
-	}{
-		{"executed", 2, 3, 3, true},
-		{"failed_partway", 2, 1, 3, false}, // MySQL
-		{"failed_at_once", 2, 0, 1, false}, // MySQL
-		{"baseline", 1, 0, 0, true},
-		{"set", 4, 0, 0, true},
-		{"failed_then_set", 6, 1, 3, true},
-		{"empty_file", 2, 0, 0, true},
-	}
-	files := []MigrationFile{{Version: "0", Name: "not_there"}}
-	if got, err := appliedInAtlas(db.DB, files); err != nil || len(got) != 0 {
-		t.Fatalf("without the table: %v, %v", got, err)
-	}
-	if err := db.Exec("CREATE TABLE " + atlasRevisionsTable + " (version text, type integer, applied integer, total integer)").Error; err != nil {
+	if err := ensureRevisionsTable(db.DB); err != nil {
 		t.Fatal(err)
 	}
-	var want []string
-	for i, row := range rows {
+	a, b := MigrationFile{Version: "1", Name: "a"}, MigrationFile{Version: "2", Name: "b"}
+	if err := insertBatch(db.DB, 1, []MigrationFile{a}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := insertBatch(db.DB, 2, []MigrationFile{a, b}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	revisions, err := listRevisions(db.DB)
+	if err != nil || len(revisions) != 2 || revisions[0].Batch != 1 || revisions[1].Batch != 2 {
+		t.Fatalf("revisions = %+v, %v, want a in batch 1 and b in batch 2", revisions, err)
+	}
+}
+
+// The rows are what Atlas writes.
+func TestAppliedInAtlas(t *testing.T) {
+	var (
+		revisions []atlasRevision
+		files     = []MigrationFile{{Version: "0", Name: "not_there"}}
+		want      []string
+	)
+	for i, row := range []struct {
+		name           string
+		applied, total int
+		want           bool
+	}{
+		{"executed", 3, 3, true},
+		{"failed_partway", 1, 3, false},
+		{"failed_at_once", 0, 1, false},
+		{"baseline_or_set", 0, 0, true},
+		// atlas migrate set leaves the counts, and Atlas runs the rest.
+		{"failed_then_set", 1, 3, false},
+	} {
 		version := fmt.Sprint(i + 1)
-		if err := db.Exec("INSERT INTO "+atlasRevisionsTable+" VALUES (?, ?, ?, ?)", version, row.typ, row.applied, row.total).Error; err != nil {
-			t.Fatal(err)
-		}
+		revisions = append(revisions, atlasRevision{Version: version, Applied: row.applied, Total: row.total})
 		files = append(files, MigrationFile{Version: version, Name: row.name})
 		if row.want {
 			want = append(want, row.name)
 		}
 	}
-	applied, err := appliedInAtlas(db.DB, files)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var got []string
-	for _, file := range applied {
+	for _, file := range appliedInAtlas(revisions, files) {
 		got = append(got, file.Name)
 	}
 	if strings.Join(got, " ") != strings.Join(want, " ") {

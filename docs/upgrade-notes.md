@@ -84,9 +84,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
   `gombit db rollback` rolled back an older batch in that state,
   which could drop tables the unrecorded migrations depend on. If
-  `gombit db status` warns `applied by Atlas but not recorded`, run
+  `gombit db status` warns `applied but not recorded`, run
   `gombit db migrate`: it records them, even when a later migration
-  fails again. They get a batch of their own.
+  fails again. They get a batch of their own. If it warns that a
+  migration `failed after` some of its statements, which can happen on
+  MySQL and with `-- atlas:txmode none`, fix the rest of that
+  migration and run `gombit db migrate`; until then
+  `gombit db rollback` refuses too.
 
 - The create request `gombit generate` writes refuses a `uint` or `uint64` value of 2^63 or more with a 422; run `gombit generate` to get the bound, and on SQLite look for a row that already holds one. (`generated-uint-upper-bound`, behavior, [#472](https://github.com/gombit-dev/gombit/issues/472))
 
@@ -202,6 +206,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   Huma applies this per-operation limit to non-multipart body types. A
   Huma 413 now carries `error.code` `payload_too_large` instead of
   `request_entity_too_large`.
+
+- `gombit make resource` and `gombit make command` keep your comments in place in the files they edit, and pass the new call the app or root command under the name it has there. (`generators-keep-comments`, cli, [#477](https://github.com/gombit-dev/gombit/issues/477))
+
+  They refuse, before writing anything, a `cmd/server/main.go` with
+  no feature registration and no `framework.Run` call that has the
+  app in a variable, and an `AutoMigrate` call that is passed a slice
+  (`models()...`). The error says what to add yourself.
 
 - `gombit make resource` and `gombit make command --package` refuse a name whose package the app's files cannot import, such as `Log`, `App`, `Error` or `--package errors`. (`generator-package-name-collision`, cli, [#469](https://github.com/gombit-dev/gombit/issues/469))
 

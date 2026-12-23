@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/gombit-dev/gombit/internal/goedit"
 )
 
 // NameError is a package name a file cannot import: something there, or the
@@ -37,24 +39,24 @@ func (e *NameError) Error() string {
 	return fmt.Sprintf("package name %q cannot be imported in %s: %s", e.Name, e.File, e.Taken)
 }
 
-// Add imports importPath, a package named name, in file (the parsed
-// filename), and returns the name file refers to it by. An import file already
+// Add imports importPath, a package named name, in file, and returns the name
+// file refers to it by. An import file already
 // has stays as it is, under the alias it may have. A new one is unaliased, so
 // Add returns a *NameError when name is predeclared or another import's.
 //
 // The names Add does not see, because the edit that uses the import comes
 // after it, are Check's.
-func Add(file *ast.File, filename, importPath, name string) (string, error) {
-	if local, ok := localName(file, importPath, name); ok {
+func Add(file *goedit.File, importPath, name string) (string, error) {
+	if local, ok := localName(file.AST, importPath, name); ok {
 		return local, nil
 	}
 	switch {
 	case types.Universe.Lookup(name) != nil:
-		return "", &NameError{Name: name, File: filename, Taken: name + " is a predeclared Go identifier"}
+		return "", &NameError{Name: name, File: file.Name, Taken: name + " is a predeclared Go identifier"}
 	case name == "init" || name == "_":
-		return "", &NameError{Name: name, File: filename, Taken: "Go does not allow a package of that name to be imported"}
+		return "", &NameError{Name: name, File: file.Name, Taken: "Go does not allow a package of that name to be imported"}
 	}
-	for _, imp := range file.Imports {
+	for _, imp := range file.AST.Imports {
 		other, err := strconv.Unquote(imp.Path.Value)
 		if err != nil {
 			continue
@@ -64,10 +66,10 @@ func Add(file *ast.File, filename, importPath, name string) (string, error) {
 			local = imp.Name.Name
 		}
 		if local == name {
-			return "", &NameError{Name: name, File: filename, Taken: fmt.Sprintf("the file already imports %q under that name", other)}
+			return "", &NameError{Name: name, File: file.Name, Taken: fmt.Sprintf("the file already imports %q under that name", other)}
 		}
 	}
-	insert(file, importPath)
+	file.AddImport(importPath)
 	return name, nil
 }
 
@@ -231,31 +233,4 @@ func assumedName(importPath string) string {
 func isMajorVersion(elem string) bool {
 	digits, ok := strings.CutPrefix(elem, "v")
 	return ok && digits != "" && strings.Trim(digits, "0123456789") == ""
-}
-
-// insert appends the import to the file's first import declaration.
-func insert(file *ast.File, importPath string) {
-	spec := &ast.ImportSpec{
-		Path: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(importPath)},
-	}
-	file.Imports = append(file.Imports, spec)
-
-	for _, decl := range file.Decls {
-		gen, ok := decl.(*ast.GenDecl)
-		if !ok || gen.Tok != token.IMPORT {
-			continue
-		}
-		gen.Specs = append(gen.Specs, spec)
-		if len(gen.Specs) > 1 && gen.Lparen == token.NoPos {
-			gen.Lparen = 1
-		}
-		return
-	}
-
-	decl := &ast.GenDecl{
-		Tok:    token.IMPORT,
-		Lparen: 1,
-		Specs:  []ast.Spec{spec},
-	}
-	file.Decls = append([]ast.Decl{decl}, file.Decls...)
 }

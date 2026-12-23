@@ -375,8 +375,13 @@ a Huma `enum` on the create body. The form and the admin show the label.
 
 Route registration is appended in `cmd/server/main.go` via `go/ast` +
 `go/parser` + `go/format` (never regex), next to `product.Register(app)`.
-`internal/platform` AutoMigrate is updated the same way. Re-running does not
-duplicate the `Register` call. A second resource whose plural HTTP path
+`internal/platform` AutoMigrate is updated the same way. Both files are yours
+to edit: comments stay where they are, and the call is passed the app under
+the name it has there. With several `AutoMigrate` calls, the model goes to the
+one `func AutoMigrate` always makes, not to one inside an `if`. When the generator finds neither a registration nor a
+`framework.Run` call with the app in a variable, or when `AutoMigrate` is
+passed a slice (`models()...`), it writes nothing and says what to add
+yourself. Re-running does not duplicate the `Register` call. A second resource whose plural HTTP path
 collides with an existing feature-package (`Bus` and `Buse` both become
 `/buses`) is refused. `Product` is reserved: every `gombit new` app already
 owns `internal/product` and the `/products` SPA routes (same as
@@ -670,7 +675,8 @@ Registration edits use `go/ast` + `go/parser` + `go/format` (never regex).
 `--dry-run` writes nothing. Re-running does not duplicate `RegisterCommands` or
 `AddCommand` calls. A generated command file that differs from this run
 (or a user-owned file) is refused unless `--force`. `commands.go` and
-`cmd/gombit/main.go` are additive AST edits of known registration points.
+`cmd/gombit/main.go` are additive AST edits of known registration points,
+and use the name your code has for the root command.
 
 Command names that collide with framework families (`new`, `dev`, `worker`,
 `jobs`, `build`, `make`, `generate`, `db`, `openapi`, `contract`, `client`,

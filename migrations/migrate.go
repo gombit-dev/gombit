@@ -83,7 +83,9 @@ func openConfiguredDB(opts ApplyOptions) (*database.DB, error) {
 // when the two previously diverged or when Atlas applies a subset. That
 // includes an apply that fails: the files before the failing one are
 // committed, so they are recorded, as a batch of their own, and the error is
-// returned (#481).
+// returned (#481). What is recorded may be the work of another gombit db
+// migrate, which a failed apply does not tell apart: Atlas also fails when
+// that one holds its lock. The two do not mind each other's records.
 func Migrate(ctx context.Context, opts ApplyOptions) error {
 	if ctx == nil {
 		return errors.New("migrations: nil context")
@@ -148,43 +150,64 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 	hints.Flush()
 	if err != nil {
 		err = fmt.Errorf("migrations: atlas migrate apply: %w", err)
-		applied, batch, recordErr := recordApplied(db.DB, pending, opts.now().UTC())
+		rec, recordErr := recordApplied(db.DB, pending, opts.now().UTC())
 		if recordErr != nil {
-			return fmt.Errorf("%w; the migrations applied before it are not recorded in %s: %w", err, revisionsTable, recordErr)
+			return fmt.Errorf("%w; what is applied is not recorded in %s: %w", err, revisionsTable, recordErr)
 		}
-		if len(applied) > 0 {
-			_, _ = fmt.Fprintf(opts.Stdout, "Applied %d migration(s) in batch %d before the failure.\n", len(applied), batch)
+		if rec.recorded > 0 {
+			_, _ = fmt.Fprintf(opts.Stdout, "Recorded %d applied migration(s) in batch %d.\n", rec.recorded, rec.batch)
 		}
 		return err
 	}
 
-	applied, batch, err := recordApplied(db.DB, pending, opts.now().UTC())
+	rec, err := recordApplied(db.DB, pending, opts.now().UTC())
 	if err != nil {
 		return err
 	}
-	if len(applied) == 0 {
+	if rec.applied == 0 {
 		return fmt.Errorf("migrations: atlas migrate apply succeeded but none of the %d pending version(s) appear in %s", len(pending), atlasRevisionsTable)
 	}
-	if len(applied) < len(pending) {
-		_, _ = fmt.Fprintf(opts.Stderr, "migrations: warning: recording %d of %d pending version(s) present in %s\n", len(applied), len(pending), atlasRevisionsTable)
+	if rec.applied < len(pending) {
+		_, _ = fmt.Fprintf(opts.Stderr, "migrations: warning: recording %d of %d pending version(s) present in %s\n", rec.applied, len(pending), atlasRevisionsTable)
 	}
-	_, _ = fmt.Fprintf(opts.Stdout, "Applied %d migration(s) in batch %d.\n", len(applied), batch)
+	if others := rec.applied - rec.recorded; others > 0 {
+		_, _ = fmt.Fprintf(opts.Stdout, "%d migration(s) are already recorded by another gombit db migrate.\n", others)
+	}
+	if rec.recorded > 0 {
+		_, _ = fmt.Fprintf(opts.Stdout, "Applied %d migration(s) in batch %d.\n", rec.recorded, rec.batch)
+	}
 	return nil
 }
 
-// recordApplied records the pending migrations Atlas has applied as the next
-// batch, and returns them and its number. With none, there is no batch.
-func recordApplied(db *gorm.DB, pending []MigrationFile, at time.Time) ([]MigrationFile, int, error) {
-	applied, err := appliedInAtlas(db, pending)
-	if err != nil || len(applied) == 0 {
-		return nil, 0, err
+// record is what recordApplied did.
+type record struct {
+	// applied is how many of the migrations Atlas has applied, and recorded
+	// how many of those were not in the ledger yet, and are now, as batch.
+	applied, recorded, batch int
+}
+
+// recordApplied records those of the migrations Atlas has applied as the next
+// batch, except what another run recorded since they were read.
+func recordApplied(db *gorm.DB, files []MigrationFile, at time.Time) (record, error) {
+	atlas, err := listAtlasRevisions(db)
+	if err != nil {
+		return record{}, err
+	}
+	applied := appliedInAtlas(atlas, files)
+	recorded, err := listRevisions(db)
+	if err != nil {
+		return record{}, err
+	}
+	unrecorded := pendingFiles(applied, appliedVersionSet(recorded))
+	if len(unrecorded) == 0 {
+		return record{applied: len(applied)}, nil
 	}
 	batch, err := nextBatch(db)
 	if err != nil {
-		return nil, 0, err
+		return record{}, err
 	}
-	if err := insertBatch(db, batch, applied, at); err != nil {
-		return nil, 0, err
+	if err := insertBatch(db, batch, unrecorded, at); err != nil {
+		return record{}, err
 	}
-	return applied, batch, nil
+	return record{applied: len(applied), recorded: len(unrecorded), batch: batch}, nil
 }

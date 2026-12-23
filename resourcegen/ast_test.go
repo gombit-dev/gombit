@@ -280,30 +280,222 @@ func TestGoEditPathUsesParserASTNotRegexp(t *testing.T) {
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
-	astPath := filepath.Join(filepath.Dir(thisFile), "ast.go")
-	// #nosec G304 -- package source next to this test
-	src, err := os.ReadFile(astPath)
-	if err != nil {
-		t.Fatalf("read ast.go: %v", err)
-	}
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, astPath, src, parser.ImportsOnly)
-	if err != nil {
-		t.Fatalf("parse ast.go: %v", err)
-	}
 	imports := map[string]bool{}
-	for _, imp := range file.Imports {
-		if imp.Path != nil {
+	for _, rel := range []string{"ast.go", "../internal/goedit/goedit.go", "../internal/goedit/register.go"} {
+		path := filepath.Join(filepath.Dir(thisFile), filepath.FromSlash(rel))
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("parse %s: %v", rel, err)
+		}
+		for _, imp := range file.Imports {
 			imports[strings.Trim(imp.Path.Value, `"`)] = true
 		}
 	}
 	for _, want := range []string{"go/ast", "go/parser", "go/format"} {
 		if !imports[want] {
-			t.Fatalf("ast.go missing import %q", want)
+			t.Fatalf("the Go edit path does not import %q", want)
 		}
 	}
 	if imports["regexp"] {
-		t.Fatal("ast.go must not import regexp")
+		t.Fatal("the Go edit path must not import regexp")
+	}
+}
+
+// The developer's comments stay where they are, and the new call is passed the
+// app that is there (#477). internal/goedit has the rest of the shapes.
+func TestAddImportAndRegisterInAnEditedMain(t *testing.T) {
+	t.Parallel()
+	src := strings.Replace(fixtureMain, "	product.Register(app)\n", "	/* features */\n	product.Register(server) // products first\n", 1)
+	src = strings.Replace(src, "app, err := framework.New", "server, err := framework.New", 1)
+	src = strings.Replace(src, "framework.Run(app)", "framework.Run(server)", 1)
+	src = strings.Replace(src, "internal/product\"", "internal/product\" // the example", 1)
+	got, err := AddImportAndRegister([]byte(src), "github.com/example/demo/internal/book", "book")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(src, "// products first\n", "// products first\n	book.Register(server)\n", 1)
+	want = strings.Replace(want, "	\"github.com/example/demo/internal/platform\"\n", "	\"github.com/example/demo/internal/book\"\n	\"github.com/example/demo/internal/platform\"\n", 1)
+	if string(got) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestAddImportAndRegisterKeepsAnAliasedRegistration(t *testing.T) {
+	t.Parallel()
+	src := strings.Replace(fixtureMain, "	\"github.com/example/demo/internal/product\"\n", "	bk \"github.com/example/demo/internal/book\"\n	\"github.com/example/demo/internal/product\"\n", 1)
+	src = strings.Replace(src, "	product.Register(app)\n", "	product.Register(app)\n	bk.Register(app)\n", 1)
+	got, err := AddImportAndRegister([]byte(src), "github.com/example/demo/internal/book", "book")
+	if err != nil || string(got) != src {
+		t.Fatalf("AddImportAndRegister() error = %v, got:\n%s", err, got)
+	}
+}
+
+func TestAddImportAndRegisterSaysWhatToAdd(t *testing.T) {
+	t.Parallel()
+	_, err := AddImportAndRegister([]byte("package main\n\nfunc main() { serve() }\n"), "github.com/example/demo/internal/book", "book")
+	if err == nil || !strings.Contains(err.Error(), "could not find where to register book in cmd/server/main.go") ||
+		!strings.Contains(err.Error(), `import "github.com/example/demo/internal/book", call book.Register with the app yourself`) {
+		t.Fatalf("error = %v, want what to add", err)
+	}
+}
+
+func TestAddAutoMigrateModelInAnEditedDatabase(t *testing.T) {
+	t.Parallel()
+	const call = "	return db.AutoMigrate(&product.Product{})\n"
+	for _, tc := range []struct{ name, body, want string }{
+		{"comments", "	return db.AutoMigrate(\n		&product.Product{}, // the example\n		// &old.Old{},\n	)\n",
+			"	return db.AutoMigrate(\n		&product.Product{}, // the example\n		&book.Book{},\n		// &old.Old{},\n	)\n"},
+		{"a slice beside a list", "	if err := db.AutoMigrate(models()...); err != nil {\n		return err\n	}\n" + call,
+			"	if err := db.AutoMigrate(models()...); err != nil {\n		return err\n	}\n	return db.AutoMigrate(&product.Product{}, &book.Book{})\n"},
+		{"a package's AutoMigrate", "	if err := product.AutoMigrate(db); err != nil {\n		return err\n	}\n" + call,
+			"	if err := product.AutoMigrate(db); err != nil {\n		return err\n	}\n	return db.AutoMigrate(&product.Product{}, &book.Book{})\n"},
+	} {
+		src := strings.Replace(fixturePlatform, call, tc.body, 1)
+		got, err := AddAutoMigrateModel([]byte(src), "github.com/example/demo/internal/book", "book", "Book")
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		_, body, _ := strings.Cut(string(got), "error {\n")
+		if body != tc.want+"}\n" {
+			t.Errorf("%s: got:\n%s\nwant:\n%s", tc.name, body, tc.want)
+		}
+	}
+}
+
+// The model goes where it is migrated whenever the app is, in the app's
+// database. A line starting with + is what the call becomes; the one before it
+// is what it was.
+func TestAddAutoMigrateModelChoosesTheCall(t *testing.T) {
+	t.Parallel()
+	const imports = "package platform\n\nimport (\n\t\"github.com/gombit-dev/gombit/database\"\n\n\t\"github.com/example/demo/internal/db\"\n\t\"github.com/example/demo/internal/legacy\"\n\t\"github.com/example/demo/internal/product\"\n)\n\n"
+	for _, tc := range []struct{ name, src string }{
+		{"a conditional call first", `func AutoMigrate(conn *database.DB) error {
+	if legacyEnabled {
+		if err := conn.AutoMigrate(&legacy.Item{}); err != nil {
+			return err
+		}
+	}
+	return conn.AutoMigrate(&product.Product{})
++	return conn.AutoMigrate(&product.Product{}, &book.Book{})
+}`},
+		{"another function first", `func AutoMigrateAudit(audit *database.DB) error {
+	return audit.AutoMigrate(&legacy.Item{})
+}
+
+func AutoMigrate(conn *database.DB) error {
+	return conn.AutoMigrate(&product.Product{})
++	return conn.AutoMigrate(&product.Product{}, &book.Book{})
+}`},
+		{"a variable with the name of an import", `func AutoMigrate(db *database.DB) error {
+	return db.AutoMigrate(&product.Product{})
++	return db.AutoMigrate(&product.Product{}, &book.Book{})
+}`},
+		{"two calls on one database", `func AutoMigrate(conn *database.DB) error {
+	if err := conn.AutoMigrate(&product.Product{}); err != nil {
++	if err := conn.AutoMigrate(&product.Product{}, &book.Book{}); err != nil {
+		return err
+	}
+	return conn.AutoMigrate(&product.Variant{})
+}`},
+		{"two databases in one function", `func AutoMigrate(audit, conn *database.DB) error {
+	if err := audit.AutoMigrate(&legacy.Item{}); err != nil {
++	if err := audit.AutoMigrate(&legacy.Item{}, &book.Book{}); err != nil {
+		return err
+	}
+	return conn.AutoMigrate(&product.Product{})
++	return conn.AutoMigrate(&product.Product{}, &book.Book{})
+}`},
+		{"a helper", `func migrateAudit(audit *database.DB) error {
+	return audit.AutoMigrate(&legacy.Item{})
+}
+
+func migrateTables(conn *database.DB) error {
+	return conn.AutoMigrate(&product.Product{})
++	return conn.AutoMigrate(&product.Product{}, &book.Book{})
+}
+
+func AutoMigrate(conn *database.DB) error {
+	if legacyEnabled {
+		if err := conn.AutoMigrate(&legacy.Item{}); err != nil {
+			return err
+		}
+	}
+	return migrateTables(conn)
+}`},
+		{"a transaction", `func AutoMigrate(conn *database.DB) error {
+	if legacyEnabled {
+		_ = conn.AutoMigrate(&legacy.Item{})
+	}
+	return conn.Transaction(func(tx *database.DB) error {
+		return tx.AutoMigrate(&product.Product{})
++		return tx.AutoMigrate(&product.Product{}, &book.Book{})
+	})
+}`},
+		{"only conditional calls", `func AutoMigrateAudit(audit *database.DB) error {
+	return audit.AutoMigrate(&legacy.Item{})
+}
+
+func AutoMigrate(conn *database.DB) error {
+	switch legacyEnabled {
+	case true:
+		return conn.AutoMigrate(&legacy.Item{})
++		return conn.AutoMigrate(&legacy.Item{}, &book.Book{})
+	default:
+		return conn.AutoMigrate(&product.Product{})
++		return conn.AutoMigrate(&product.Product{}, &book.Book{})
+	}
+}`},
+		{"no func AutoMigrate", `func Migrate(conn *database.DB) error {
+	for legacyEnabled {
+		_ = conn.AutoMigrate(&legacy.Item{})
+	}
+	return conn.AutoMigrate(&product.Product{})
++	return conn.AutoMigrate(&product.Product{}, &book.Book{})
+}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var src, want []string
+			for _, line := range strings.Split(tc.src, "\n") {
+				if changed, ok := strings.CutPrefix(line, "+"); ok {
+					want[len(want)-1] = changed
+					continue
+				}
+				src, want = append(src, line), append(want, line)
+			}
+			got, err := AddAutoMigrateModel([]byte(imports+strings.Join(src, "\n")+"\n"), "github.com/example/demo/internal/book", "book", "Book")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, body, _ := strings.Cut(string(got), "\n)\n\n")
+			if body != strings.Join(want, "\n")+"\n" {
+				t.Fatalf("got:\n%s\nwant:\n%s", body, strings.Join(want, "\n"))
+			}
+			again, err := AddAutoMigrateModel(got, "github.com/example/demo/internal/book", "book", "Book")
+			if err != nil || string(again) != string(got) {
+				t.Fatalf("second run: error = %v, got:\n%s", err, again)
+			}
+		})
+	}
+}
+
+// Another call that takes the model does not make up for the one that is
+// passed a slice, when that is the one the app always runs.
+func TestAddAutoMigrateModelRefusesASliceBesideAnotherDatabase(t *testing.T) {
+	t.Parallel()
+	src := strings.Replace(fixturePlatform, "	return db.AutoMigrate(&product.Product{})\n", "	if err := audit.AutoMigrate(&product.Product{}); err != nil {\n		return err\n	}\n	return db.AutoMigrate(models()...)\n", 1)
+	if _, err := AddAutoMigrateModel([]byte(src), "github.com/example/demo/internal/book", "book", "Book"); err == nil || !strings.Contains(err.Error(), "passes a slice") {
+		t.Fatalf("error = %v, want a refusal of the slice", err)
+	}
+}
+
+func TestAddAutoMigrateModelRefusesASlice(t *testing.T) {
+	t.Parallel()
+	src := strings.Replace(fixturePlatform, "&product.Product{}", "models()...", 1)
+	_, err := AddAutoMigrateModel([]byte(src), "github.com/example/demo/internal/book", "book", "Book")
+	if err == nil || !strings.Contains(err.Error(), "cannot add &book.Book{} to AutoMigrate in internal/platform/database.go: the call passes a slice") {
+		t.Fatalf("error = %v, want a refusal of the slice", err)
 	}
 }
 
