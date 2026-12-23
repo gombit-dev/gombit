@@ -1955,6 +1955,19 @@ releases:
           another name.
         refs: [468]
 
+      - id: redact-dsn-as-the-driver-reads-it
+        kind: manual
+        area: security
+        summary: "`gombit config show`, `gombit doctor` and `config.RedactDSN` hide the whole database password. If the DSN is one they printed part of, and that output was shared, change the password."
+        details: |
+          Only for a MySQL password with an `@`, or a PostgreSQL `key=value`
+          DSN with spaces around the `=` of the password (`password = x`) or
+          an escaped quote in it (`password='it\'s'`). There, the output had
+          all or the end of the password. If it is in a log or a ticket that
+          others can read, change the password. Otherwise there is nothing to
+          do.
+        refs: [486]
+
       - id: admin-slash-in-string-key
         kind: manual
         area: behavior

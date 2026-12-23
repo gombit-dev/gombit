@@ -229,6 +229,20 @@ func TestOpenDefaultLoggerIsQuietAndNeverPrintsValues(t *testing.T) {
 	}
 }
 
+// A failed Open returns the error and does not log it too: it can have a piece
+// of the password when the DSN is wrong, and only the caller can clean it.
+func TestOpenDoesNotLogTheErrorItReturns(t *testing.T) {
+	stdout, stderr := captureStd(t)
+	_, err := Open(config.DatabaseConfig{Driver: config.DatabaseDriverPostgres, DSN: "postgres://app@127.0.0.1:1/shop?sslmode=disable"})
+	out, errOut := stdout(), stderr()
+	if err == nil || !strings.Contains(err.Error(), "failed to connect") {
+		t.Fatalf("Open() error = %v, want the failed connection", err)
+	}
+	if out != "" || errOut != "" {
+		t.Errorf("Open() logged %q and %q, want nothing", out, errOut)
+	}
+}
+
 // The logger demotes a failure to debug only on a structured signal, and every
 // error it demotes is one MapPersistError answers with a 4xx, so a 500 is never
 // hidden. Error text that merely mentions "unique" or "not null", from a read

@@ -39,6 +39,14 @@ version.
   `password_hash`), so register and login answered 500. The check runs while
   the resource is planned, so nothing is written
   ([#468](https://github.com/gombit-dev/gombit/issues/468)).
+- `gombit config show`, `gombit doctor`, `config.RedactDSN` and
+  `config.SanitizeError` hide the whole database password for every DSN the
+  driver accepts. They printed part of a MySQL password with an `@` and of a
+  quoted PostgreSQL password with an escaped quote, and all of one written
+  with spaces around the `=` (`password = x`). `gombit createsuperuser` hides
+  it too when it cannot open the database, and `database.Open` no longer lets
+  GORM log the error it returns, which can have a piece of the password
+  ([#486](https://github.com/gombit-dev/gombit/issues/486)).
 - `gombit generate` refuses a model whose `filterable` field has the name of a
   parameter the list already has: `page` or `per_page`, and `search`,
   `ordering` or `aggregate` where the resource declares one. It used to exit 0
