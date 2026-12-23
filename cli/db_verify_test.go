@@ -163,3 +163,18 @@ func TestRunVerifyJSON(t *testing.T) {
 		t.Fatalf("manifests = %+v, want 1 requiring confirmation", manifests)
 	}
 }
+
+// TestRunVerifyRefusesUnrecognizedFiles: Atlas would run them, so a report
+// that leaves them out must not pass the gate.
+func TestRunVerifyRefusesUnrecognizedFiles(t *testing.T) {
+	dir := migrationsDir(t, map[string]string{
+		"0001_create_users.sql": `CREATE TABLE "users" ("id" bigserial NOT NULL);`,
+		"0002_drop.legacy.sql":  `DROP TABLE "users";`,
+	})
+	for _, opts := range []verifyOptions{{dir: dir}, {dir: dir, strict: true}, {dir: dir, asJSON: true}, {dir: dir, write: true}} {
+		var out, errOut bytes.Buffer
+		if err := runVerify(&out, &errOut, opts); err == nil || !strings.Contains(err.Error(), "0002_drop.legacy.sql") || out.Len() > 0 {
+			t.Fatalf("runVerify(%+v) error = %v, output = %q, want a refusal", opts, err, out.String())
+		}
+	}
+}

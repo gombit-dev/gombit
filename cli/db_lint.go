@@ -127,6 +127,9 @@ Run 'gombit db lint' afterwards to classify the edited migration.`,
 }
 
 func runRepair(cmd *cobra.Command, opts migrations.DirOptions, writeManifests bool, stdout, stderr io.Writer) error {
+	if _, err := migrations.ListMigrationFiles(opts.MigrationDir); err != nil {
+		return err
+	}
 	// Atlas replays only a directory whose atlas.sum matches, so the rehash
 	// comes first; if the replay then fails, the previous atlas.sum goes back,
 	// so the broken SQL is not left checksummed.

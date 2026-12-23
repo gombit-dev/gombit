@@ -24,6 +24,10 @@ statement-level reading cannot see (a NOT NULL column added to a populated
 table, a foreign key delete rule inside a SQLite table rebuild), use
 [`gombit db plan`](migrations.md#planning-a-change).
 
+It fails without a report when the directory has a `*.sql` file that is not
+named `<version>_<name>.sql`: Atlas would run it, and no report would mention
+it.
+
 ## What it classifies
 
 `gombit db verify` reads each `database/migrations/*.sql` file, strips comments,

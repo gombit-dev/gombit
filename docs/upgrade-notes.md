@@ -179,6 +179,22 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   refuses values it accepted before. Rows already stored are not
   checked, so look for ones the constraint would refuse.
 
+- The `gombit db` commands refuse a migration directory with a `*.sql` file that is not named `<version>_<name>.sql`: Atlas ran such files while gombit said it skipped them. (`migration-files-not-named-like-one`, cli, [#483](https://github.com/gombit-dev/gombit/issues/483))
+
+  `gombit db lint` lists them as misplaced. Typical ones are
+  `20260102000000.sql`, a name with a dot in it, and a down file
+  outside `downs/`. Rename each to `<version>_<name>.sql` (digits, then
+  letters, digits, `_` and `-`) and run `gombit db hash`. If the file is
+  already applied, keep its version: the next `gombit db migrate`
+  records it without running it again. A file whose version is not only
+  digits, such as `notes.sql`, needs a new one, and where it is already
+  applied, the same change in the `version` column of
+  `atlas_schema_revisions`. Delete a file that should not run at all.
+
+  Code that calls `migrations.ListMigrationFiles` gets an
+  `*migrations.UnrecognizedFilesError` for such a directory, where it
+  got a list without those files.
+
 - `gombit make resource` writes a decimal field's `min=`/`max=` into a form that typechecks; a form generated before with such a bound fails `npm run build` and `gombit build --embed`. (`decimal-bound-form-types`, scaffold, [#474](https://github.com/gombit-dev/gombit/issues/474))
 
   The form's `cmpDecimal` helper had no types, which the app's strict

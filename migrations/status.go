@@ -40,11 +40,13 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		return err
 	}
 
-	files, skipped, err := listMigrationFiles(migrationDir)
+	files, unrecognized, err := ListMigrationFilesWithSkipped(migrationDir)
 	if err != nil {
 		return err
 	}
-	warnSkippedMigrationFiles(opts.Stderr, skipped)
+	if len(unrecognized) > 0 {
+		_, _ = fmt.Fprintf(opts.Stderr, "warning: %v\n", &UnrecognizedFilesError{Files: unrecognized})
+	}
 	revisions, err := listRevisions(db.DB)
 	if err != nil {
 		return err
