@@ -62,6 +62,15 @@ version.
   nowhere and a `gombit.yaml` that names another database than the default, it
   now refuses, before writing anything
   ([#476](https://github.com/gombit-dev/gombit/issues/476)).
+- `gombit db migrate` records the migrations it applied before one that fails,
+  as a batch of their own. They were left out of `framework_migrations`, so
+  `gombit db status` listed them as pending and `gombit db rollback` rolled
+  back an older batch, dropping tables they depend on. `gombit db rollback`
+  now also refuses while Atlas has applied a migration that is not recorded,
+  or only a part of one, and `gombit db status` warns about it, saying what to
+  do. A migration that failed partway can be repaired with more or fewer
+  statements than it had, which used to make Atlas crash on the next
+  migration, or skip the rest of the repaired one ([#481](https://github.com/gombit-dev/gombit/issues/481)).
 - `gombit make resource` and `gombit make command` edit `main.go`,
   `database.go` and `commands.go` without moving your comments: one that ended
   the line of `product.Register(app)` used to land inside the new call, and a

@@ -477,10 +477,27 @@ gombit db rollback [--dir database/migrations] [--atlas-bin atlas]
    sync; Atlas's default dedicated revisions schema is not used).
    `--allow-dirty` is required because Gombit creates `framework_migrations`
    before apply, and real apps already have schema tables.
-3. Records into `framework_migrations` only the pending versions that appear in
-   `atlas_schema_revisions` after apply (`version`, `name`, `batch`,
-   `applied_at`; no checksum; D4). This keeps the Gombit ledger aligned with
-   Atlas when the two previously diverged.
+3. Records into `framework_migrations` only the pending versions that
+   `atlas_schema_revisions` has as applied, with all their statements run
+   (`version`, `name`, `batch`, `applied_at`; no checksum; D4). This keeps the
+   Gombit ledger aligned with Atlas when the two previously diverged.
+   Before and after apply, it also corrects `total` in `atlas_schema_revisions`
+   for a migration that was repaired with more or fewer statements than it had:
+   Atlas keeps the old number, and then crashes on the next apply or skips the
+   rest of the migration.
+
+When a migration fails, the ones before it stay applied. They are recorded as a
+batch, and the command exits non-zero. The failing migration is not recorded:
+
+- Where it runs in a transaction, as it does by default on SQLite and
+  PostgreSQL, nothing of it is applied. Fix it and migrate again, or run
+  `gombit db rollback` to roll back the ones before it.
+- On MySQL, and in a file with `-- atlas:txmode none`, the statements before
+  the failing one stay applied, and Atlas continues after them. Leave those as
+  they are, fix the rest of the migration (you can also add or remove
+  statements there), run `gombit db hash` and migrate again. `gombit db rollback`
+  refuses until then: Atlas would not apply an earlier migration again under
+  one that is half applied. `atlas migrate set` does not finish it.
 
 If nothing is pending relative to `framework_migrations`, migrate prints
 `No pending migrations.` and does not invoke Atlas apply.
@@ -492,7 +509,8 @@ warning on stderr.
 
 `gombit db status` prints Gombit applied/pending rows from the migration
 directory plus `framework_migrations`, then runs `atlas migrate status` for
-Atlas bookkeeping.
+Atlas bookkeeping. It warns when Atlas has applied a migration, or a part of
+one, that `framework_migrations` does not record, and says what to do.
 
 ### Rollback
 
@@ -501,11 +519,15 @@ command is outside Atlas Community Edition).
 
 `gombit db rollback` rolls back the **latest batch** only:
 
-1. Loads the highest `batch` from `framework_migrations`.
-2. Requires a companion down file for every version in that batch (missing
+1. Refuses while Atlas has applied a migration that is not recorded (a
+   `gombit db migrate` that was killed partway can leave one; the next one
+   records it), or a part of one. The latest batch is not the latest change
+   then.
+2. Loads the highest `batch` from `framework_migrations`.
+3. Requires a companion down file for every version in that batch (missing
    downs fail before any SQL runs; migrate does not require downs).
-3. Executes those down files in reverse version order.
-4. Deletes matching rows from `framework_migrations` and
+4. Executes those down files in reverse version order.
+5. Deletes matching rows from `framework_migrations` and
    `atlas_schema_revisions` so a later `gombit db migrate` can re-apply.
 
 On SQLite and PostgreSQL, downs and revision deletes run in one transaction:
