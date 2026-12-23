@@ -125,8 +125,9 @@ func (s *splitter) next(start int) {
 }
 
 func (s *splitter) emit(end int) {
-	if s.content {
-		s.out = append(s.out, strings.TrimSpace(s.sql[s.start:end]))
+	// Trimmed, it can be empty: a Unicode space is content.
+	if stmt := strings.TrimSpace(s.sql[s.start:end]); s.content && stmt != "" {
+		s.out = append(s.out, stmt)
 	}
 }
 

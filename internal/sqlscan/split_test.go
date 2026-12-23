@@ -122,6 +122,7 @@ func TestSplit(t *testing.T) {
 
 func FuzzSplit(f *testing.F) {
 	f.Add("CREATE TRIGGER x BEGIN SELECT (1; END; DELIMITER //\n-- '//")
+	f.Add("\u2000;")
 	f.Fuzz(func(t *testing.T, sql string) {
 		for _, d := range Dialects {
 			for _, stmt := range Split(d, sql) {
