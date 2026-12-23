@@ -22,6 +22,13 @@ version.
 
 ### Fixed
 
+- On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with
+  transaction statements (`BEGIN`, `COMMIT`, `ROLLBACK`, ...) before it runs any
+  SQL. The file's `COMMIT` ended the transaction of the whole rollback, so when
+  a later down file failed, a part of the rollback was permanent and the error
+  said it was aborted. An empty down file is also refused before any SQL runs,
+  and the error no longer says that the transaction was aborted when aborting it
+  failed ([#489](https://github.com/gombit-dev/gombit/issues/489)).
 - `gombit db rollback` and `gombit db seed` run files whose SQL has a `;` that
   does not end a statement: in the body of a trigger or a stored program, after
   a backslash-escaped quote or in a `#` comment on MySQL, in a dollar-quoted
