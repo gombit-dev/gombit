@@ -69,6 +69,14 @@ main: BEGIN
   CASE i WHEN 1 THEN IF n THEN SELECT 1; END IF; WHEN 2 THEN BEGIN SELECT 2; END; ELSE BEGIN END; END CASE;
   BEGIN SELECT begin, end FROM z; END;
 END main`},
+		{"a column named end", []Dialect{MySQL}, `CREATE TRIGGER x AFTER INSERT ON a FOR EACH ROW BEGIN
+  UPDATE b SET s = CASE WHEN end < NOW() THEN 'd' ELSE 'o' END, t = CASE end WHEN 1 THEN end ELSE end END;
+  SET @x = CASE WHEN 1 THEN (SELECT end FROM b) ELSE 1 + end END, @y = CASE WHEN 1 THEN CASE end WHEN 2 THEN 3 END END;
+  CASE @x WHEN 1 THEN SELECT end FROM b; ELSE CASE 1 WHEN 1 THEN SELECT end; END CASE; END CASE;
+  REPEAT SELECT end FROM b; UNTIL end > 3 OR end END REPEAT;
+END`},
+		{"mysqldump", []Dialect{MySQL}, "/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`%`*/ /*!50003 TRIGGER `x` AFTER INSERT ON `a` FOR EACH ROW BEGIN\n  SET @a = '*/;'; -- it's\n  SET @b = 2; /* ; */\nEND */"},
+		{"mysqldump's SET", []Dialect{MySQL}, "/*!40101 SET @a = 'b;' */"},
 		{"function", []Dialect{MySQL}, `CREATE FUNCTION f(a INT) RETURNS INT DETERMINISTIC RETURN CASE a WHEN 1 THEN 2 ELSE 3 END`},
 		{"event", []Dialect{MySQL}, `ALTER EVENT e ON SCHEDULE EVERY 1 DAY DO BEGIN DELETE FROM t; DELETE FROM z; END`},
 	} {
@@ -89,6 +97,10 @@ func TestSplit(t *testing.T) {
 		want    []string
 	}{
 		{"only comments", SQLite, "-- one;\n/* two */;;\n", nil},
+		{"executed by MySQL only", Postgres, "/*!40101 SET a */; SELECT 1", []string{"SELECT 1"}},
+		{"MariaDB's comment", MySQL, "/*M!100 SET a */; SELECT 1", []string{"SELECT 1"}},
+		{"mysqldump's DELIMITER", MySQL, "DELIMITER ;;\n/*!50003 CREATE*/ /*!50003 TRIGGER x BEGIN SET @a = 1; END */;;\nDELIMITER ;\n/*!40101 SET b */;",
+			[]string{"/*!50003 CREATE*/ /*!50003 TRIGGER x BEGIN SET @a = 1; END */", "/*!40101 SET b */"}},
 		{"unclosed string", SQLite, "SELECT 1; SELECT 'a; b", []string{"SELECT 1", "SELECT 'a; b"}},
 		{"transaction", SQLite, "BEGIN TRANSACTION; SELECT 1; END;", []string{"BEGIN TRANSACTION", "SELECT 1", "END"}},
 		// What has no end is cut at each ';', so the database reports it.

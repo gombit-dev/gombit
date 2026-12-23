@@ -587,6 +587,10 @@ time. A `;` ends a statement unless it is in:
   MySQL's `IF`, `CASE`, `LOOP`, `WHILE` and `REPEAT` in one;
 - parentheses on PostgreSQL, as in the commands of a `CREATE RULE`.
 
+What is only comments is skipped, except MySQL's `/*! ... */`, which the server
+runs: the output of `mysqldump`, triggers included, can be a seed or a down
+file.
+
 For SQL this doesn't cover, set another delimiter, as in an up migration: with
 a `DELIMITER //` line, or with a first line such as
 

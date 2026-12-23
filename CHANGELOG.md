@@ -28,7 +28,9 @@ version.
   string, an `E'...'` string or a nested comment on PostgreSQL, and in a
   backtick-quoted name. They cut the statement there, and the database refused
   it. A file can also set its delimiter, with `-- atlas:delimiter` or
-  `DELIMITER`, as an up migration can
+  `DELIMITER`, as an up migration can. A statement that is only a MySQL
+  `/*! ... */` comment, as `mysqldump` writes them, is run and no longer
+  skipped
   ([#488](https://github.com/gombit-dev/gombit/issues/488)).
 - Huma-registered root-API operations now use the framework's 8MiB default
   body limit instead of Huma's 1MiB default, and Huma-generated 413 responses
