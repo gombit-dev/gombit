@@ -159,7 +159,7 @@ type body struct {
 	definer bool // after CREATE DEFINER, whose value can be any word
 	prev    string
 	parens  int // open ones
-	handler bool
+	handler handlerState
 	open    []block
 }
 
@@ -171,6 +171,31 @@ const (
 	kindPlain
 	kindProgram // a trigger, procedure, function or event
 )
+
+// handlerState follows DECLARE ... HANDLER FOR condition, ..., after which a
+// statement starts without a word that says so.
+type handlerState int
+
+const (
+	noHandler handlerState = iota
+	handlerDeclared
+	handlerCondition // one comes next
+	handlerConditionRead
+)
+
+func (h handlerState) next(t string) handlerState {
+	switch {
+	case t == "HANDLER":
+		return handlerDeclared
+	case h == handlerDeclared && t == "FOR", h == handlerConditionRead && t == ",":
+		return handlerCondition
+	case h == handlerCondition && (t == "SQLSTATE" || t == "VALUE" || t == "NOT"):
+		return handlerCondition
+	case h == handlerCondition:
+		return handlerConditionRead
+	}
+	return noHandler
+}
 
 // block is an open one: BEGIN, CASE, or MySQL's IF, LOOP, WHILE and REPEAT.
 type block struct {
@@ -184,28 +209,37 @@ type block struct {
 
 // closes reports whether an END after prev closes the block. If not, it is the
 // name of a column.
-func (k block) closes(prev string, parens int) bool {
+func (k block) closes(d Dialect, prev string, parens int) bool {
 	switch {
 	case parens != k.parens:
 		return false
 	case k.word == "REPEAT":
-		return k.condition && endsOperand(prev)
+		return k.condition && endsOperand(d, prev)
 	case k.word == "CASE" && !k.statement:
-		return !k.condition && endsOperand(prev)
+		return !k.condition && endsOperand(d, prev)
 	}
 	return startsStatement(prev)
 }
 
-// endsOperand reports whether t can be the end of an expression.
-func endsOperand(t string) bool {
-	if !identByte(t[0]) {
+// endsOperand reports whether t, before an END, can be the end of an
+// expression.
+func endsOperand(d Dialect, t string) bool {
+	switch {
+	case d == Postgres: // where END is reserved
+		return true
+	case !identByte(t[0]):
 		return t == "''" || t == ")"
+	case slices.Contains([]string{"CASE", "THEN", "ELSE", "AND", "OR", "NOT", "IN", "IS", "BETWEEN"}, t):
+		return false
 	}
-	return !slices.Contains([]string{"CASE", "THEN", "ELSE", "UNTIL", "AND", "OR", "XOR", "NOT", "LIKE", "IN", "IS", "BETWEEN", "DIV", "MOD"}, t)
+	return d != MySQL || !slices.Contains([]string{"UNTIL", "XOR", "LIKE", "REGEXP", "RLIKE", "BINARY", "DIV", "MOD"}, t)
 }
 
 func (b *body) token(t string) {
 	prev := b.prev
+	if t == "." && strings.Trim(prev, "0123456789") == "" {
+		return // 1. is a number
+	}
 	b.prev = t
 	switch t {
 	case "(":
@@ -227,26 +261,39 @@ func (b *body) token(t string) {
 		top = &b.open[len(b.open)-1]
 	}
 	mysql := b.dialect == MySQL
+	handler := b.handler
+	b.handler = handler.next(t)
+	// THEN and ELSE come before a statement, or in a CASE expression before a
+	// value.
+	value := top.word == "CASE" && !top.statement
+	starts := startsStatement(prev) && !value || handler == handlerConditionRead && b.handler == noHandler
+	if len(b.open) == 0 {
+		// The body follows a type, a name, ROW: anything but what has a value
+		// after it.
+		starts = starts || endsOperand(b.dialect, prev) && !beforeValue(prev)
+	}
+	starts = starts && b.parens == top.parens
 	switch t {
 	case ";":
-		b.handler = false
-	case "HANDLER":
-		b.handler = true
+		if top.word == "CASE" {
+			top.statement = true // an expression has none
+		}
 	case "ATOMIC":
 		if b.dialect == Postgres && prev == "BEGIN" {
 			b.push("BEGIN")
 		}
 	case "BEGIN":
-		if b.dialect != Postgres && (len(b.open) == 0 || mysql && (b.handler || startsStatement(prev))) {
+		switch {
+		case b.dialect == Postgres:
+		case starts && (mysql || len(b.open) == 0):
 			b.push("BEGIN")
+		default:
+			b.prev = "''" // a name
 		}
 	case "CASE":
 		if prev != "END" {
-			// THEN and ELSE come before a statement, or in a CASE expression
-			// before a value.
-			value := top.word == "CASE" && !top.statement
 			b.push("CASE")
-			b.open[len(b.open)-1].statement = mysql && !value && startsStatement(prev)
+			b.open[len(b.open)-1].statement = mysql && starts
 		}
 	case "LOOP", "WHILE", "REPEAT":
 		if mysql && prev != "END" {
@@ -267,13 +314,21 @@ func (b *body) token(t string) {
 			b.push("IF")
 		}
 	case "END":
-		if len(b.open) > 0 && top.closes(prev, b.parens) {
+		if len(b.open) > 0 && top.closes(b.dialect, prev, b.parens) {
 			b.open = b.open[:len(b.open)-1]
+		} else {
+			b.prev = "''" // a name
 		}
 	}
 }
 
 func (b *body) push(word string) { b.open = append(b.open, block{word: word, parens: b.parens}) }
+
+// beforeValue reports whether t is a word that has a value after it in the
+// statements that can be the whole body of a program.
+func beforeValue(t string) bool {
+	return slices.Contains([]string{"IF", "WHEN", "RETURN", "SELECT", "DISTINCT", "WHERE", "HAVING", "ON", "BY", "SET", "VALUES", "LIMIT", "INTERVAL"}, t)
+}
 
 // startsStatement reports whether what follows t in a body is a statement, or
 // the END of the block.
