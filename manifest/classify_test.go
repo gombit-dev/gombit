@@ -254,6 +254,22 @@ func TestClassifyAlterActions(t *testing.T) {
 		{`ALTER "code" TYPE integer`, Operation{Kind: OpAlterColumn, Column: "code", Safety: SafetyDataLoss}},
 		{`ALTER CONSTRAINT c DEFERRABLE, ALTER code TYPE integer`, Operation{Kind: OpAlterColumn, Column: "code", Safety: SafetyDataLoss}},
 
+		// KEY and INDEX can be the name of a column.
+		{"DROP key", Operation{Kind: OpDropColumn, Column: "key", Safety: SafetyDataLoss}},
+		{"DROP KEY CASCADE", Operation{Kind: OpDropColumn, Column: "KEY", Safety: SafetyDataLoss}},
+		{"DROP index RESTRICT", Operation{Kind: OpDropColumn, Column: "index", Safety: SafetyDataLoss}},
+		{`DROP "key"`, Operation{Kind: OpDropColumn, Column: "key", Safety: SafetyDataLoss}},
+		{"DROP CONSTRAINT c, DROP index", Operation{Kind: OpDropColumn, Column: "index", Safety: SafetyDataLoss}},
+		{"DROP IF EXISTS key", Operation{Kind: OpDropColumn, Column: "IF", Safety: SafetyDataLoss}},
+		{"ALTER index TYPE smallint", Operation{Kind: OpAlterColumn, Column: "index", Safety: SafetyDataLoss}},
+		{"ALTER key SET DEFAULT 1", Operation{Kind: OpAlterColumn, Column: "key", Safety: SafetyDataLoss}},
+
+		{"DROP KEY k", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"DROP INDEX i, DROP FOREIGN KEY fk, DROP CHECK c", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"DROP CONSTRAINT IF EXISTS c CASCADE", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"ALTER CHECK c NOT ENFORCED", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"COMMENT = 'change of address; drop it'", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
+		{"ADD COLUMN a text DEFAULT 'drop off'", Operation{Kind: OpAddColumn, Column: "a", Safety: SafetyNonDestructive}},
 		{"ADD COLUMN a text DEFAULT 'TRUNCATE, it', ADD COLUMN b int", Operation{Kind: OpAddColumn, Column: "a", Safety: SafetyNonDestructive}},
 		{"ADD (a int, b int)", Operation{Kind: OpAddColumn, Column: "(a", Safety: SafetyNonDestructive}},
 		{"ADD CONSTRAINT c CHECK (a > 0) NOT VALID", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},

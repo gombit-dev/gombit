@@ -714,6 +714,14 @@ func TestStatementsBehindQuotesAndUnknownActions(t *testing.T) {
 		{"unlogged", "ALTER TABLE products SET UNLOGGED;", "unclassified_sql:statement_1", pg},
 		{"subtraction", "SET @n = 5--1; DELETE FROM products;", "data_change:products.statement_2", my},
 		{"truncate partition", "ALTER TABLE products TRUNCATE PARTITION p0;", "unclassified_sql:statement_1", my},
+		{"a column named key", "ALTER TABLE settings DROP key;", "drop_column:settings.key", pg},
+		{"a column named index", "ALTER TABLE settings ALTER index TYPE text USING left(index, 1);", "alter_column:settings.index", pg},
+		{"a key", "ALTER TABLE settings DROP KEY k, ALTER INDEX i INVISIBLE;", "", my},
+		{"if exists only", "ALTER TABLE IF EXISTS ONLY products ADD COLUMN a text;", "", pg},
+		{"if exists only, a drop", "ALTER TABLE IF EXISTS ONLY products DROP COLUMN a;", "drop_column:products.a", pg},
+		{"words in a string", "ALTER TABLE products ADD COLUMN a text COMMENT 'change of address, drop it';", "", my},
+		{"words that are names", "ALTER TABLE products ADD COLUMN change text;", "", pg},
+		{"a name with a space", `ALTER TABLE products DROP "a b";`, "unclassified_sql:statement_1", pg},
 		{"after a comma in a string", `ALTER TABLE products COMMENT 'it\'s, x', ENGINE = MEMORY;`, "unclassified_sql:statement_1", my},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

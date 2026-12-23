@@ -429,7 +429,7 @@ func withStatementFindings(driver config.DatabaseDriver, steps []PlanStep, sql s
 	return append(out, found...)
 }
 
-var reAlterTableBody = regexp.MustCompile(`(?is)^\s*ALTER\s+TABLE\s+(?:ONLY\s+)?(?:IF\s+EXISTS\s+)?` + ident + `\s+(.*)$`)
+var reAlterTableBody = regexp.MustCompile(`(?is)^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?` + ident + `\s+(.*)$`)
 
 // splitActions splits an ALTER TABLE body into its comma-separated actions,
 // ignoring commas inside parentheses and quotes.
@@ -476,30 +476,30 @@ type alterAction struct {
 }
 
 var (
-	reActionDrop      = regexp.MustCompile(`(?is)^DROP\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?` + ident + `(?:\s+(?:CASCADE|RESTRICT))?$`)
-	reActionAlter     = regexp.MustCompile(`(?is)^(?:ALTER\s+(?:COLUMN\s+)?|MODIFY\s+(?:COLUMN\s+)?|CHANGE\s+(?:COLUMN\s+)?)` + ident + `(?:\s+(.*))?$`)
-	reActionKeyword   = regexp.MustCompile(`(?is)^DROP\s+(?:CONSTRAINT|INDEX|KEY|PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK)\b`)
-	reActionAlterMeta = regexp.MustCompile(`(?is)^ALTER\s+(?:CONSTRAINT|INDEX)\b`)
+	reActionDrop   = regexp.MustCompile(`(?is)^DROP\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?` + ident + `(?:\s+(?:CASCADE|RESTRICT))?$`)
+	reActionAlter  = regexp.MustCompile(`(?is)^(?:ALTER\s+(?:COLUMN\s+)?|MODIFY\s+(?:COLUMN\s+)?|CHANGE\s+(?:COLUMN\s+)?)` + ident + `(?:\s+(.*))?$`)
+	reActionColumn = regexp.MustCompile(`(?is)^(?:DROP|ALTER|MODIFY|CHANGE)\b`)
 )
 
 // classifyAction reads one ALTER TABLE action. Additive and metadata actions
 // (ADD, RENAME, a dropped constraint or index) are actionOther; one that
 // manifest.ClassifyFor does not recognize either is actionUnknown.
 func classifyAction(driver config.DatabaseDriver, action string) alterAction {
+	ops := manifest.ClassifyFor(string(driver), "ALTER TABLE t "+action)
+	one := len(ops) == 1
 	switch {
-	case reActionKeyword.MatchString(action):
+	case one && ops[0].Safety == manifest.SafetyNonDestructive:
 		return alterAction{kind: actionOther}
 	case reActionDrop.MatchString(action):
 		return alterAction{kind: actionDropColumn, column: unquote(reActionDrop.FindStringSubmatch(action)[1])}
-	case reActionAlter.MatchString(action) && !reActionAlterMeta.MatchString(action):
+	case reActionAlter.MatchString(action):
 		m := reActionAlter.FindStringSubmatch(action)
 		return alterAction{kind: actionAlterColumn, column: unquote(m[1]), rewrite: reTypeUsing.MatchString(stripLiterals(action))}
+	case one && ops[0].Kind != manifest.OpOther && !reActionColumn.MatchString(action):
+		// ADD COLUMN change text: the word is a name there.
+		return alterAction{kind: actionOther}
 	}
-	ops := manifest.ClassifyFor(string(driver), "ALTER TABLE t "+action)
-	if len(ops) != 1 || ops[0].Safety == manifest.SafetyDataLoss {
-		return alterAction{kind: actionUnknown}
-	}
-	return alterAction{kind: actionOther}
+	return alterAction{kind: actionUnknown}
 }
 
 // upsertTable returns the table an overwriting INSERT writes.
