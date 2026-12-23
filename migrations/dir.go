@@ -123,7 +123,7 @@ func ValidateDir(ctx context.Context, opts DirOptions) error {
 		return err
 	}
 	var out bytes.Buffer
-	args := []string{"migrate", "validate", "--dir", "file://" + filepath.ToSlash(dir), "--dev-url", devURL(opts.Driver)}
+	args := []string{"migrate", "validate", "--dir", fileURL(dir), "--dev-url", devURL(opts.Driver)}
 	if err := opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, args, &out, &out); err != nil {
 		text := atlasMessage(out.String())
 		if files, ok := checksumDiagnostic(text); ok {
@@ -152,7 +152,7 @@ func InspectDirAt(ctx context.Context, opts DirOptions, version string) ([]byte,
 		return nil, err
 	}
 	var out, errOut bytes.Buffer
-	url := "file://" + filepath.ToSlash(dir) + "?version=" + version
+	url := fileURL(dir) + "?version=" + version
 	args := []string{"schema", "inspect", "--url", url, "--dev-url", devURL(opts.Driver)}
 	if err := opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, args, &out, &errOut); err != nil {
 		if msg := atlasMessage(errOut.String()); msg != "" {
@@ -227,7 +227,7 @@ func writeAllowDirectives(ctx context.Context, opts Options, absWorkDir, migrati
 			return fmt.Errorf("migrations: record acknowledgements in %s: %w", f, err)
 		}
 	}
-	hashArgs := []string{"migrate", "hash", "--dir", "file://" + filepath.ToSlash(migrationDir)}
+	hashArgs := []string{"migrate", "hash", "--dir", fileURL(migrationDir)}
 	hints := newHintWriter(opts.Stderr)
 	err := opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, hashArgs, io.Discard, hints)
 	hints.Flush()

@@ -22,6 +22,13 @@ version.
 
 ### Fixed
 
+- `gombit db` commands work when the path of the project or of the SQLite
+  database has a space, `#`, `%` or any other character that a URL cannot
+  have. Atlas got the path as it was, and failed or used another one: `/apps/c`
+  for `/apps/c#-apps`, and a database file named `%C3%A9.db` for `é.db`.
+  `gombit new` creates the database in such a directory too, and
+  `gombit doctor` reads the path of a `file:` DSN as SQLite does
+  ([#490](https://github.com/gombit-dev/gombit/issues/490)).
 - `gombit db rollback` and `gombit db seed` run files whose SQL has a `;` that
   does not end a statement: in the body of a trigger or a stored program, after
   a backslash-escaped quote or in a `#` comment on MySQL, in a dollar-quoted

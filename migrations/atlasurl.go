@@ -6,11 +6,13 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/sqlitedsn"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 )
@@ -33,62 +35,56 @@ func AtlasURL(cfg config.DatabaseConfig) (string, error) {
 	}
 }
 
+// atlasSQLitePath matches the paths that Atlas opens after sqlite://. It gives
+// the driver what comes after it, with a path such as "my app.db" encoded, as
+// the name of the file.
+var atlasSQLitePath = regexp.MustCompile(`^[A-Za-z0-9/._~-]*$`)
+
 func sqliteAtlasURL(dsn string) (string, error) {
 	if strings.HasPrefix(dsn, "sqlite://") {
 		return dsn, nil
 	}
-	if strings.HasPrefix(dsn, "file:") {
-		return sqliteFileURIToAtlas(dsn)
-	}
-	// Bare mattn/go-sqlite3 in-memory DSN (":memory:" / ":memory:?params").
-	if rest, ok := memoryDSNParams(dsn); ok {
-		return sqliteMemoryAtlasURL(rest), nil
-	}
-	return "sqlite://" + dsn, nil
-}
-
-// sqliteFileURIToAtlas maps a SQLite file: URI onto Atlas's sqlite:// form.
-// url.Parse is required so file:///abs (three slashes) becomes sqlite:///abs,
-// not sqlite:////abs or sqlite://///abs from a naive "file:" strip (#135).
-func sqliteFileURIToAtlas(dsn string) (string, error) {
-	u, err := url.Parse(dsn)
+	db, err := sqlitedsn.Parse(dsn)
 	if err != nil {
-		var parseErr *url.Error
-		if errors.As(err, &parseErr) {
-			err = parseErr.Err // without the DSN
-		}
-		return "", fmt.Errorf("migrations: sqlite file URI: %w", err)
+		return "", fmt.Errorf("migrations: %w", err)
 	}
-	path := u.Opaque
-	if path == "" {
-		path = u.Path
-	}
+	plain := atlasSQLitePath.MatchString(db.Path)
+	switch {
 	// A ":memory:" target cannot be carried through as the URL authority:
 	// "sqlite://:memory:" has an empty host with a ":memory:" port, which
 	// net/url rejects as an invalid port on Go 1.26+ — and Atlas, which parses
 	// its --url with net/url too, rejects it identically. Emit Atlas's
 	// canonical, well-formed in-memory dev URL (sqlite://file?mode=memory)
 	// instead. See migrations/atlasurl_test.go and Atlas's --dev-url docs.
-	if path == ":memory:" {
-		return sqliteMemoryAtlasURL(u.RawQuery), nil
+	case db.Path == ":memory:":
+		return sqliteMemoryAtlasURL(db.Params), nil
+	case db.Memory && !plain:
+		return "sqlite://file?" + db.Params, nil // Params has the mode=memory
+	case plain:
+		return withQuery("sqlite://"+db.Path, db.Params), nil
 	}
-	if u.RawQuery == "" {
-		return "sqlite://" + path, nil
+	// The driver decodes a file: URI, which Atlas takes after sqlite:// if the
+	// path in it is absolute. SQLite then reads its own parameters too, which
+	// it does not with the URL above. They stay out, for Atlas to run the same
+	// in any directory.
+	path, err := filepath.Abs(db.Path)
+	if err != nil {
+		return "", fmt.Errorf("migrations: resolve the sqlite path: %w", err)
 	}
-	return "sqlite://" + path + "?" + u.RawQuery, nil
+	return withQuery("sqlite://"+sqlitedsn.FileURI(path), sqlitedsn.DriverParams(db.Params)), nil
 }
 
-// memoryDSNParams reports whether dsn is a bare ":memory:" DSN and returns any
-// query string after it (without the "?"). ":memory:?cache=shared" -> "cache=shared".
-func memoryDSNParams(dsn string) (params string, ok bool) {
-	const memory = ":memory:"
-	if dsn == memory {
-		return "", true
+func withQuery(url, query string) string {
+	if query == "" {
+		return url
 	}
-	if rest, found := strings.CutPrefix(dsn, memory+"?"); found {
-		return rest, true
-	}
-	return "", false
+	return url + "?" + query
+}
+
+// fileURL is the file:// URL that Atlas takes for an absolute path. On Windows
+// it has the drive as its host, file://C:/app, and Atlas joins the two.
+func fileURL(path string) string {
+	return "file://" + sqlitedsn.EscapePath(filepath.ToSlash(path))
 }
 
 // sqliteMemoryAtlasURL builds Atlas's canonical in-memory SQLite dev URL,
@@ -101,7 +97,7 @@ func sqliteMemoryAtlasURL(extraQuery string) string {
 	if extraQuery != "" {
 		query += "&" + extraQuery
 	}
-	return "sqlite://file?" + query
+	return withQuery("sqlite://file", query)
 }
 
 // errPostgresDSN and errMySQLDSN are for a DSN that does not split into its
