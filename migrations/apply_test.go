@@ -486,10 +486,10 @@ func TestRollbackRefusesUnderAPartialMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if err := db.Exec("INSERT INTO " + atlasRevisionsTable + " (version, description, type, applied, total) VALUES ('20260103000000', 'c', 2, 1, 2)").Error; err != nil {
+	if err := db.Exec("INSERT INTO " + atlasRevisionsTable + " (version, description, type, applied, total, partial_hashes) VALUES ('20260103000000', 'c', 2, 1, 2, '[\"h1:x\"]')").Error; err != nil {
 		t.Fatal(err)
 	}
-	const want = "20260103000000 failed after 1 of its 2 statements; fix the rest of it and run gombit db migrate"
+	const want = "20260103000000 failed after 1 statement(s); fix the rest of it and run gombit db migrate"
 	if err := Rollback(ctx, opts); err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("Rollback() error = %v, want it to contain %q", err, want)
 	}
@@ -589,17 +589,22 @@ func TestAppliedInAtlas(t *testing.T) {
 	for i, row := range []struct {
 		name           string
 		applied, total int
+		hashes         string
 		want           bool
 	}{
-		{"executed", 3, 3, true},
-		{"failed_partway", 1, 3, false},
-		{"failed_at_once", 0, 1, false},
-		{"baseline_or_set", 0, 0, true},
-		// atlas migrate set leaves the counts, and Atlas runs the rest.
-		{"failed_then_set", 1, 3, false},
+		{"executed", 3, 3, "null", true},
+		{"sql_null", 3, 3, "", true},
+		{"baseline_or_set", 0, 0, "null", true},
+		// Atlas keeps the total of the file it first saw.
+		{"repaired_by_removing", 1, 2, "null", true},
+		{"repaired_by_adding", 3, 2, "null", true},
+		// atlas migrate set leaves both as they are, and Atlas runs the rest.
+		{"failed_partway", 1, 3, `["h1:x"]`, false},
+		{"failed_again_with_more", 2, 2, `["h1:x", "h1:y"]`, false},
+		{"failed_at_once", 0, 1, "null", false},
 	} {
 		version := fmt.Sprint(i + 1)
-		revisions = append(revisions, atlasRevision{Version: version, Applied: row.applied, Total: row.total})
+		revisions = append(revisions, atlasRevision{Version: version, Applied: row.applied, Total: row.total, PartialHashes: []byte(row.hashes)})
 		files = append(files, MigrationFile{Version: version, Name: row.name})
 		if row.want {
 			want = append(want, row.name)
@@ -664,7 +669,8 @@ CREATE TABLE IF NOT EXISTS %s (
   description text,
   type integer NOT NULL,
   applied integer NOT NULL,
-  total integer NOT NULL
+  total integer NOT NULL,
+  partial_hashes json
 )`, atlasRevisionsTable)).Error; err != nil {
 		return err
 	}
@@ -730,5 +736,58 @@ func writeFile(t *testing.T, path string, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// TestCorrectAtlasTotals: Atlas panics on a finished migration whose counts
+// differ, and skips the rest of an unfinished one whose counts are equal.
+func TestCorrectAtlasTotals(t *testing.T) {
+	db, err := database.Open(config.DatabaseConfig{Driver: "sqlite", DSN: filepath.Join(t.TempDir(), "totals.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := correctAtlasTotals(db.DB, nil); err != nil {
+		t.Fatalf("without the table of Atlas: %v", err)
+	}
+	if err := db.Exec("CREATE TABLE " + atlasRevisionsTable + " (version text PRIMARY KEY, applied integer, total integer, partial_hashes json)").Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		name           string
+		applied, total int
+		hashes         any
+		// want is the total after a failed apply, and done after one that
+		// succeeded.
+		want, done int
+	}{
+		{"executed", 2, 2, "null", 2, 2},
+		{"baseline_or_set", 0, 0, nil, 0, 0},
+		{"repaired_by_removing", 1, 2, "null", 1, 1},
+		{"repaired_by_adding", 3, 2, "null", 3, 3},
+		{"failed_partway", 1, 3, `["h1:x"]`, 3, 3},
+		{"failed_again_with_more", 2, 2, `["h1:x", "h1:y"]`, 3, 3},
+		{"failed_at_once", 0, 1, "null", 1, 0},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			if err := db.Exec("DELETE FROM " + atlasRevisionsTable).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec("INSERT INTO "+atlasRevisionsTable+" VALUES ('1', ?, ?, ?)", row.applied, row.total, row.hashes).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range []struct {
+				files []MigrationFile
+				want  int
+			}{{nil, row.want}, {[]MigrationFile{{Version: "1"}}, row.done}} {
+				if err := correctAtlasTotals(db.DB, step.files); err != nil {
+					t.Fatal(err)
+				}
+				got, err := listAtlasRevisions(db.DB)
+				if err != nil || len(got) != 1 || got[0].Total != step.want || got[0].Applied != row.applied {
+					t.Fatalf("done %v: revisions = %+v, %v, want %d of %d", step.files, got, err, row.applied, step.want)
+				}
+			}
+		})
 	}
 }

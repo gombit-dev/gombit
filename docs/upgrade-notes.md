@@ -90,7 +90,9 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   migration `failed after` some of its statements, which can happen on
   MySQL and with `-- atlas:txmode none`, fix the rest of that
   migration and run `gombit db migrate`; until then
-  `gombit db rollback` refuses too.
+  `gombit db rollback` refuses too. The repair may add or remove
+  statements after the ones that ran. If Atlas panics with `index out
+  of range` since such a repair, `gombit db migrate` corrects that.
 
 - The create request `gombit generate` writes refuses a `uint` or `uint64` value of 2^63 or more with a 422; run `gombit generate` to get the bound, and on SQLite look for a row that already holds one. (`generated-uint-upper-bound`, behavior, [#472](https://github.com/gombit-dev/gombit/issues/472))
 

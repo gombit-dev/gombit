@@ -256,7 +256,8 @@ CREATE TABLE IF NOT EXISTS atlas_schema_revisions (
   description text,
   type bigint NOT NULL,
   applied bigint NOT NULL,
-  total bigint NOT NULL
+  total bigint NOT NULL,
+  partial_hashes json
 )`).Error; err != nil {
 		return err
 	}

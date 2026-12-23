@@ -145,12 +145,19 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 		"--allow-dirty",
 	}
 	args = withAtlasRevisionsSchema(opts.Database.Driver, args)
+	if err := correctAtlasTotals(db.DB, nil); err != nil {
+		return err
+	}
 	hints := newHintWriter(opts.Stderr)
 	err = opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, args, opts.Stdout, hints)
 	hints.Flush()
 	if err != nil {
 		err = fmt.Errorf("migrations: atlas migrate apply: %w", err)
-		rec, recordErr := recordApplied(db.DB, pending, opts.now().UTC())
+		recordErr := correctAtlasTotals(db.DB, nil)
+		var rec record
+		if recordErr == nil {
+			rec, recordErr = recordApplied(db.DB, pending, opts.now().UTC())
+		}
 		if recordErr != nil {
 			return fmt.Errorf("%w; what is applied is not recorded in %s: %w", err, revisionsTable, recordErr)
 		}
@@ -160,6 +167,9 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 		return err
 	}
 
+	if err := correctAtlasTotals(db.DB, pending); err != nil {
+		return err
+	}
 	rec, err := recordApplied(db.DB, pending, opts.now().UTC())
 	if err != nil {
 		return err

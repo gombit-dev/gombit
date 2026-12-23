@@ -254,30 +254,86 @@ func deleteAtlasRevisions(db *gorm.DB, versions []string) error {
 }
 
 // atlasRevision is the part of an atlas_schema_revisions row that says how
-// much of a migration ran: Applied of its Total statements. Both are 0 for a
-// version `atlas migrate set` or a baseline marked applied.
+// much of a migration ran.
 //
 // A migration that failed partway outside a transaction keeps a row: always on
 // MySQL, which commits DDL as it goes, and elsewhere for a file with
 // `-- atlas:txmode none`. Atlas runs the rest of it on the next apply,
-// also after `atlas migrate set`, which leaves the counts of such a row alone.
+// also after `atlas migrate set`.
 type atlasRevision struct {
 	Version string
+	// Applied is how many statements ran, and Total how many the file had
+	// when Atlas first ran it: a repair that adds or removes one leaves Total
+	// as it was. Both are 0 for a baseline and a version marked by `atlas
+	// migrate set`.
 	Applied int
 	Total   int
+	// PartialHashes is a JSON list of the statements that ran, which Atlas
+	// clears when the file is finished.
+	PartialHashes []byte
 }
 
-func (r atlasRevision) partial() bool { return r.Applied < r.Total }
+// partial reports whether a part of the migration is still to run. The counts
+// alone do not say: see Total.
+func (r atlasRevision) partial() bool {
+	return r.ran() || r.Applied == 0 && r.Total > 0
+}
+
+// ran reports whether a part of the migration ran, and only a part.
+func (r atlasRevision) ran() bool {
+	switch strings.TrimSpace(string(r.PartialHashes)) {
+	case "", "null", "[]":
+		return false
+	}
+	return true
+}
 
 func listAtlasRevisions(db *gorm.DB) ([]atlasRevision, error) {
 	if db == nil || !db.Migrator().HasTable(atlasRevisionsTable) {
 		return nil, nil
 	}
 	var revisions []atlasRevision
-	if err := db.Table(atlasRevisionsTable).Select("version", "applied", "total").Order("version asc").Find(&revisions).Error; err != nil {
+	if err := db.Table(atlasRevisionsTable).Select("version", "applied", "total", "partial_hashes").Order("version asc").Find(&revisions).Error; err != nil {
 		return nil, fmt.Errorf("migrations: list atlas revisions: %w", err)
 	}
 	return revisions, nil
+}
+
+// correctAtlasTotals makes Total agree with what is left of each migration.
+// Atlas goes by the counts, so after a repair that changed the number of
+// statements it panics on a finished migration whose counts differ, and skips
+// the rest of an unfinished one whose counts happen to be equal.
+//
+// done are migrations known to be finished, because Atlas ran them and
+// succeeded. One that was repaired by removing all it had is only known so.
+func correctAtlasTotals(db *gorm.DB, done []MigrationFile) error {
+	revisions, err := listAtlasRevisions(db)
+	if err != nil {
+		return err
+	}
+	finished := make(map[string]bool, len(done))
+	for _, file := range done {
+		finished[file.Version] = true
+	}
+	for _, rev := range revisions {
+		total := rev.Total
+		switch {
+		case rev.ran() && rev.Applied == rev.Total:
+			total = rev.Applied + 1
+		case !rev.partial(), !rev.ran() && finished[rev.Version]:
+			total = rev.Applied
+		}
+		if total == rev.Total {
+			continue
+		}
+		// Only the row as it was read: another run may be at work on it.
+		if err := db.Table(atlasRevisionsTable).
+			Where("version = ? AND applied = ? AND total = ?", rev.Version, rev.Applied, rev.Total).
+			UpdateColumn("total", total).Error; err != nil {
+			return fmt.Errorf("migrations: correct the atlas revision of %s: %w", rev.Version, err)
+		}
+	}
+	return nil
 }
 
 // appliedInAtlas is the files Atlas has applied, all of each.
@@ -321,7 +377,7 @@ func ledgerBehind(db *gorm.DB, files []MigrationFile, recorded []Revision) error
 	}
 	for _, rev := range revisions {
 		if _, ok := inLedger[rev.Version]; !ok && rev.partial() {
-			return fmt.Errorf("%w: %s failed after %d of its %d statements; fix the rest of it and run gombit db migrate", errLedgerBehind, rev.Version, rev.Applied, rev.Total)
+			return fmt.Errorf("%w: %s failed after %d statement(s); fix the rest of it and run gombit db migrate", errLedgerBehind, rev.Version, rev.Applied)
 		}
 	}
 	return nil

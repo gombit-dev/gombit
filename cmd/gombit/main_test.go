@@ -790,7 +790,8 @@ try:
           description TEXT,
           type INTEGER NOT NULL,
           applied INTEGER NOT NULL,
-          total INTEGER NOT NULL
+          total INTEGER NOT NULL,
+          partial_hashes JSON
         )
         """
     )

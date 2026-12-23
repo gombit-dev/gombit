@@ -2043,7 +2043,9 @@ releases:
           migration `failed after` some of its statements, which can happen on
           MySQL and with `-- atlas:txmode none`, fix the rest of that
           migration and run `gombit db migrate`; until then
-          `gombit db rollback` refuses too.
+          `gombit db rollback` refuses too. The repair may add or remove
+          statements after the ones that ran. If Atlas panics with `index out
+          of range` since such a repair, `gombit db migrate` corrects that.
         refs: [481]
 
       - id: make-resource-ignores-handwritten-list-pages

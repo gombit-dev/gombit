@@ -481,6 +481,10 @@ gombit db rollback [--dir database/migrations] [--atlas-bin atlas]
    `atlas_schema_revisions` has as applied, with all their statements run
    (`version`, `name`, `batch`, `applied_at`; no checksum; D4). This keeps the
    Gombit ledger aligned with Atlas when the two previously diverged.
+   Before and after apply, it also corrects `total` in `atlas_schema_revisions`
+   for a migration that was repaired with more or fewer statements than it had:
+   Atlas keeps the old number, and then crashes on the next apply or skips the
+   rest of the migration.
 
 When a migration fails, the ones before it stay applied. They are recorded as a
 batch, and the command exits non-zero. The failing migration is not recorded:
@@ -489,8 +493,9 @@ batch, and the command exits non-zero. The failing migration is not recorded:
   PostgreSQL, nothing of it is applied. Fix it and migrate again, or run
   `gombit db rollback` to roll back the ones before it.
 - On MySQL, and in a file with `-- atlas:txmode none`, the statements before
-  the failing one stay applied, and Atlas continues after them. Fix the rest of
-  the migration, run `gombit db hash` and migrate again. `gombit db rollback`
+  the failing one stay applied, and Atlas continues after them. Leave those as
+  they are, fix the rest of the migration (you can also add or remove
+  statements there), run `gombit db hash` and migrate again. `gombit db rollback`
   refuses until then: Atlas would not apply an earlier migration again under
   one that is half applied. `atlas migrate set` does not finish it.
 
