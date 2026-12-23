@@ -12,6 +12,26 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- A model's `Validate` sees the row as `Updates` and `Update` leave it, so an update that used to commit an invalid value is refused; an update through `db.Model(&T{}).Where(...)` now reads the rows it matches. (`validate-sees-the-update`, behavior, [#487](https://github.com/gombit-dev/gombit/issues/487))
+
+  `db.Model(&row).Updates(...)` and `.Update(col, val)` ran `Validate`
+  on the row as loaded, and an update through an empty model ran it on
+  that empty model. Both now run it on the row with the new values, so
+  expect a `*database.ValidationError` (a 422 through
+  `MapPersistError`) from code that wrote values `Validate` refuses,
+  and from an update of a stored row that is already invalid in
+  another column. Find and repair such rows before upgrading.
+
+  For a model with `Validate`, `db.Model(&T{}).Where(...).Update(...)`
+  first reads the rows it matches, with `FOR UPDATE` on PostgreSQL and
+  MySQL. If a bulk update of many rows can't afford it, run it as SQL
+  with `db.Exec`, which has no hooks. A model passed with its key and
+  only some of its other fields is validated as it is: pass the whole
+  row or only the key.
+
+  A column set to an SQL expression (`gorm.Expr`) still shows its old
+  value to `Validate`.
+
 - `gombit make resource` refuses a resource whose table the framework owns, such as `User` (auth's `users`), or whose `many_to_many` field makes such a join table. (`resource-framework-table-collision`, cli, [#468](https://github.com/gombit-dev/gombit/issues/468))
 
   An app with such a resource used to build with the framework's
