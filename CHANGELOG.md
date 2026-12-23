@@ -26,6 +26,13 @@ version.
   using one of its attempts. The attempt was counted although the handler never
   ran, so deploys could use up `MaxAttempts` of a waiting job
   ([#495](https://github.com/gombit-dev/gombit/issues/495)).
+- `gombit db` commands work when the path of the project or of the SQLite
+  database has a space, `#`, `%` or any other character that a URL cannot
+  have. Atlas got the path as it was, and failed or used another one: `/apps/c`
+  for `/apps/c#-apps`, and a database file named `%C3%A9.db` for `é.db`.
+  `gombit new` creates the database in such a directory too, and
+  `gombit doctor` reads the path of a `file:` DSN as SQLite does
+  ([#490](https://github.com/gombit-dev/gombit/issues/490)).
 - On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with
   transaction statements (`BEGIN`, `COMMIT`, `ROLLBACK`, ...) before it runs any
   SQL. The file's `COMMIT` ended the transaction of the whole rollback, so when

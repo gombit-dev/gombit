@@ -101,7 +101,7 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		"--url",
 		atlasURL,
 		"--dir",
-		"file://" + filepath.ToSlash(migrationDir),
+		fileURL(migrationDir),
 	}
 	args = withAtlasRevisionsSchema(schema, args)
 	hints := newHintWriter(opts.Stderr)

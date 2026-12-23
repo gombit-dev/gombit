@@ -706,6 +706,17 @@ those are refused. A DSN the driver cannot read is refused by `migrate`,
 since any part of it may be the password. SQLite `file:///abs/path` maps to
 `sqlite:///abs/path` (three slashes), not four.
 
+The project and the SQLite database can be in any directory, such as
+`My Projects` or `c#-apps`: Gombit encodes the paths for Atlas. In the DSN,
+SQLite reads a plain path as it is, up to a `?`, and a `file:` DSN as a URI, so
+write `%23` for a `#`, `%3F` for a `?` and `%25` for a `%` that two hex digits
+follow:
+
+```shell
+GOMBIT_DATABASE_DSN="/home/me/c#-apps/gombit.db?_fk=1"
+GOMBIT_DATABASE_DSN="file:/home/me/c%23-apps/gombit.db?cache=shared&_fk=1"
+```
+
 ## Model Registration
 
 M2-1 keeps model enumeration explicit: pass feature package models from

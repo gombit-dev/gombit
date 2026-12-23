@@ -307,6 +307,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - A job that a stopping worker reserved but did not start goes back to its queue without using one of its attempts. (`handed-back-job-keeps-its-attempts`, behavior, [#495](https://github.com/gombit-dev/gombit/issues/495))
 
+- `gombit db` commands work when the path of the project or of the SQLite database has a space, `#`, `%` or another character that a URL cannot have. (`special-characters-in-paths`, cli, [#490](https://github.com/gombit-dev/gombit/issues/490))
+
 - Generated docs tell apps to edit `.env` and not to copy `.env.example` over the per-project JWT secret. (`config-readme-no-env-example-copy`, scaffold, [#742](https://github.com/gombit-dev/gombit/issues/742))
 
   The root README already warned against that copy after #126; the

@@ -27,7 +27,7 @@ func Hash(ctx context.Context, opts ApplyOptions) error {
 	if err != nil {
 		return fmt.Errorf("migrations: resolve work dir: %w", err)
 	}
-	args := []string{"migrate", "hash", "--dir", "file://" + filepath.ToSlash(migrationDir)}
+	args := []string{"migrate", "hash", "--dir", fileURL(migrationDir)}
 	hints := newHintWriter(opts.Stderr)
 	err = opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, args, opts.Stdout, hints)
 	hints.Flush()

@@ -221,7 +221,7 @@ func makeRenameMigration(ctx context.Context, opts Options) error {
 
 	// atlas.sum must include the new file or `atlas migrate apply` refuses it as a
 	// checksum mismatch. `atlas migrate hash` is Atlas Community Edition (ADR-012).
-	hashArgs := []string{"migrate", "hash", "--dir", "file://" + filepath.ToSlash(migrationDir)}
+	hashArgs := []string{"migrate", "hash", "--dir", fileURL(migrationDir)}
 	hints := newHintWriter(opts.Stderr)
 	hashErr := opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, hashArgs, hints, hints)
 	hints.Flush()

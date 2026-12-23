@@ -1940,6 +1940,12 @@ releases:
         summary: "A job that a stopping worker reserved but did not start goes back to its queue without using one of its attempts."
         refs: [495]
 
+      - id: special-characters-in-paths
+        kind: informational
+        area: cli
+        summary: "`gombit db` commands work when the path of the project or of the SQLite database has a space, `#`, `%` or another character that a URL cannot have."
+        refs: [490]
+
       - id: down-files-without-transactions
         kind: manual
         area: cli
