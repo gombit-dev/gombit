@@ -73,6 +73,10 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		return fmt.Errorf("migrations: write status: %w", err)
 	}
 
+	schema, err := ledgerSchema(db.DB, opts.Database.Driver)
+	if err != nil {
+		return err
+	}
 	absWorkDir, err := filepath.Abs(opts.WorkDir)
 	if err != nil {
 		return fmt.Errorf("migrations: resolve work dir: %w", err)
@@ -87,7 +91,7 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		"--dir",
 		"file://" + filepath.ToSlash(migrationDir),
 	}
-	args = withAtlasRevisionsSchema(opts.Database.Driver, args)
+	args = withAtlasRevisionsSchema(schema, args)
 	hints := newHintWriter(opts.Stderr)
 	runErr := opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, args, opts.Stdout, hints)
 	hints.Flush()

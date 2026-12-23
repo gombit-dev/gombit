@@ -2146,6 +2146,22 @@ releases:
           imports keeps working, and can be re-run.
         refs: [469]
 
+      - id: migrate-with-search-path
+        kind: manual
+        area: cli
+        summary: "`gombit db migrate` works with a PostgreSQL `search_path`: `atlas_schema_revisions` is in the app's schema, not always in `public`. A database where it failed before needs that table moved once."
+        details: |
+          Only for an app whose DSN or role sets a `search_path` to another
+          schema than `public`. There, `gombit db migrate` applied the
+          migrations and then failed on every run, and left
+          `public.atlas_schema_revisions` behind. It now stops before
+          applying anything and prints the statement that moves the table to
+          the schema of the app: run it if that is where the migrations ran,
+          then run `gombit db migrate` again to record them. Where several
+          schemas shared the table, move it to the one that has the tables
+          of the migrations. The others start with a history of their own.
+        refs: [482]
+
       - id: make-resource-escapes-tag-backslashes
         kind: manual
         area: scaffold
