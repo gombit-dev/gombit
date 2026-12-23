@@ -12,6 +12,7 @@ import (
 
 	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/database"
+	"github.com/gombit-dev/gombit/internal/sqlscan"
 )
 
 const defaultSeedDir = "database/seeds"
@@ -62,8 +63,8 @@ func resolveSeedDir(opts SeedOptions) (string, error) {
 //
 // Missing or empty seed directories succeed with "No seed files.". Non-.sql entries
 // and nested subdirectories are skipped with a warning on stderr. Each file may
-// contain multiple statements separated by `;`; statements are executed in order
-// and execution stops on the first SQL error.
+// contain multiple statements, split by sqlscan.Split; statements are executed
+// in order and execution stops on the first SQL error.
 func Seed(ctx context.Context, opts SeedOptions) error {
 	if ctx == nil {
 		return errors.New("migrations: nil context")
@@ -107,7 +108,7 @@ func Seed(ctx context.Context, opts SeedOptions) error {
 		if sqlText == "" {
 			return fmt.Errorf("migrations: seed %s is empty", filepath.Base(path))
 		}
-		stmts := splitSQLStatements(sqlText)
+		stmts := sqlscan.Split(sqlscan.Dialect(opts.Database.Driver), sqlText)
 		if len(stmts) == 0 {
 			return fmt.Errorf("migrations: seed %s has no executable statements", filepath.Base(path))
 		}
@@ -161,112 +162,4 @@ func warnSkippedSeedDirs(stderr io.Writer, skippedDirs []string) {
 	for _, name := range skippedDirs {
 		_, _ = fmt.Fprintf(stderr, "migrations: warning: skipping nested seed directory %s (flat directory only)\n", name)
 	}
-}
-
-// splitSQLStatements splits SQL on semicolons outside quotes and comments.
-// Empty / comment-only fragments are dropped.
-//
-// v0.1 known limits: MySQL backtick identifiers and PostgreSQL dollar-quoted
-// strings are not treated as quoted regions, so a ';' inside them can mis-split.
-func splitSQLStatements(sql string) []string {
-	var (
-		stmts                                             []string
-		current                                           strings.Builder
-		inSingle, inDouble, inLineComment, inBlockComment bool
-	)
-
-	runes := []rune(sql)
-	for i := 0; i < len(runes); i++ {
-		r := runes[i]
-		next := rune(0)
-		if i+1 < len(runes) {
-			next = runes[i+1]
-		}
-
-		switch {
-		case inLineComment:
-			current.WriteRune(r)
-			if r == '\n' {
-				inLineComment = false
-			}
-		case inBlockComment:
-			current.WriteRune(r)
-			if r == '*' && next == '/' {
-				current.WriteRune(next)
-				i++
-				inBlockComment = false
-			}
-		case inSingle:
-			current.WriteRune(r)
-			if r == '\'' {
-				// SQL escaped quote: ''
-				if next == '\'' {
-					current.WriteRune(next)
-					i++
-					continue
-				}
-				inSingle = false
-			}
-		case inDouble:
-			current.WriteRune(r)
-			if r == '"' {
-				if next == '"' {
-					current.WriteRune(next)
-					i++
-					continue
-				}
-				inDouble = false
-			}
-		case r == '-' && next == '-':
-			current.WriteRune(r)
-			current.WriteRune(next)
-			i++
-			inLineComment = true
-		case r == '/' && next == '*':
-			current.WriteRune(r)
-			current.WriteRune(next)
-			i++
-			inBlockComment = true
-		case r == '\'':
-			current.WriteRune(r)
-			inSingle = true
-		case r == '"':
-			current.WriteRune(r)
-			inDouble = true
-		case r == ';':
-			if stmt := strings.TrimSpace(current.String()); stmt != "" && !isSQLCommentOnly(stmt) {
-				stmts = append(stmts, stmt)
-			}
-			current.Reset()
-		default:
-			current.WriteRune(r)
-		}
-	}
-	if stmt := strings.TrimSpace(current.String()); stmt != "" && !isSQLCommentOnly(stmt) {
-		stmts = append(stmts, stmt)
-	}
-	return stmts
-}
-
-func isSQLCommentOnly(stmt string) bool {
-	remaining := strings.TrimSpace(stmt)
-	for remaining != "" {
-		if strings.HasPrefix(remaining, "--") {
-			if idx := strings.IndexByte(remaining, '\n'); idx >= 0 {
-				remaining = strings.TrimSpace(remaining[idx+1:])
-				continue
-			}
-			return true
-		}
-		if strings.HasPrefix(remaining, "/*") {
-			end := strings.Index(remaining, "*/")
-			if end < 0 {
-				return true
-			}
-			remaining = strings.TrimSpace(remaining[end+2:])
-			continue
-		}
-		return false
-	}
-	return true
 }

@@ -1934,6 +1934,12 @@ releases:
   - version: unreleased
     changes:
 
+      - id: seed-and-rollback-compound-sql
+        kind: informational
+        area: cli
+        summary: "`gombit db rollback` and `gombit db seed` split a file by the quoting rules of its database and keep the bodies of triggers and stored programs whole; a file can set another delimiter with `-- atlas:delimiter` or `DELIMITER`. MySQL's `/*! ... */` statements, as `mysqldump` writes them, are no longer skipped."
+        refs: [488]
+
       - id: validate-sees-the-update
         kind: manual
         area: behavior
