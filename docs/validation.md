@@ -77,13 +77,18 @@ changed by validation.
 
 In the last form the model is not the row, so the framework first reads the
 rows, in the update's transaction and with `FOR UPDATE` on PostgreSQL and
-MySQL. An update of many rows therefore reads them all, 500 at a time, and one
-invalid row refuses the whole update. Models without `Validate` are not read.
+MySQL (on SQLite, after taking its write lock). An update of many rows
+therefore reads them all, 500 at a time, and one invalid row refuses the whole
+update. Models without `Validate` are not read.
 
-Two things to know:
+Three things to know:
 
 - A model with its key and any other field set counts as loaded, and is
   validated as it is. Pass the whole row or only its key, not a part of it.
+- Group an `Or` in its own `Where` when the model has a key:
+  `tx.Model(&row).Where(tx.Where("a = ?", 1).Or("b = ?", 2))`. GORM adds the key
+  to the last condition of an ungrouped `a OR b`, so the update also changes
+  rows that match only `a`, and those are not validated.
 - The result of an SQL expression, such as
   `Update("stock", gorm.Expr("stock - ?", n))`, isn't known before the
   statement runs, so `Validate` sees that column's old value. Use a `CHECK`

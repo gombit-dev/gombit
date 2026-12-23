@@ -208,6 +208,9 @@ func validateStoredRows(db *gorm.DB) error {
 		lock.Table = clause.Table{Name: stmt.Table[strings.LastIndex(stmt.Table, ".")+1:]}
 		q = q.Clauses(from, clause.Select{Expression: clause.Expr{SQL: "?.*", Vars: []any{lock.Table}}})
 	}
+	if err := lockSQLite(q, stmt.Schema); err != nil {
+		return err
+	}
 	q = q.Clauses(lock)
 
 	rows := reflect.New(reflect.SliceOf(stmt.Schema.ModelType))
@@ -228,6 +231,25 @@ func validateStoredRows(db *gorm.DB) error {
 		return err
 	}
 	return validate(nil, 0)
+}
+
+// lockSQLite takes SQLite's write lock for the transaction of q, a query on
+// model, by an update of no row. SQLite has no FOR UPDATE, and refuses at once,
+// whatever its busy timeout, the write of a transaction that has read when
+// another connection wrote in between.
+func lockSQLite(q *gorm.DB, model *schema.Schema) error {
+	if q.Name() != "sqlite" {
+		return nil
+	}
+	for _, name := range model.DBNames {
+		if !model.FieldsByDBName[name].Updatable {
+			continue
+		}
+		column := clause.Column{Name: name}
+		return q.Session(&gorm.Session{}).
+			Exec("UPDATE ? SET ? = ? WHERE 0", clause.Table{Name: clause.CurrentTable}, column, column).Error
+	}
+	return nil
 }
 
 // primaryKeyConditions are the conditions GORM adds to an update for the keys

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/gombit-dev/gombit/config"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -296,5 +298,45 @@ func TestNilEmbeddedPointerIsLeftNil(t *testing.T) {
 	}
 	if err := db.Model(&row).Updates(labelRow{Name: "b"}).Error; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestValidateUpdateWaitsForSQLiteWriters: an update that reads its rows first
+// waits for another connection's write, as any update does. A transaction that
+// read before that write could not write after it.
+func TestValidateUpdateWaitsForSQLiteWriters(t *testing.T) {
+	dsn := "file:" + filepath.Join(t.TempDir(), "app.db") + "?_journal_mode=WAL&_busy_timeout=30000"
+	var handles [2]*DB
+	for i := range handles {
+		db, err := Open(config.DatabaseConfig{Driver: config.DatabaseDriverSQLite, DSN: dsn})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		handles[i] = db
+	}
+	if err := handles[0].AutoMigrate(&pairRow{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := handles[0].Create(&pairRow{Left: 1, Right: 1, Price: 9}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	errs := make(chan error, len(handles))
+	for _, db := range handles {
+		go func() {
+			for i := range 100 {
+				if err := db.Model(&pairRow{}).Where("price > ?", 0).Update("price", 10+i).Error; err != nil {
+					errs <- fmt.Errorf("update %d: %w", i, err)
+					return
+				}
+			}
+			errs <- nil
+		}()
+	}
+	for range handles {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
 	}
 }
