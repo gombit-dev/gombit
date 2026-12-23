@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/sqlscan"
 	"gorm.io/gorm"
 )
 
@@ -118,7 +119,7 @@ func Rollback(ctx context.Context, opts ApplyOptions) error {
 		// Split like Seed does: go-sql-driver/mysql rejects a multi-statement
 		// string in one Exec unless the DSN opts in with multiStatements=true,
 		// which no gombit-generated or documented MySQL DSN does.
-		stmts := splitSQLStatements(sqlText)
+		stmts := sqlscan.Split(sqlscan.Dialect(opts.Database.Driver), sqlText)
 		if len(stmts) == 0 {
 			return rollbackFail(tx, useTx, versions, file.DownPath, errors.New("down migration has no executable statements"), "execute")
 		}

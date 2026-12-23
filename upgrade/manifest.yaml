@@ -1934,6 +1934,12 @@ releases:
   - version: unreleased
     changes:
 
+      - id: seed-and-rollback-compound-sql
+        kind: informational
+        area: cli
+        summary: "`gombit db rollback` and `gombit db seed` split a file by the quoting rules of its database and keep the bodies of triggers and stored programs whole; a file can set another delimiter with `-- atlas:delimiter` or `DELIMITER`."
+        refs: [488]
+
       - id: resource-ui-preset-yaml
         kind: informational
         area: cli

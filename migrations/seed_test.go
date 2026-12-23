@@ -134,55 +134,6 @@ INSERT INTO widgets (id, name) VALUES (3, 'gamma');
 	}
 }
 
-func TestSplitSQLStatements(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		sql  string
-		want []string
-	}{
-		{
-			name: "two inserts",
-			sql:  "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2);",
-			want: []string{"INSERT INTO t VALUES (1)", "INSERT INTO t VALUES (2)"},
-		},
-		{
-			name: "semicolon inside string",
-			sql:  "INSERT INTO t VALUES ('a;b'); INSERT INTO t VALUES (2)",
-			want: []string{"INSERT INTO t VALUES ('a;b')", "INSERT INTO t VALUES (2)"},
-		},
-		{
-			name: "escaped quote",
-			sql:  "INSERT INTO t VALUES ('it''s;ok');",
-			want: []string{"INSERT INTO t VALUES ('it''s;ok')"},
-		},
-		{
-			name: "line comment with semicolon",
-			sql:  "INSERT INTO t VALUES (1); -- skip; me\nINSERT INTO t VALUES (2);",
-			want: []string{"INSERT INTO t VALUES (1)", "-- skip; me\nINSERT INTO t VALUES (2)"},
-		},
-		{
-			name: "comment only",
-			sql:  "-- just a comment\n/* also comment */",
-			want: nil,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := splitSQLStatements(tt.sql)
-			if len(got) != len(tt.want) {
-				t.Fatalf("len = %d (%#v), want %d (%#v)", len(got), got, len(tt.want), tt.want)
-			}
-			for i := range got {
-				if got[i] != tt.want[i] {
-					t.Fatalf("stmt[%d] = %q, want %q", i, got[i], tt.want[i])
-				}
-			}
-		})
-	}
-}
-
 func TestDropSchemaRemovesTables(t *testing.T) {
 	workDir := t.TempDir()
 	dsn := "file:" + filepath.Join(workDir, "app.db") + "?cache=shared&_fk=1"

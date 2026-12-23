@@ -575,6 +575,27 @@ database/migrations/downs/20260101000000_create_products.down.sql
 If any down file in the latest batch is missing, rollback fails before
 executing any down SQL. Migrate does not require downs.
 
+### How files are split
+
+`gombit db rollback` and `gombit db seed` execute a file one statement at a
+time. A `;` ends a statement unless it is in:
+
+- a string, a quoted name or a comment, by the rules of the configured database:
+  backslash escapes and `#` comments on MySQL, `E'...'`, `$tag$...$tag$` and
+  nested comments on PostgreSQL;
+- the `BEGIN ... END` body of a trigger, procedure, function or event, or
+  MySQL's `IF`, `CASE`, `LOOP`, `WHILE` and `REPEAT` in one;
+- parentheses on PostgreSQL, as in the commands of a `CREATE RULE`.
+
+For SQL this doesn't cover, set another delimiter, as in an up migration: with
+a `DELIMITER //` line, or with a first line such as
+
+```sql
+-- atlas:delimiter \n\n\n
+```
+
+which splits the file only at two blank lines. A `;` then ends nothing.
+
 ## Seed / Reset
 
 M2-3 adds seeders and a destructive development reset. Both commands read the
@@ -593,14 +614,9 @@ lexical order. Nested subdirectories and non-`.sql` files are skipped with a
 warning on stderr. A missing or empty seed directory prints `No seed files.` and
 exits successfully.
 
-Each seed file may contain multiple SQL statements separated by `;`. Gombit
-splits on semicolons outside single/double quotes and `--` / `/* */` comments,
-then executes statements in order (so multi-`INSERT` files work without relying
-on driver multi-statement support). **Known limit (v0.1):** the splitter does
-not treat MySQL backtick identifiers (`` `ident` ``) or PostgreSQL dollar-quoted
-strings (`$tag$...$tag$`) as quoted regions — a `;` inside those forms can
-mis-split. Prefer one statement per file, or avoid semicolons inside backticks /
-dollar-quotes, until the splitter is extended.
+Each seed file may contain multiple SQL statements, which are executed in order
+(so multi-`INSERT` files work without relying on driver multi-statement
+support). See [How files are split](#how-files-are-split).
 
 Seed files are application-owned SQL. Keep them idempotent if you plan to run
 `seed` more than once against the same database; Gombit does not wrap seeds in a

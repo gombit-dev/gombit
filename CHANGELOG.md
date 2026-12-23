@@ -22,6 +22,14 @@ version.
 
 ### Fixed
 
+- `gombit db rollback` and `gombit db seed` run files whose SQL has a `;` that
+  does not end a statement: in the body of a trigger or a stored program, after
+  a backslash-escaped quote or in a `#` comment on MySQL, in a dollar-quoted
+  string, an `E'...'` string or a nested comment on PostgreSQL, and in a
+  backtick-quoted name. They cut the statement there, and the database refused
+  it. A file can also set its delimiter, with `-- atlas:delimiter` or
+  `DELIMITER`, as an up migration can
+  ([#488](https://github.com/gombit-dev/gombit/issues/488)).
 - Huma-registered root-API operations now use the framework's 8MiB default
   body limit instead of Huma's 1MiB default, and Huma-generated 413 responses
   use `payload_too_large`
