@@ -546,13 +546,21 @@ command is outside Atlas Community Edition).
    then.
 2. Loads the highest `batch` from `framework_migrations`.
 3. Requires a companion down file for every version in that batch (missing
-   downs fail before any SQL runs; migrate does not require downs).
+   downs fail before any SQL runs; migrate does not require downs), with at
+   least one statement in it.
 4. Executes those down files in reverse version order.
 5. Deletes matching rows from `framework_migrations` and
    `atlas_schema_revisions` so a later `gombit db migrate` can re-apply.
 
 On SQLite and PostgreSQL, downs and revision deletes run in one transaction:
 a mid-batch failure aborts the transaction and leaves revision rows unchanged.
+A down file must not have a transaction of its own there: its `COMMIT` would make
+a part of the rollback permanent. If one has `BEGIN`, `START TRANSACTION`,
+`COMMIT`, `END`, `ABORT`, `ROLLBACK` or `PREPARE TRANSACTION`, the rollback is
+refused before any SQL runs. Savepoints are fine. What cannot run in a
+transaction, such as PostgreSQL's `DROP INDEX CONCURRENTLY`, cannot be in a down
+file; run it by hand.
+
 MySQL DDL often auto-commits, so a mid-batch failure can leave the schema
 partially rolled back while revision rows remain; the error lists completed
 downs and revision rows are only removed after every down succeeds.

@@ -127,7 +127,8 @@ type failedMigrate struct {
 	directive string
 }
 
-func newFailedMigrate(t *testing.T, directive, bad string) *failedMigrate {
+// newMigrate is an empty database and migration directory.
+func newMigrate(t *testing.T) *failedMigrate {
 	t.Helper()
 	cfg := databaseConfig(t)
 	output := new(bytes.Buffer)
@@ -138,7 +139,7 @@ func newFailedMigrate(t *testing.T, directive, bad string) *failedMigrate {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	h := &failedMigrate{t: t, ctx: context.Background(), db: db, output: output, directive: directive, opts: migrations.ApplyOptions{
+	return &failedMigrate{t: t, ctx: context.Background(), db: db, output: output, opts: migrations.ApplyOptions{
 		WorkDir:      t.TempDir(),
 		MigrationDir: "database/migrations",
 		AtlasBinary:  findAtlas(t),
@@ -146,6 +147,12 @@ func newFailedMigrate(t *testing.T, directive, bad string) *failedMigrate {
 		Stdout:       output,
 		Stderr:       output,
 	}}
+}
+
+func newFailedMigrate(t *testing.T, directive, bad string) *failedMigrate {
+	t.Helper()
+	h := newMigrate(t)
+	h.directive = directive
 	h.write(map[string]string{
 		"20260101000000_a.sql":            "CREATE TABLE failed_a (id integer PRIMARY KEY);\n",
 		"downs/20260101000000_a.down.sql": "DROP TABLE failed_a;\n",

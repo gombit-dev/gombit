@@ -12,6 +12,18 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with `BEGIN`, `COMMIT`, `ROLLBACK` or another transaction statement; remove them. (`down-files-without-transactions`, cli, [#489](https://github.com/gombit-dev/gombit/issues/489))
+
+  The rollback runs the whole batch in one transaction, and a `COMMIT`
+  in a down file made a part of it permanent. Look for these statements
+  in `database/migrations/downs` and delete them: the file is atomic
+  without them. Savepoints can stay.
+
+  A down file that used `COMMIT` to run something outside a transaction,
+  such as PostgreSQL's `DROP INDEX CONCURRENTLY`, no longer works. Use
+  the form that can run in a transaction (`DROP INDEX`), or run the
+  statement by hand.
+
 - A model's `Validate` sees the row as `Updates` and `Update` leave it, so an update that used to commit an invalid value is refused; an update through `db.Model(&T{}).Where(...)` now reads the rows it matches. (`validate-sees-the-update`, behavior, [#487](https://github.com/gombit-dev/gombit/issues/487))
 
   `db.Model(&row).Updates(...)` and `.Update(col, val)` ran `Validate`
