@@ -283,7 +283,7 @@ func goexeProbeCommand(t *testing.T, goexe string) *exec.Cmd {
 	if err != nil {
 		t.Fatalf("os.Executable(): %v", err)
 	}
-	cmd := exec.Command(executable, "-test.run=^TestGoexeProbeHelperProcess$")
+	cmd := exec.Command(executable, "-test.run=^TestGoexeProbeHelperProcess$") // #nosec G204 -- starts this test binary's own helper process
 	cmd.Env = append(os.Environ(), "GO_WANT_GOEXE_HELPER=1", "GOEXE_VALUE="+goexe)
 	return cmd
 }
