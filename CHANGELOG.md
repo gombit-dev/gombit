@@ -30,6 +30,13 @@ version.
   stops the worker, gives its jobs `GOMBIT_SHUTDOWN_TIMEOUT` to finish, as it
   does requests, and then runs the stop hooks
   ([#492](https://github.com/gombit-dev/gombit/issues/492)).
+- On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with
+  transaction statements (`BEGIN`, `COMMIT`, `ROLLBACK`, ...) before it runs any
+  SQL. The file's `COMMIT` ended the transaction of the whole rollback, so when
+  a later down file failed, a part of the rollback was permanent and the error
+  said it was aborted. An empty down file is also refused before any SQL runs,
+  and the error no longer says that the transaction was aborted when aborting it
+  failed ([#489](https://github.com/gombit-dev/gombit/issues/489)).
 - Generated `config/README.md` no longer tells apps to copy `.env.example` over
   the per-project `.env` JWT secret
   ([#742](https://github.com/gombit-dev/gombit/issues/742)).
