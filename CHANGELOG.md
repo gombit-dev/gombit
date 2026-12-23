@@ -46,6 +46,12 @@ version.
   shares the column name (`gorm:"column:page"`), a list where `?page=2` also
   filtered by it. Nothing is written now
   ([#475](https://github.com/gombit-dev/gombit/issues/475)).
+- With a PostgreSQL DSN or role that sets a `search_path`, `gombit db migrate`
+  records what it applies, so `gombit db status` and `gombit db rollback` work
+  there. It kept Atlas's table in `public` and looked for it in the app's
+  schema, and failed on every run after applying the migration. Each schema now
+  has its own migration history
+  ([#482](https://github.com/gombit-dev/gombit/issues/482)).
 - `gombit make resource` imports each resource's pages into
   `frontend/src/resources.tsx` under the names the pages export. It used to
   guess them from the directory name, so once another resource was generated,
@@ -54,13 +60,21 @@ version.
   imported from a directory that does not exist, and the check for two
   resources on one path missed it, so `UrlIds` could be generated beside it
   ([#473](https://github.com/gombit-dev/gombit/issues/473)).
+- `gombit db migrate`, `rollback`, `reset`, `verify` and the other migration
+  commands refuse a migration directory with a `*.sql` file that is not named
+  `<version>_<name>.sql`. They said they were skipping it, but Atlas ran it, it
+  was never recorded, and `gombit db verify --strict` passed without
+  mentioning it. `migrations.ListMigrationFiles` returns an
+  `*migrations.UnrecognizedFilesError` for such a directory
+  ([#483](https://github.com/gombit-dev/gombit/issues/483)).
 - `gombit db lint` and `gombit db verify` no longer miss a statement that
   follows a `--` inside a string: `INSERT INTO settings VALUES ('--');` hid the
   `DELETE FROM users;` after it. They read strings and comments as the database
   does, and follow `-- atlas:delimiter`. An `ALTER TABLE` action they do not
   know, such as `TRUNCATE PARTITION`, needs a confirmation, where it passed as
-  safe, and so does `DROP key` where that is a column. `manifest.ClassifyFor` and `manifest.StatementsFor` read SQL for one
-  driver ([#484](https://github.com/gombit-dev/gombit/issues/484)).
+  safe, and so does `DROP key` where that is a column. `manifest.ClassifyFor`
+  and `manifest.StatementsFor` read SQL for one driver
+  ([#484](https://github.com/gombit-dev/gombit/issues/484)).
 - `gombit make resource` writes its migration for the database the app is
   configured for (`GOMBIT_DATABASE_DRIVER`, from the environment or `.env`), as
   `gombit db makemigrations` does. It used the `database:` line of

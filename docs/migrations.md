@@ -472,9 +472,10 @@ gombit db rollback [--dir database/migrations] [--atlas-bin atlas]
 1. Ensures the Gombit revision table `framework_migrations` exists.
 2. Runs Atlas Community Edition
    `atlas migrate apply --url ... --dir file://... --allow-dirty`
-   (PostgreSQL also passes `--revisions-schema public` so
-   `atlas_schema_revisions` is a table in `public`, matching Gombit's ledger
-   sync; Atlas's default dedicated revisions schema is not used).
+   (PostgreSQL also passes `--revisions-schema` with the connection's current
+   schema, so `atlas_schema_revisions` is a table next to
+   `framework_migrations`; Atlas's default dedicated revisions schema is not
+   used). See [PostgreSQL schemas](#postgresql-schemas).
    `--allow-dirty` is required because Gombit creates `framework_migrations`
    before apply, and real apps already have schema tables.
 3. Records into `framework_migrations` only the pending versions that
@@ -502,8 +503,28 @@ batch, and the command exits non-zero. The failing migration is not recorded:
 If nothing is pending relative to `framework_migrations`, migrate prints
 `No pending migrations.` and does not invoke Atlas apply.
 
-Unrecognized `*.sql` filenames in the migration directory are skipped with a
-warning on stderr.
+Atlas runs every `*.sql` file directly in the migration directory, whatever its
+name, so `migrate` refuses the directory while it has one that Gombit could not
+record: a name other than `<version>_<name>.sql` (digits, then letters, digits,
+`_` and `-`), such as the `20260102000000.sql` that `atlas migrate new` writes,
+or a down file outside `downs/`. Rename or move it and run `gombit db hash`.
+Keep the version of a file that is already applied: the next `migrate` records
+it and does not run it again. `rollback`, `reset`, `makemigrations`, `plan`,
+`repair` and `verify` refuse such a directory too, `lint` and `check` report the
+files, and `status` warns about them.
+
+#### PostgreSQL schemas
+
+Migrations run in the connection's current schema: `public`, unless the DSN or
+the role sets a `search_path`. With
+`postgres://.../app?search_path=tenant_1`, the tables of the migrations and both
+revision tables are in `tenant_1`, and each schema you migrate has its own
+history. Three limits:
+
+- The schema has to exist: `CREATE SCHEMA tenant_1` first.
+- Atlas accepts one schema in the DSN's `search_path`, not a list, and only a
+  name that needs no quotes: lowercase letters, digits and `_`.
+- `gombit db reset` does not follow the `search_path`. It drops `public`.
 
 ### Status
 

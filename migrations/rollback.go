@@ -52,11 +52,10 @@ func Rollback(ctx context.Context, opts ApplyOptions) error {
 		return err
 	}
 
-	files, skipped, err := listMigrationFiles(migrationDir)
+	files, err := ListMigrationFiles(migrationDir)
 	if err != nil {
 		return err
 	}
-	warnSkippedMigrationFiles(opts.Stderr, skipped)
 
 	recorded, err := listRevisions(db.DB)
 	if err != nil {

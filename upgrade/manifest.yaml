@@ -2164,6 +2164,22 @@ releases:
           imports keeps working, and can be re-run.
         refs: [469]
 
+      - id: migrate-with-search-path
+        kind: manual
+        area: cli
+        summary: "`gombit db migrate` works with a PostgreSQL `search_path`: `atlas_schema_revisions` is in the app's schema, not always in `public`. A database where it failed before needs that table moved once."
+        details: |
+          Only for an app whose DSN or role sets a `search_path` to another
+          schema than `public`. There, `gombit db migrate` applied the
+          migrations and then failed on every run, and left
+          `public.atlas_schema_revisions` behind. It now stops before
+          applying anything and prints the statement that moves the table to
+          the schema of the app: run it if that is where the migrations ran,
+          then run `gombit db migrate` again to record them. Where several
+          schemas shared the table, move it to the one that has the tables
+          of the migrations. The others start with a history of their own.
+        refs: [482]
+
       - id: make-resource-escapes-tag-backslashes
         kind: manual
         area: scaffold
@@ -2186,6 +2202,26 @@ releases:
           refuses values it accepted before. Rows already stored are not
           checked, so look for ones the constraint would refuse.
         refs: [471]
+
+      - id: migration-files-not-named-like-one
+        kind: manual
+        area: cli
+        summary: "The `gombit db` commands refuse a migration directory with a `*.sql` file that is not named `<version>_<name>.sql`: Atlas ran such files while gombit said it skipped them."
+        details: |
+          `gombit db lint` lists them as misplaced. Typical ones are
+          `20260102000000.sql`, a name with a dot in it, and a down file
+          outside `downs/`. Rename each to `<version>_<name>.sql` (digits, then
+          letters, digits, `_` and `-`) and run `gombit db hash`. If the file is
+          already applied, keep its version: the next `gombit db migrate`
+          records it without running it again. A file whose version is not only
+          digits, such as `notes.sql`, needs a new one, and where it is already
+          applied, the same change in the `version` column of
+          `atlas_schema_revisions`. Delete a file that should not run at all.
+
+          Code that calls `migrations.ListMigrationFiles` gets an
+          `*migrations.UnrecognizedFilesError` for such a directory, where it
+          got a list without those files.
+        refs: [483]
 
       - id: migration-safety-reads-quotes
         kind: manual

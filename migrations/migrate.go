@@ -114,11 +114,10 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 		return err
 	}
 
-	files, skipped, err := listMigrationFiles(migrationDir)
+	files, err := ListMigrationFiles(migrationDir)
 	if err != nil {
 		return err
 	}
-	warnSkippedMigrationFiles(opts.Stderr, skipped)
 
 	revisions, err := listRevisions(db.DB)
 	if err != nil {
@@ -128,6 +127,13 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 	if len(pending) == 0 {
 		_, _ = fmt.Fprintln(opts.Stdout, "No pending migrations.")
 		return nil
+	}
+	schema, err := ledgerSchema(db.DB, opts.Database.Driver)
+	if err != nil {
+		return err
+	}
+	if err := misplacedAtlasRevisions(db.DB, schema, pending); err != nil {
+		return err
 	}
 
 	absWorkDir, err := filepath.Abs(opts.WorkDir)
@@ -144,7 +150,7 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 		// framework_migrations (and later app tables) make the DB non-empty before Atlas runs.
 		"--allow-dirty",
 	}
-	args = withAtlasRevisionsSchema(opts.Database.Driver, args)
+	args = withAtlasRevisionsSchema(schema, args)
 	if err := correctAtlasTotals(db.DB, nil); err != nil {
 		return err
 	}

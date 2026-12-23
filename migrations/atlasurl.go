@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gombit-dev/gombit/config"
+	"gorm.io/gorm"
 )
 
 var mysqlTCPPattern = regexp.MustCompile(`^(?:([^:@]+)?(?::([^@]*))?@)?tcp\(([^)]+)\)/([^?]*)(\?.*)?$`)
@@ -206,22 +207,69 @@ func mysqlAtlasURL(dsn string) (string, error) {
 	return u.String(), nil
 }
 
-// withAtlasRevisionsSchema appends Atlas CLI flags so revision bookkeeping stays
-// in the public schema on PostgreSQL.
-//
-// Atlas Community Edition defaults PostgreSQL revisions to a dedicated schema
-// named atlas_schema_revisions (schema.table). Gombit's ledger sync and
-// rollback read/write the table atlas_schema_revisions via GORM's default
-// search_path (public). Pinning --revisions-schema public keeps all three
-// drivers on the same table name in the default schema.
+// withAtlasRevisionsSchema appends the Atlas CLI flag that keeps its revision
+// bookkeeping in schema, the one ledgerSchema returns. Without it, Atlas
+// Community Edition keeps it in a PostgreSQL schema of its own, named
+// atlas_schema_revisions. No schema means no flag: the other drivers have none.
 //
 // Call sites that talk to an existing DB must use this helper:
 // Migrate (atlas migrate apply) and Status (atlas migrate status).
 // MakeMigrations (migrate diff) and migrate hash do not touch the app DB
 // revisions table and must not add this flag.
-func withAtlasRevisionsSchema(driver config.DatabaseDriver, args []string) []string {
-	if driver != config.DatabaseDriverPostgres {
+func withAtlasRevisionsSchema(schema string, args []string) []string {
+	if schema == "" {
 		return args
 	}
-	return append(args, "--revisions-schema", "public")
+	return append(args, "--revisions-schema", schema)
+}
+
+// ledgerSchema is the PostgreSQL schema that framework_migrations is in, and
+// atlas_schema_revisions has to be in: the one the connection creates tables
+// in. That is public, unless a search_path says otherwise. The other drivers
+// have none.
+func ledgerSchema(db *gorm.DB, driver config.DatabaseDriver) (string, error) {
+	if driver != config.DatabaseDriverPostgres {
+		return "", nil
+	}
+	var schema string
+	if err := db.Raw("SELECT current_schema()").Scan(&schema).Error; err != nil {
+		return "", fmt.Errorf("migrations: read the current schema: %w", err)
+	}
+	return schema, nil
+}
+
+// misplacedAtlasRevisions is an errLedgerBehind for a database where Atlas's
+// table is in public and the migrations it lists ran in schema, as every
+// migrate left it before #482. Atlas would not find the table and run them all
+// again. Gombit cannot move it itself: with several schemas, the table does not
+// say which one they ran in.
+//
+// An app that lives in public has the same table there, next to a
+// framework_migrations that is not empty.
+func misplacedAtlasRevisions(db *gorm.DB, schema string, pending []MigrationFile) error {
+	if schema == "" || schema == "public" || db.Migrator().HasTable(atlasRevisionsTable) || !db.Migrator().HasTable("public."+atlasRevisionsTable) {
+		return nil
+	}
+	if db.Migrator().HasTable("public." + revisionsTable) {
+		var recorded int64
+		if err := db.Table("public." + revisionsTable).Count(&recorded).Error; err != nil {
+			return fmt.Errorf("migrations: read public.%s: %w", revisionsTable, err)
+		}
+		if recorded > 0 {
+			return nil
+		}
+	}
+	versions := make([]string, len(pending))
+	for i, file := range pending {
+		versions[i] = file.Version
+	}
+	var ran int64
+	if err := db.Table("public."+atlasRevisionsTable).Where("version IN ?", versions).Count(&ran).Error; err != nil {
+		return fmt.Errorf("migrations: read public.%s: %w", atlasRevisionsTable, err)
+	}
+	if ran == 0 {
+		return nil
+	}
+	return fmt.Errorf(`%w: %d pending migration(s) are already applied according to public.%[3]s, which an earlier version of gombit put there instead of in the schema of the app; if they ran in schema %[4]s, move it there and run gombit db migrate again to record them: ALTER TABLE public.%[3]s SET SCHEMA %[4]s; if they ran in another schema, move it to that one`,
+		errLedgerBehind, ran, atlasRevisionsTable, quoteIdent(schema))
 }

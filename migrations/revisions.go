@@ -3,11 +3,11 @@ package migrations
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,20 +79,43 @@ func DownPath(migrationDir string, version string, name string) string {
 	return filepath.Join(migrationDir, downSubdir, fmt.Sprintf("%s_%s.down.sql", version, name))
 }
 
+// UnrecognizedFilesError reports *.sql files in a migration directory that are
+// not named like a migration. Atlas runs every *.sql file directly in the
+// directory, whatever its name, so one that Gombit left out of its list would
+// still be applied, without being recorded, rolled back or verified.
+type UnrecognizedFilesError struct {
+	Files []string
+}
+
+func (e *UnrecognizedFilesError) Error() string {
+	quoted := make([]string, len(e.Files))
+	for i, name := range e.Files {
+		quoted[i] = strconv.Quote(name)
+	}
+	return fmt.Sprintf("migrations: not named like a migration: %s; Atlas would run them, and gombit could not record or roll them back; "+
+		"rename a migration to <version>_<name>.sql, with only letters, digits, _ and - in the name, and the same version if it is already applied; "+
+		"move a down migration to %s/<version>_<name>.down.sql; then run gombit db hash", strings.Join(quoted, ", "), downSubdir)
+}
+
 // ListMigrationFiles lists Atlas up migrations in dir, with optional down paths.
-// Non-matching *.sql filenames (other than atlas.sum) are skipped with a
-// warning. Companion downs live under downs/ and are not listed as up files.
+// Companion downs live under downs/ and are not listed as up files. It returns
+// an *UnrecognizedFilesError when dir has a *.sql file it cannot list.
 func ListMigrationFiles(dir string) ([]MigrationFile, error) {
-	files, _, err := listMigrationFiles(dir)
-	return files, err
+	files, unrecognized, err := ListMigrationFilesWithSkipped(dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(unrecognized) > 0 {
+		return nil, &UnrecognizedFilesError{Files: unrecognized}
+	}
+	return files, nil
 }
 
-// ListMigrationFilesWithSkipped lists migrations and returns skipped *.sql names.
+// ListMigrationFilesWithSkipped lists the up migrations in dir like
+// ListMigrationFiles, and returns the names of the *.sql files it cannot list
+// instead of failing. Atlas does not skip those: do not apply dir while there
+// are any.
 func ListMigrationFilesWithSkipped(dir string) ([]MigrationFile, []string, error) {
-	return listMigrationFiles(dir)
-}
-
-func listMigrationFiles(dir string) ([]MigrationFile, []string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -112,7 +135,7 @@ func listMigrationFiles(dir string) ([]MigrationFile, []string, error) {
 			continue
 		}
 		if strings.HasSuffix(name, ".down.sql") {
-			// Misplaced companion downs in the Atlas dir panic migrate apply; warn and skip.
+			// Atlas would run it as an up migration.
 			skipped = append(skipped, name)
 			continue
 		}
@@ -143,15 +166,6 @@ func listMigrationFiles(dir string) ([]MigrationFile, []string, error) {
 		return files[i].Version < files[j].Version
 	})
 	return files, skipped, nil
-}
-
-func warnSkippedMigrationFiles(stderr io.Writer, skipped []string) {
-	if stderr == nil || len(skipped) == 0 {
-		return
-	}
-	for _, name := range skipped {
-		_, _ = fmt.Fprintf(stderr, "migrations: warning: skipping unrecognized SQL file %q\n", name)
-	}
 }
 
 func ensureRevisionsTable(db *gorm.DB) error {

@@ -152,7 +152,7 @@ func runCheck(ctx context.Context, o checkOptions) checkReport {
 	r.Layers = append(r.Layers, checkModelRegistry(o))
 	lint, dirLayer, safetyLayer := checkMigrationDirectory(ctx, o)
 	r.Layers = append(r.Layers, dirLayer, safetyLayer)
-	dirOK := lint.Integrity == ""
+	dirOK := lint.Integrity == "" && len(lint.Misplaced) == 0
 	r.Layers = append(r.Layers, checkModelsVsMigrations(ctx, o, dirOK))
 	pending, schemaLayer := checkDatabaseLayers(ctx, o, dirOK)
 	r.Layers = append(r.Layers, pending, schemaLayer)
@@ -319,6 +319,13 @@ func checkDatabaseLayers(ctx context.Context, o checkOptions, dirOK bool) (check
 		err = nil
 	} else {
 		inspectErr = nil
+	}
+	var unrecognized *migrations.UnrecognizedFilesError
+	if errors.As(err, &unrecognized) {
+		// The migration directory layer names the files and the fix.
+		pending.Status, pending.Detail = layerSkipped, "the migration directory is inconsistent"
+		schemaLayer.Status, schemaLayer.Detail = layerSkipped, "the migration directory is inconsistent"
+		return pending, schemaLayer
 	}
 	if err != nil {
 		pending.Status, pending.Detail = layerError, oneLine(err.Error())
