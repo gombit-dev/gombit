@@ -69,6 +69,16 @@ func Run(ctx context.Context, opts Options) error {
 		return fmt.Errorf("build: go not found in PATH")
 	}
 
+	// Only the default --out takes the target's suffix. An explicit --out keeps
+	// go build -o semantics, including the directory form (`--out bin/`).
+	if opts.outDefaulted {
+		goexe, err := toolchainGOEXE(opts, goBin)
+		if err != nil {
+			return err
+		}
+		opts.Out = withGOEXE(opts.Out, goexe)
+	}
+
 	distDir := filepath.Join(opts.WorkDir, filepath.FromSlash(frontendDistRel))
 	staticDir := filepath.Join(opts.WorkDir, filepath.FromSlash(staticRel))
 	outPath := opts.Out
@@ -115,6 +125,24 @@ func Run(ctx context.Context, opts Options) error {
 		return fmt.Errorf("build: go build: %w", err)
 	}
 	return nil
+}
+
+// toolchainGOEXE asks the Go toolchain for the target's executable suffix, so
+// GOOS in the environment, a `go env -w` setting and the toolchain default all
+// resolve exactly as they do for go build itself. It is read-only, so --dry-run
+// stays free of side effects.
+func toolchainGOEXE(opts Options, goBin string) (string, error) {
+	cmd := opts.Command(goBin, "env", "GOEXE")
+	if cmd == nil {
+		return "", errors.New("build: nil command for go env GOEXE")
+	}
+	cmd.Dir = opts.WorkDir
+	cmd.Stderr = opts.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("build: %s env GOEXE: %w", goBin, err)
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 func printPlan(opts Options, frontend frontendPlan, goBin, distDir, staticDir, outPath string) error {

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -101,6 +102,19 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 	}
 	if strings.Contains(goMod, "replace ") {
 		t.Fatal("generated go.mod must not include a replace directive")
+	}
+
+	air := readFile(t, filepath.Join(dest, ".air.toml"))
+	wantBin := "./tmp/server.exe"
+	if !strings.Contains(air, "bin = \""+wantBin+"\"") {
+		t.Fatalf(".air.toml missing bin %q:\n%s", wantBin, air)
+	}
+	if !strings.Contains(air, "go build -o "+wantBin+" ") {
+		t.Fatalf(".air.toml missing go build -o %q:\n%s", wantBin, air)
+	}
+	readme := readFile(t, filepath.Join(dest, "README.md"))
+	if !strings.Contains(readme, "./bin/server") {
+		t.Fatalf("README.md missing ./bin/server:\n%s", readme)
 	}
 
 	yaml := readFile(t, filepath.Join(dest, "gombit.yaml"))
@@ -217,8 +231,36 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 	if strings.Contains(appReadme, "API docs, Admin") {
 		t.Fatal("jwt README.md must not list Admin in the gombit dev service table")
 	}
-	if strings.Contains(appReadme, "cp .env.example .env") {
-		t.Fatal("README.md must not copy .env.example over the generated .env JWT secret")
+	// #742: no generated doc may tell an app to copy .env.example over the
+	// per-project .env written by gombit new — that swaps the random JWT secret
+	// for the development placeholder production rejects. The goldens pin each
+	// file's bytes; this pins the rule across all four files, which no single
+	// golden can do. Match sentences after joining wrapped lines, and require
+	// the negation and the example name in the same sentence.
+	dotEnvDocs := map[string]string{
+		"README.md":        appReadme,
+		"config/README.md": readFile(t, filepath.Join(dest, "config", "README.md")),
+		".env.example":     readFile(t, filepath.Join(dest, ".env.example")),
+		".env":             readFile(t, filepath.Join(dest, ".env")),
+	}
+	for name, body := range dotEnvDocs {
+		warned := false
+		for _, sentence := range dotEnvSentences(body) {
+			copyInstruction := dotEnvCopy.MatchString(sentence) &&
+				(strings.Contains(sentence, ".env.example") ||
+					((name == ".env.example" || name == ".env") &&
+						(strings.Contains(sentence, ".env") || strings.Contains(sentence, "this file"))))
+			if copyInstruction && !dotEnvNegated.MatchString(sentence) {
+				t.Fatalf("%s tells apps to copy .env.example over .env: %q", name, sentence)
+			}
+			if strings.Contains(sentence, "do not copy") &&
+				(strings.Contains(sentence, ".env.example") || strings.Contains(sentence, "this file")) {
+				warned = true
+			}
+		}
+		if !warned {
+			t.Fatalf("%s must warn not to copy .env.example over the generated .env JWT secret", name)
+		}
 	}
 	if !strings.Contains(appReadme, "go run ./cmd/server") {
 		t.Fatal("README.md missing go run ./cmd/server")
@@ -1020,6 +1062,27 @@ func jwtSecretFromDotEnv(t *testing.T, dotenv string) string {
 	}
 	t.Fatal(".env missing GOMBIT_JWT_SECRET")
 	return ""
+}
+
+var (
+	dotEnvSentenceBreak = regexp.MustCompile(`[.!?]\s+`)
+	dotEnvCopy          = regexp.MustCompile(`\bcopy\b|\bcp\b`)
+	dotEnvNegated       = regexp.MustCompile(`\b(?:not|never)\b|don['’]t`)
+)
+
+// dotEnvSentences normalises a generated doc for the #742 rule: drop comment
+// markers, join wrapped lines, lower-case, then split into sentences.
+func dotEnvSentences(body string) []string {
+	var joined strings.Builder
+	for _, raw := range strings.Split(body, "\n") {
+		line := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "#"))
+		if line == "" {
+			continue
+		}
+		joined.WriteString(line)
+		joined.WriteByte(' ')
+	}
+	return dotEnvSentenceBreak.Split(strings.ToLower(joined.String()), -1)
 }
 
 func readFile(t *testing.T, path string) string {

@@ -66,7 +66,12 @@ func TestRedisRetriesSurviveWorkerRestarts(t *testing.T) {
 	if len(attempts) != 2 || attempts[0] != 1 || attempts[1] != 2 {
 		t.Fatalf("attempts = %v, want 1 then 2 across the restart and no third", attempts)
 	}
-	if gap := ranAt[1].Sub(ranAt[0]); gap < backoff {
+	// The queue stores the retry instant as Unix milliseconds, so truncation can
+	// move it up to 1 ms earlier; allow a little clock slack. The 3*backoff sleep
+	// above still catches a third attempt, and a missing backoff is far outside
+	// this tolerance.
+	const clockSlack = 5 * time.Millisecond
+	if gap := ranAt[1].Sub(ranAt[0]); gap < backoff-clockSlack {
 		t.Fatalf("the retry ran %s after the failure, before its %s backoff", gap, backoff)
 	}
 	if _, err := second.Reserve(context.Background(), []string{"default"}, time.Minute); !errors.Is(err, jobs.ErrNoJob) {

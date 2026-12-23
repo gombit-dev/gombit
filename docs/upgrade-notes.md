@@ -32,6 +32,28 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   A column set to an SQL expression (`gorm.Expr`) still shows its old
   value to `Validate`.
 
+- When the build target is Windows, the default `--out` gains the target's executable suffix (`bin/server.exe`); an explicit `--out` is still taken literally, and `gombit new` writes a host-independent `.air.toml`. (`build-embed-windows-exe`, cli, [#741](https://github.com/gombit-dev/gombit/issues/741))
+
+  `go build -o` does not append `.exe` when `-o` names a file, so the
+  documented `./bin/server` could not be run on Windows. The default
+  `--out` now takes its suffix from the Go toolchain's `GOEXE`, so
+  `GOOS`, a `go env -w` setting and the toolchain default all resolve
+  the way they do for `go build`. An explicit `--out` is unchanged:
+  `--out bin/` and `--out dist/app-v1.2` keep the meaning `go build -o`
+  gives them.
+
+- `gombit new` writes `.air.toml` with `./tmp/server.exe` on every platform; existing apps keep their old `.air.toml` until a Windows developer edits it. (`scaffold-air-windows-exe`, scaffold, [#741](https://github.com/gombit-dev/gombit/issues/741))
+
+  A file named `server.exe` runs on Linux and macOS too, so the
+  scaffold no longer depends on the host that generated it: an app
+  generated on one host and cloned onto Windows works with `gombit dev`
+  unchanged, and the README keeps `./bin/server` (PowerShell resolves
+  it through `PATHEXT`).
+
+  Applications scaffolded before this release are not rewritten. A
+  Windows developer on an existing app changes `bin` and `cmd` in
+  `.air.toml` from `./tmp/server` to `./tmp/server.exe`.
+
 - `gombit make resource` refuses a resource whose table the framework owns, such as `User` (auth's `users`), or whose `many_to_many` field makes such a join table. (`resource-framework-table-collision`, cli, [#468](https://github.com/gombit-dev/gombit/issues/468))
 
   An app with such a resource used to build with the framework's
@@ -272,6 +294,19 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 ### Informational
 
 - `gombit db` commands work when the path of the project or of the SQLite database has a space, `#`, `%` or another character that a URL cannot have. (`special-characters-in-paths`, cli, [#490](https://github.com/gombit-dev/gombit/issues/490))
+
+- Generated docs tell apps to edit `.env` and not to copy `.env.example` over the per-project JWT secret. (`config-readme-no-env-example-copy`, scaffold, [#742](https://github.com/gombit-dev/gombit/issues/742))
+
+  The root README already warned against that copy after #126; the
+  scaffolded `config/README.md` and the generated `.env.example`
+  header still told apps to copy `../.env.example` onto `.env`, which
+  replaced the random secret with the public development placeholder
+  production rejects. `config/README.md` and `.env.example` are
+  app-owned, so nothing regenerates them — not `gombit generate`, not
+  an upgrade action. In an existing app, replace the copy instruction
+  in `config/README.md` and the header of `.env.example` (and of any
+  `.env` created from it) by hand. New scaffolds get the corrected
+  wording.
 
 - `gombit db rollback` and `gombit db seed` split a file by the quoting rules of its database and keep the bodies of triggers and stored programs whole; a file can set another delimiter with `-- atlas:delimiter` or `DELIMITER`. MySQL's `/*! ... */` statements, as `mysqldump` writes them, are no longer skipped. (`seed-and-rollback-compound-sql`, cli, [#488](https://github.com/gombit-dev/gombit/issues/488))
 
