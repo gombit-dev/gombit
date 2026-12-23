@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -259,20 +260,32 @@ func goexeCommand(t *testing.T, goexe string) CommandFunc {
 	t.Helper()
 	return func(name string, args ...string) *exec.Cmd {
 		if len(args) == 2 && args[0] == "env" && args[1] == "GOEXE" {
-			return echoCommand(goexe)
+			return goexeProbeCommand(t, goexe)
 		}
 		t.Fatalf("unexpected command %s %v", name, args)
 		return exec.Command("false")
 	}
 }
 
-// echoCommand prints s on either host: `echo` is a shell builtin on Windows,
-// so there it has to go through cmd.
-func echoCommand(s string) *exec.Cmd {
-	if runtime.GOOS == "windows" {
-		return exec.Command("cmd", "/c", "echo", s) // #nosec G204 -- test helper, fixed echo argv.
+// TestGoexeProbeHelperProcess is the helper process goexeProbeCommand starts.
+// It prints GOEXE_VALUE verbatim, including an empty value, without a shell.
+func TestGoexeProbeHelperProcess(t *testing.T) {
+	if os.Getenv("GO_WANT_GOEXE_HELPER") != "1" {
+		return
 	}
-	return exec.Command("echo", s) // #nosec G204 -- test helper, fixed echo argv.
+	fmt.Print(os.Getenv("GOEXE_VALUE"))
+	os.Exit(0)
+}
+
+func goexeProbeCommand(t *testing.T, goexe string) *exec.Cmd {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable(): %v", err)
+	}
+	cmd := exec.Command(executable, "-test.run=^TestGoexeProbeHelperProcess$")
+	cmd.Env = append(os.Environ(), "GO_WANT_GOEXE_HELPER=1", "GOEXE_VALUE="+goexe)
+	return cmd
 }
 
 func TestRunDryRunDefaultOutUsesToolchainGOEXE(t *testing.T) {
