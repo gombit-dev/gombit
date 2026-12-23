@@ -39,8 +39,13 @@ func (s *dsnSecrets) add(dsn string, start, end int, read ...string) {
 var (
 	// dsnURLPattern names the schemes: app://x@/db is a MySQL DSN, where the
 	// password of app is //x.
-	dsnURLPattern      = regexp.MustCompile(`(?i)^(?:postgres(?:ql)?|mysql|maria(?:db)?|sqlite3?)(?:\+[a-z0-9]+)?://`)
-	dsnKeyValuePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*[ \t\n\r\v\f]*=`)
+	dsnURLPattern = regexp.MustCompile(`(?i)^(?:postgres(?:ql)?|mysql|maria(?:db)?|sqlite3?)(?:\+[a-z0-9]+)?://`)
+	// dsnKeyValuePattern has the keys a libpq DSN can start with, since
+	// DATABASE_URL=postgres://... is not one.
+	dsnKeyValuePattern = regexp.MustCompile(`(?i)^(?:host|hostaddr|port|dbname|database|user|password|pass|pwd|passfile|service|servicefile|options|application_name|connect_timeout|client_encoding|search_path|timezone|statement_timeout|default_query_exec_mode|target_session_attrs|channel_binding|require_auth|(?:min|max)_protocol_version|(?:ssl|krb|gss|pool_)[a-z_]*)[ \t\n\r\v\f]*=`)
+	// dsnKeywordPattern is a password anywhere, with the end of its key. A
+	// quote that is not closed takes the rest.
+	dsnKeywordPattern = regexp.MustCompile(`(?is)(?:password|pwd|pass)\s*=\s*('(?:[^'\\]|\\.)*(?:'|\\?$)|"(?:[^"\\]|\\.)*(?:"|\\?$)|(?:[^&\s\\]|\\.)*\\?)`)
 	// A MySQL DSN always has an address in parentheses after the @, or one of
 	// the networks with a default address.
 	mysqlNetworkPattern = regexp.MustCompile(`^(?:tcp|unix|[^(@]*\(.*\))?$`)
@@ -54,12 +59,28 @@ var (
 
 // findDSNSecrets finds the passwords in a DSN of any of the supported drivers,
 // where that driver finds them. In a DSN the driver would refuse or misread,
-// it takes the longest thing that can be the password.
+// it takes the longest thing that can be the password, and then whatever comes
+// after a password= in the rest: the DSN may be in quotes, or have a ; where
+// the driver wants an &.
 func findDSNSecrets(dsn string) dsnSecrets {
+	s := findDriverSecrets(dsn)
+	from := 0
+	for _, span := range append(slices.Clone(s.spans), dsnSpan{len(dsn), len(dsn)}) {
+		for _, match := range dsnKeywordPattern.FindAllStringSubmatchIndex(dsn[from:span.start], -1) {
+			start, end := from+match[2], from+match[3]
+			s.add(dsn, start, end, strings.Trim(dsn[start:end], `'"`))
+		}
+		from = span.end
+	}
+	slices.SortFunc(s.spans, func(a, b dsnSpan) int { return cmp.Compare(a.start, b.start) })
+	return s
+}
+
+func findDriverSecrets(dsn string) dsnSecrets {
 	switch {
 	case dsnKeyValuePattern.MatchString(dsn):
 		return findKeyValueSecrets(dsn)
-	case strings.HasPrefix(dsn, "file:"):
+	case strings.HasPrefix(dsn, "file:") && !strings.Contains(dsn[len("file:"):], "://"):
 		var s dsnSecrets
 		s.addParameters(dsn, 0)
 		return s
@@ -102,6 +123,13 @@ func findURLSecrets(dsn string) dsnSecrets {
 		}
 		s.add(dsn, start+colon+1, start+at, decoded)
 	}
+	if at >= 0 && (colon < 0 || colon > at) {
+		// What is not a user may be one with a password after a typo.
+		if _, err := url.Parse(dsn[:start+at+1]); err != nil {
+			s.add(dsn, start, start+at)
+			s.misread = true
+		}
+	}
 	s.addParameters(dsn, start+at+1)
 	return s
 }
@@ -120,7 +148,7 @@ func findMySQLSecrets(dsn string) dsnSecrets {
 	misread := at < 0 || !mysqlNetworkPattern.MatchString(dsn[at+1:slash])
 	if misread {
 		at = strings.LastIndexByte(dsn, '@')
-		if slash >= 0 && colon > slash {
+		if question := strings.IndexByte(dsn, '?'); slash >= 0 && slash < question && question < colon {
 			at = -1 // both are in the parameters
 		}
 	}
