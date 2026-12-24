@@ -69,6 +69,8 @@ type Options struct {
 	// onCmdReady is an in-package test seam; see runProcesses. Always nil
 	// outside dev's own tests.
 	onCmdReady func(*exec.Cmd)
+	// instance is the random id Run gives the backend; see package devinstance.
+	instance string
 }
 
 func (opts *Options) normalize() error {
