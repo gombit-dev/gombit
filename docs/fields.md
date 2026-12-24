@@ -161,7 +161,7 @@ the claims of the row's files in the insert's transaction
 (`claims.CreateWith`), so the row and its files commit together, and a
 failed insert deletes the uploads it named. The column's unique index backs
 this up: one record per file. Uploads granted but never attached stay
-`pending` until a periodic `claims.Sweep(ctx, grace)` deletes them; one sweep
+until a periodic `claims.Sweep(ctx, grace)` deletes them; one sweep
 covers every field. On S3, also run `claims.SweepStaging(ctx)` for staged
 uploads that outlive their claims.
 

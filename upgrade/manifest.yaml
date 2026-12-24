@@ -2539,3 +2539,9 @@ releases:
           `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
           To use npm instead, delete both files and `frontend/node_modules`.
         refs: [509]
+
+      - id: sweep-grace-for-promoted-uploads
+        kind: informational
+        area: behavior
+        summary: "`claims.Sweep(ctx, grace)` keeps a stored file that no record has taken for `grace` on S3 too, and keeps a confirmed direct upload as long; both were deleted after `Policy.UploadTimeout` (an hour by default)."
+        refs: [689]

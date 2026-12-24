@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- `claims.Sweep(ctx, grace)` keeps a stored file that no record has taken yet for
+  `grace` on every driver. On S3 a file from `upload.Save` or `upload.Receive`,
+  and on every driver a direct upload that was confirmed, was deleted after
+  `Policy.UploadTimeout` (an hour by default), however long `grace` was, and
+  the record that then named it was refused
+  ([#689](https://github.com/gombit-dev/gombit/issues/689)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is
