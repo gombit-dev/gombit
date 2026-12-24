@@ -1,10 +1,10 @@
 # Authentication and accounts
 
-Gombit's v0.1 API default is **Bearer JWT with refresh rotation** (C3 / D3).
-Cookie/session + CSRF ([M5-3]) is a first-class alternative mode
+Gombit's API default is **Bearer JWT with refresh rotation**.
+Cookie/session + CSRF is a first-class alternative mode
 (`gombit new --auth cookie`) — see [`docs/auth-cookie.md`](auth-cookie.md)
 for its threat model; this page documents the Bearer default.
-`gombit createsuperuser` ([M4-6]) is the CLI admin seed path; see
+`gombit createsuperuser` is the CLI admin seed path; see
 [cli.md](cli.md#gombit-createsuperuser).
 
 Behavior lives in the `auth` runtime package. `framework.New` mounts the

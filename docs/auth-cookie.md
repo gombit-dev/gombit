@@ -1,7 +1,7 @@
 # Cookie sessions and CSRF (`--auth cookie`)
 
-HttpOnly cookie session auth ([M5-3]) is a first-class alternative to the
-[Bearer JWT default](auth.md) (C3 / D3). Select it with `gombit new --auth
+HttpOnly cookie session auth is a first-class alternative to the
+[Bearer JWT default](auth.md). Select it with `gombit new --auth
 cookie`; Bearer JWT (`--auth jwt`) stays the default. The two modes are
 mutually exclusive per app — `framework.New` mounts one route shape or the
 other from `Config.Auth.EffectiveMode()`, never both.
