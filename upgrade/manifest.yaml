@@ -2686,3 +2686,9 @@ releases:
           fails with `database is locked`, and so do the refreshes of the
           running app.
         refs: [578]
+
+      - id: reset-mysql-routines
+        kind: informational
+        area: cli
+        summary: "On MySQL, `gombit db reset` also drops the stored functions, procedures and events of the database; they stayed."
+        refs: [710]

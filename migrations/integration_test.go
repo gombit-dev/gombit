@@ -81,6 +81,41 @@ CREATE TABLE IF NOT EXISTS widgets (
 );`, `INSERT INTO widgets (id, name) VALUES (1, 'seeded');`)
 }
 
+// Migrations that create a stored function, a procedure or an event run again
+// after a reset (#710).
+func TestDropSchemaMySQLRoutines(t *testing.T) {
+	if *mysqlDSN == "" {
+		t.Skip("set -migrations.mysql-dsn to run MySQL migration integration tests")
+	}
+	cfg := config.DatabaseConfig{Driver: config.DatabaseDriverMySQL, DSN: *mysqlDSN}
+	cleanupDriverDB(t, cfg)
+	t.Cleanup(func() { cleanupDriverDB(t, cfg) })
+	db, err := database.Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	for round := range 2 {
+		for _, stmt := range []string{
+			"CREATE TABLE widgets (id BIGINT PRIMARY KEY)",
+			"CREATE PROCEDURE `add ``one`() INSERT INTO widgets VALUES (1)",
+			"CREATE PROCEDURE same_name() SELECT 1",
+			"CREATE EVENT add_later ON SCHEDULE EVERY 1 DAY DO INSERT INTO widgets VALUES (2)",
+			"CREATE FUNCTION same_name(x INT) RETURNS INT DETERMINISTIC RETURN x + 1",
+		} {
+			err := db.Exec(stmt).Error
+			if err != nil && strings.Contains(err.Error(), "Error 1419") {
+				t.Logf("without a function: %v", err) // needs SUPER with the binary log on
+				continue
+			}
+			if err != nil {
+				t.Fatalf("round %d: %s: %v", round+1, stmt, err)
+			}
+		}
+		cleanupDriverDB(t, cfg)
+	}
+}
+
 func runDriverRoundTrip(t *testing.T, cfg config.DatabaseConfig, upSQL string, downSQL string) {
 	t.Helper()
 

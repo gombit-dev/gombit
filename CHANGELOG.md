@@ -22,6 +22,10 @@ version.
 
 ### Fixed
 
+- On MySQL, `gombit db reset` also drops the stored functions, procedures and
+  events of the database. They stayed, so migrating again failed with
+  `already exists` when a migration creates one
+  ([#710](https://github.com/gombit-dev/gombit/issues/710)).
 - One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
   Redis cache driver is applied at most once. When the connection was lost after
   Redis ran the command and before its reply, the client sent it again, and the

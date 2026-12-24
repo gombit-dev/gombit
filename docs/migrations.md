@@ -656,7 +656,7 @@ Driver wipe strategy:
 | --- | --- |
 | SQLite | `DROP` every non-`sqlite_*` table/view from `sqlite_master` (file is not deleted) |
 | PostgreSQL | Resets schema `public` only (`DROP SCHEMA public CASCADE` then recreate + grants). Non-`public` schemas are left untouched. |
-| MySQL | Disable FK checks, drop every base table/view in the current database, re-enable checks |
+| MySQL | Disable FK checks, drop every event, stored function, procedure, base table and view in the current database, re-enable checks |
 
 Reset refuses to run when `GOMBIT_ENV=production` unless `--force` is set.
 Seed alone is allowed in production; apps own seed idempotency.
