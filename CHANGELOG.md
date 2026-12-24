@@ -22,6 +22,13 @@ version.
 
 ### Fixed
 
+- Production refuses the secrets that this repository's examples publish, as it
+  already did the generated-app placeholders. The JWT secret in the examples'
+  READMEs is 40 characters long, so an app deployed with it signed its access
+  tokens with a key anyone can read, and `gombit doctor` did not report it. The
+  published secrets are refused for `GOMBIT_JWT_SECRET`, `GOMBIT_AUTH_MFA_KEY`
+  and `GOMBIT_STORAGE_URL_SECRET`
+  ([#504](https://github.com/gombit-dev/gombit/issues/504)).
 - `gombit db` commands work when the path of the project or of the SQLite
   database has a space, `#`, `%` or any other character that a URL cannot
   have. Atlas got the path as it was, and failed or used another one: `/apps/c`

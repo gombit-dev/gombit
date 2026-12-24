@@ -12,6 +12,20 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- An app with `GOMBIT_ENV=production` does not start with a secret copied from Gombit's examples; generate a new one. (`published-secrets-in-production`, behavior, [#504](https://github.com/gombit-dev/gombit/issues/504))
+
+  This is about `dev-only-example-jwt-secret-not-for-prod` and
+  `dev-only-storage-example-url-signing-secret`, as
+  `GOMBIT_JWT_SECRET`, `GOMBIT_AUTH_MFA_KEY` or
+  `GOMBIT_STORAGE_URL_SECRET`. Anyone can read them, so anyone could
+  sign an access token for any user of such an app. Set a random value
+  (`openssl rand -hex 32`) before you upgrade.
+
+  With a new JWT secret, access tokens and storage URLs signed before
+  are refused. If `GOMBIT_AUTH_MFA_KEY` is not set, enrolled
+  authenticators and recovery codes stop working too: reset the MFA of
+  those users so that they enroll again.
+
 - On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with `BEGIN`, `COMMIT`, `ROLLBACK` or another transaction statement; remove them. (`down-files-without-transactions`, cli, [#489](https://github.com/gombit-dev/gombit/issues/489))
 
   The rollback runs the whole batch in one transaction, and a `COMMIT`
