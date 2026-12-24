@@ -148,7 +148,7 @@ var (
 	// An INSERT that overwrites rows: INSERT OR REPLACE / OR UPDATE, or an
 	// upsert clause (ON CONFLICT ... DO UPDATE, ON DUPLICATE KEY UPDATE).
 	reInsertOrReplace = regexp.MustCompile(`(?is)^\s*INSERT\s+OR\s+(?:REPLACE|UPDATE)\s+INTO\s+` + ident)
-	reUpsertClause    = regexp.MustCompile(`(?is)^\s*INSERT\s+INTO\s+` + ident + `.*\b(?:ON\s+CONFLICT\b.*\bDO\s+UPDATE|ON\s+DUPLICATE\s+KEY\s+UPDATE)\b`)
+	reUpsertClause    = regexp.MustCompile(`(?is)^\s*INSERT\s+(?:(?:LOW_PRIORITY|HIGH_PRIORITY|DELAYED|IGNORE)\s+)*(?:INTO\s+)?` + ident + `.*\b(?:ON\s+CONFLICT\b.*\bDO\s+UPDATE|ON\s+DUPLICATE\s+KEY\s+UPDATE)\b`)
 )
 
 // rebuildCopySource returns X when stmt is an Atlas-style rebuild copy into
@@ -378,7 +378,7 @@ func withStatementFindings(driver config.DatabaseDriver, steps []PlanStep, sql s
 			copies[src] = i
 		}
 		// An upsert overwrites rows that already exist. The HOST-3 classifier
-		// reads any INSERT as additive, so lint catches it here.
+		// says so too, but not which table it writes.
 		if table, ok := upsertTable(stmt); ok {
 			add(newStep(StepDataChange, SeverityDestructive, table, fmt.Sprintf("statement_%d", i+1), fmt.Sprintf("Statement %d overwrites existing rows in %s (%s).", i+1, table, firstWords(stmt))))
 			continue

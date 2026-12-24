@@ -411,6 +411,19 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   fails with `database is locked`, and so do the refreshes of the
   running app.
 
+- `gombit db verify` classifies an `INSERT` that can overwrite a row as data loss, as `gombit db lint` does: `INSERT OR REPLACE`, `ON CONFLICT ... DO UPDATE` and `ON DUPLICATE KEY UPDATE`. (`verify-flags-upserts`, cli, [#704](https://github.com/gombit-dev/gombit/issues/704))
+
+  Only for an app that has such an `INSERT` in a migration:
+
+  - `gombit db verify --strict`, and a host that reads
+    `requires_confirmation`, now ask for a confirmation of that
+    migration. Review it.
+  - `gombit db lint` flags it as before, and now also a MySQL one without
+    `INTO` or with a modifier such as `LOW_PRIORITY`.
+  - If the migration has a committed `.manifest.json`, `gombit db verify`
+    fails until you write the manifest again with
+    `gombit db verify --write`.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))

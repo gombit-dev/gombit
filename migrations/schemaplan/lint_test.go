@@ -503,6 +503,7 @@ func TestUpsertIsADataChange(t *testing.T) {
 		"INSERT OR REPLACE INTO items (id, name) VALUES (1, 'x')",
 		"INSERT INTO items (id, name) VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET name = excluded.name",
 		"INSERT INTO `items` (`id`, `name`) VALUES (1, 'x') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`)",
+		"INSERT LOW_PRIORITY IGNORE items VALUES (1, 'x') ON DUPLICATE KEY UPDATE name = 'x'",
 	} {
 		if table, ok := upsertTable(stmt); !ok || table != "items" {
 			t.Errorf("upsertTable(%q) = %q, %v; want items", stmt, table, ok)
