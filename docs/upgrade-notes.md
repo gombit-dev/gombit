@@ -499,9 +499,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   Only a resource with a `filterable`, `sortable` or `aggregatable`
   field whose column is not named like its JSON field is affected. For
   `Title` with `gorm:"column:legacy_title"`, `?legacy_title=` becomes
-  `?title=` and `?ordering=legacy_title` becomes `?ordering=title`. A
-  Go name with an initialism that you wrote yourself can be one too:
-  `URLID` is `urlid` in the body and `url_id` in the database.
+  `?title=` and `?ordering=legacy_title` becomes `?ordering=title`.
+
+  A Go name with an initialism can be one too, whether you wrote it or
+  `make resource` did before this release: `URLID` is `urlid` in the
+  body and `url_id` in the database. The foreign key of
+  `plan_b:belongs_to:Plan`, which is filterable by default, is
+  `plan_bid` and `plan_b_id`.
 
   Run `gombit upgrade contract --write`, which regenerates the handlers,
   the OpenAPI document and the TypeScript client. If a `handler.gen.go` changed, change the clients
