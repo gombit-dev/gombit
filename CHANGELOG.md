@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- A user whose email the admin or the app's own GORM code writes in upper or
+  mixed case can sign in and reset the password on PostgreSQL and SQLite, and
+  nobody can register the lowercase address again: every GORM write of
+  `auth.User` stores the email lowercase, without surrounding spaces. Rows
+  stored before, and ones written by SQL, need an `UPDATE`: see the upgrade
+  notes ([#719](https://github.com/gombit-dev/gombit/issues/719)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,
