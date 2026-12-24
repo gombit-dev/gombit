@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- `gombit dev` no longer replaces the app's TypeScript client with the schema of
+  another program. It refuses to start when another program listens on the
+  backend's address; it kept running, and generated the client from whatever
+  answered there. When another server takes the address later, it prints a
+  warning and leaves the client as it is
+  ([#510](https://github.com/gombit-dev/gombit/issues/510)).
 - `gombit db` commands work when the path of the project or of the SQLite
   database has a space, `#`, `%` or any other character that a URL cannot
   have. Atlas got the path as it was, and failed or used another one: `/apps/c`

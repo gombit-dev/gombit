@@ -204,6 +204,7 @@ func New(options ...Option) (_ *App, err error) {
 		humaConfig.Formats = contract.JSONFormats(func(requestID string, err error) {
 			logger.Error("http: response could not be encoded", zap.String("request_id", requestID), zap.Error(err))
 		})
+		useDevInstance(app.router) // before the document's route, which humagin.New adds
 		app.api = humagin.New(app.router, humaConfig)
 	}
 	if app.cache == nil {

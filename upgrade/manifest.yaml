@@ -2398,3 +2398,16 @@ releases:
         area: behavior
         summary: "The admin preserves large integer primary keys and relation IDs when addressing records."
         refs: [693]
+
+      - id: dev-refuses-address-in-use
+        kind: informational
+        area: cli
+        summary: "`gombit dev` refuses to start when another program listens on the backend's address, and generates the TypeScript client only from the backend it started."
+        details: |
+          It kept running with its backend stopped, used the other program's
+          `/openapi.json` for the client and sent the frontend's requests to
+          it. To run two apps at a time, give one another address with `--http`
+          and another `--frontend-port`. If the client of an app was replaced
+          before, `gombit client generate` against the right server writes it
+          again.
+        refs: [510]
