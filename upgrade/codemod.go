@@ -418,14 +418,11 @@ func RunCodemods(ctx context.Context, workDir string, mods []Codemod) (*Fix, err
 		}
 		seen[key] = c.ID
 	}
-	root, err := filepath.Abs(workDir)
-	if err != nil {
-		return nil, fmt.Errorf("upgrade: %w", err)
-	}
 	cfg, err := scanConfig(ctx, workDir)
 	if err != nil {
 		return nil, err
 	}
+	root := cfg.Dir
 	r := &rewriter{ctx: ctx, root: root, loaded: map[string]*types.Package{}}
 	src := &sources{root: root, current: map[string][]byte{}}
 	cfg.ParseFile = src.parseFile
@@ -594,11 +591,7 @@ func hasUses(ctx context.Context, workDir string, c Codemod) (bool, error) {
 			return true, nil
 		}
 	}
-	root, err := filepath.Abs(workDir)
-	if err != nil {
-		return false, fmt.Errorf("upgrade: %w", err)
-	}
-	unseen, err := unchecked(root, pkgs, []Codemod{c})
+	unseen, err := unchecked(cfg.Dir, pkgs, []Codemod{c})
 	return len(unseen) > 0, err
 }
 
@@ -686,14 +679,24 @@ func unchecked(root string, pkgs []*packages.Package, mods []Codemod) ([]string,
 			modules[filepath.Clean(p.Module.Dir)] = true
 		}
 	}
+	// WalkDir does not enter a root that is a symlink.
+	walked, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, fmt.Errorf("upgrade: %w", err)
+	}
 	out := []string{}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(walked, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+		rel, err := filepath.Rel(walked, path)
+		if err != nil {
+			return err
+		}
+		path = filepath.Join(root, rel) // as the load names it
 		name := d.Name()
 		if d.IsDir() {
-			if path == root {
+			if rel == "." {
 				return nil
 			}
 			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor" {
@@ -707,7 +710,7 @@ func unchecked(root string, pkgs []*packages.Package, mods []Codemod) ([]string,
 		if !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || checked[filepath.Clean(path)] {
 			return nil
 		}
-		rel, _ := relTo(root, path)
+		rel = filepath.ToSlash(rel)
 		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 		if err != nil {
 			out = append(out, rel) // cannot tell: say so

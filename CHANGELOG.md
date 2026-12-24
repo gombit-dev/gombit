@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- `gombit upgrade fix`, `gombit upgrade check` and the `upgrade` functions behind
+  them give the same result for an app reached through a symlinked directory. From
+  such a directory, the codemods rewrote nothing and left every use as `outside
+  the application directory`, and `check` printed absolute paths. With the link as
+  `--dir`, the files that build constraints exclude were not listed
+  ([#718](https://github.com/gombit-dev/gombit/issues/718)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,

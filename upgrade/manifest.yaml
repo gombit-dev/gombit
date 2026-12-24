@@ -2721,3 +2721,13 @@ releases:
             fails until you write the manifest again with
             `gombit db verify --write`.
         refs: [704]
+
+      - id: upgrade-through-symlinked-dir
+        kind: informational
+        area: cli
+        summary: "`gombit upgrade fix` and `gombit upgrade check` work through a symlinked application directory."
+        details: |
+          From a working directory that is a symlink, `fix` rewrote nothing and
+          `check` printed absolute paths. With a symlink as `--dir`, `fix` did
+          not list the files that build constraints exclude.
+        refs: [718]
