@@ -351,6 +351,44 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   them (`min: 7`). The bound in the model and the database is right
   as it is.
 
+- **Breaking.** A `gombit` command that a signal stops before it has finished fails, where it exited 0; an app's own command that runs until a signal stops it has to return `nil` then. (`interrupted-commands-fail`, cli, [#511](https://github.com/gombit-dev/gombit/issues/511))
+
+  `cli.ExecuteRoot` returns an error when the context was canceled and
+  the command returned an error. It is not `context.Canceled`, which
+  `cmd/gombit/main.go` takes for success. `gombit dev` and
+  `gombit worker` still exit 0.
+
+  Look at the commands the app registers with `cli.AddCommand`. One
+  that runs until it is stopped, such as a poller under systemd, and
+  returns `cmd.Context().Err()` now exits with a failure: return `nil`
+  from it.
+
+  SIGHUP now cancels `cmd.Context()` too, for every command. One that
+  catches SIGHUP itself, to reload for example, stops at the signal
+  where it kept running. Take the context it runs with from the signals
+  that should stop it:
+
+  ```go
+  ctx, stop := signal.NotifyContext(context.WithoutCancel(cmd.Context()),
+      os.Interrupt, syscall.SIGTERM)
+  defer stop()
+  ```
+
+  An interrupted command of the app's own `cmd/gombit` exits with 1. To
+  get the signal's status (130 for SIGINT, 143 for SIGTERM), change
+  `cmd/gombit/main.go`: make the context with
+  `cli.SignalContext(context.Background())` in place of
+  `signal.NotifyContext`, delete the
+  `errors.Is(err, context.Canceled)` branch, and exit with
+  `os.Exit(cli.ExitCode(err))`.
+
+  The programs the commands run (npm, npx, Atlas, the go command) no
+  longer have the terminal, as in `gombit dev`. Where git or ssh asked
+  for a password there, for a private dependency, it now fails with
+  `could not read Username` or the like: give it credentials that work
+  without a prompt, such as an SSH agent, a git credential helper or a
+  token in `.npmrc`.
+
 - **Breaking.** `gombit dev` and `gombit build --embed` run `npm` unless `frontend/pnpm-lock.yaml` exists; an app that uses pnpm without that lockfile is now run with `npm`. (`frontend-npm-without-pnpm-lockfile`, cli, [#509](https://github.com/gombit-dev/gombit/issues/509))
 
   They ran `pnpm` whenever it was on `PATH`. To keep pnpm, run
@@ -394,6 +432,30 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   file without it. That failed install also wrote a
   `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
   To use npm instead, delete both files and `frontend/node_modules`.
+
+- **Breaking.** The admin API stores a string sent for a `json.RawMessage` field, or another JSON type stored as bytes such as `gorm.io/datatypes.JSON`, as a JSON string, where it stored valid JSON text as the document, and reads a string sent for a `[]byte` field as base64, where it stored the characters. (`admin-json-string-stays-string`, behavior, [#697](https://github.com/gombit-dev/gombit/issues/697))
+
+  Only a script or client of your own that writes such a field through
+  the admin API has to change; the admin UI needs nothing.
+
+  For a `json.RawMessage`, or another JSON type stored as bytes such as
+  `gorm.io/datatypes.JSON`, change it if it sends the document as text in
+  a string, as in `{"payload": "{\"a\":1}"}`. Send the document itself:
+  `{"payload": {"a":1}}`.
+
+  For a `[]byte`, change it if it sends plain text, as in
+  `{"data": "hello"}`. Send the bytes as base64, as the API returns
+  them: `{"data": "aGVsbG8="}`. Text that is not base64 gets a 422, but
+  text that happens to be base64, such as `"abcd"`, is decoded.
+
+- **Breaking.** `GOMBIT_STORAGE_LOCAL_URL` must not have a `.`, `..` or empty segment in its path (`/files/../_storage`, `/a//b`); the app does not start with one. (`storage-local-url-segments`, config, [#688](https://github.com/gombit-dev/gombit/issues/688))
+
+  - Configuration: `GOMBIT_STORAGE_LOCAL_URL`: some values are now refused.
+
+  This is about the `local` and `memory` drivers. The app started, but
+  every storage URL answered 404. Write the path without those
+  segments, for example `/_storage`. `presign.New` refuses such a `Base`
+  too.
 
 - **Breaking.** A `refresh_tokens` row is deleted 7 days after its token expired; they were kept for good. (`refresh-token-retention`, behavior, [#578](https://github.com/gombit-dev/gombit/issues/578))
 
@@ -501,6 +563,17 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
   The counter may or may not have the change when a call returns such an
   error. `Get`, `Set` and `Delete` are still retried.
+
+- On the Redis cache driver, `cache.IncrementTTL` and `cache.DecrementExisting` return the exact value of a counter above 2^53; they returned a rounded one. (`redis-counter-exact-value`, behavior, [#699](https://github.com/gombit-dev/gombit/issues/699))
+
+- `panic(http.ErrAbortHandler)` in a handler cuts the connection, as with plain `net/http`; it ended the response normally, with an empty 200 or a truncated body. (`abort-handler-cuts-connection`, behavior, [#692](https://github.com/gombit-dev/gombit/issues/692))
+
+  A test that calls `app.Router().ServeHTTP` itself, without a server,
+  now sees the panic.
+
+- `claims.Sweep(ctx, grace)` keeps a stored file that no record has taken for `grace` on S3 too, and keeps a confirmed direct upload as long; both were deleted after `Policy.UploadTimeout` (an hour by default). (`sweep-grace-for-promoted-uploads`, behavior, [#689](https://github.com/gombit-dev/gombit/issues/689))
+
+- `upload.Receive` works with the largest `Policy.MaxBytes` that `Policy.Validate` accepts; it panicked. (`upload-largest-max-bytes`, behavior, [#687](https://github.com/gombit-dev/gombit/issues/687))
 
 ## v0.10.1
 

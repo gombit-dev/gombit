@@ -242,7 +242,7 @@ func TestStorageURLsAreScopedToTheApp(t *testing.T) {
 }
 
 func TestStorageURLPathMayNotShadowTheFramework(t *testing.T) {
-	for _, path := range []string{"/api", "/api/v1/files", "/admin", "/admin/files", "/livez", "/docs", "/openapi.json", "/openapi"} {
+	for _, path := range []string{"/api", "/api/v1/files", "/admin", "/admin/files", "/livez", "/docs", "/openapi.json", "/openapi", "/x/../api/v1/files", "/x/../livez", "/x//../admin"} {
 		cfg := config.Default()
 		cfg.Storage.Driver = config.StorageDriverMemory
 		cfg.Storage.URLSecret = strings.Repeat("u", 32)

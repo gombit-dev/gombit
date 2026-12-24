@@ -631,6 +631,74 @@ func TestResourceJSONAndUUIDWrites(t *testing.T) {
 	if string(stored.Payload) != `{"b":2}` {
 		t.Fatalf("patched payload = %s, want {\"b\":2}", stored.Payload)
 	}
+
+	// A document of any JSON type is stored as sent and comes back as such: a
+	// string stays one when its characters are JSON themselves (#697).
+	for _, doc := range []string{`"hello"`, `"42"`, `"{\"a\":1}"`, `"null"`, `""`, `42`, `true`, `[1]`} {
+		patch := doRequest(app, jar, http.MethodPatch, "/api/v1/admin/resources/tokens/"+id, `{"payload":`+doc+`}`)
+		if patch.Code != http.StatusOK || !strings.Contains(patch.Body.String(), `"payload":`+doc) {
+			t.Errorf("patch %s = %d %s", doc, patch.Code, patch.Body)
+		}
+		if err := app.DB().First(&stored, created.Data["id"]).Error; err != nil {
+			t.Fatal(err)
+		}
+		if string(stored.Payload) != doc {
+			t.Errorf("patched payload = %s, want %s", stored.Payload, doc)
+		}
+	}
+}
+
+// A plain []byte is a json field too, and a row carries it as base64. Saving
+// that string back must keep the bytes, not store the base64 text.
+func TestResourceByteSliceRoundTrips(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	type Blob struct {
+		ID   uint   `gorm:"primaryKey" json:"id"`
+		Data []byte `json:"data"`
+	}
+	app := newCookieApp(t)
+	if err := app.DB().AutoMigrate(&Blob{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.Register(app, Blob{}, admin.Options{Slug: "blobs", Fields: []admin.Field{
+		{Name: "id", Type: admin.TypeInteger, ReadOnly: true},
+		{Name: "data", Type: admin.TypeJSON},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	blob := Blob{Data: []byte(`{"a":1}`)}
+	if err := app.DB().Create(&blob).Error; err != nil {
+		t.Fatal(err)
+	}
+	jar := loginSuperuser(t, app)
+	path := fmt.Sprintf("/api/v1/admin/resources/blobs/%d", blob.ID)
+	stored := func() string {
+		t.Helper()
+		var row Blob
+		if err := app.DB().First(&row, blob.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		return string(row.Data)
+	}
+
+	var got rowEnvelope
+	if err := json.Unmarshal(doRequest(app, jar, http.MethodGet, path, "").Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{"data": got.Data["data"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := doRequest(app, jar, http.MethodPatch, path, string(body)); rec.Code != http.StatusOK || stored() != `{"a":1}` {
+		t.Fatalf("saving %s back = %d, stored %q; want the bytes unchanged", body, rec.Code, stored())
+	}
+	if rec := doRequest(app, jar, http.MethodPatch, path, `{"data":"eyJhIjoyfQ=="}`); rec.Code != http.StatusOK || stored() != `{"a":2}` {
+		t.Fatalf("patch = %d %s, stored %q", rec.Code, rec.Body, stored())
+	}
+	rec := doRequest(app, jar, http.MethodPatch, path, `{"data":"not base64"}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "must be base64") || stored() != `{"a":2}` {
+		t.Fatalf("plain text = %d %s, stored %q; want 422 and the bytes unchanged", rec.Code, rec.Body, stored())
+	}
 }
 
 func TestResourceAnonymousUnauthorized(t *testing.T) {
