@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
+  Redis cache driver is applied at most once. When the connection was lost after
+  Redis ran the command and before its reply, the client sent it again, and the
+  call counted twice; the sign-in throttle's counters are among those. The call
+  now returns the error
+  ([#700](https://github.com/gombit-dev/gombit/issues/700)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is

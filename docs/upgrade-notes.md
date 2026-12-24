@@ -472,6 +472,11 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - The admin preserves large integer primary keys and relation IDs when addressing records. (`admin-large-integer-identifiers`, behavior, [#693](https://github.com/gombit-dev/gombit/issues/693))
 
+- On the Redis cache driver, `Increment`, `cache.IncrementTTL` and `cache.DecrementExisting` return an error when the connection is lost before the reply; the client sent the command again, which could count twice. (`redis-counter-sent-once`, behavior, [#700](https://github.com/gombit-dev/gombit/issues/700))
+
+  The counter may or may not have the change when a call returns such an
+  error. `Get`, `Set` and `Delete` are still retried.
+
 ## v0.10.1
 
 ### Informational
