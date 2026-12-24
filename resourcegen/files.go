@@ -494,17 +494,12 @@ func renderMinimalListTSX(ctx renderContext) string {
 	b.WriteString("        </thead>\n")
 	b.WriteString("        <tbody>\n")
 	b.WriteString("          {rows.map((row, index) => {\n")
-	b.WriteString("            const record = row as { id?: unknown")
+	b.WriteString("            const values: unknown[] = [row.id")
 	for _, field := range ctx.Fields {
-		b.WriteString("; " + field.JSONName + "?: unknown")
-	}
-	b.WriteString(" };\n")
-	b.WriteString("            const values: unknown[] = [record.id")
-	for _, field := range ctx.Fields {
-		b.WriteString(", record." + field.JSONName)
+		b.WriteString(", row." + field.JSONName)
 	}
 	b.WriteString("];\n")
-	b.WriteString("            const key = record.id == null ? String(index) : String(record.id);\n")
+	b.WriteString("            const key = row.id == null ? String(index) : String(row.id);\n")
 	b.WriteString("            return (\n")
 	b.WriteString("              <tr key={key}>\n")
 	b.WriteString("                {values.map((value, cell) => (\n")
@@ -625,24 +620,9 @@ func renderMinimalFormTSX(ctx renderContext) string {
 	b.WriteString(tsUploadFunctions(ctx))
 	b.WriteString("  async function onSubmit(values: FormValues) {\n")
 	b.WriteString("    setStatus(\"\");\n")
-	bodyExpr := "values as CreateBody"
-	jsonNames := jsonFieldNames(ctx.Fields)
-	nilUUIDNames := nilUUIDFieldNames(ctx.Fields)
-	if len(jsonNames) > 0 || len(nilUUIDNames) > 0 || len(formFileFields(ctx.Fields)) > 0 {
-		b.WriteString("    const body: Record<string, unknown> = { ...values };\n")
-		if len(jsonNames) > 0 {
-			b.WriteString(tsParseJSONFields(jsonNames))
-		}
-		if len(nilUUIDNames) > 0 {
-			b.WriteString("    " + tsStringArray(nilUUIDNames) + ".forEach((key) => {\n")
-			b.WriteString("      if (body[key] == null || body[key] === \"\") body[key] = \"" + nilUUID + "\";\n")
-			b.WriteString("    });\n")
-		}
-		bodyExpr = "body as CreateBody"
-	}
 	b.WriteString("    try {\n")
-	b.WriteString(tsUploadAssignments(ctx.Fields))
-	b.WriteString("      await unwrap(await client.POST(createPath, { body: " + bodyExpr + " }));\n")
+	b.WriteString(tsCreateBody(ctx))
+	b.WriteString("      await unwrap(await client.POST(createPath, { body }));\n")
 	b.WriteString("      navigate(\"/" + ctx.Resource.Kebab + "\");\n")
 	b.WriteString("    } catch (err: unknown) {\n")
 	b.WriteString("      if (!applyContractErrors(setError, err)) {\n")
@@ -671,30 +651,9 @@ func renderMinimalFormTSX(ctx renderContext) string {
 	return b.String()
 }
 
-// tsStringArray renders a TS array literal of double-quoted strings.
-func jsonFieldNames(fields []Field) []string {
-	var names []string
-	for _, field := range fields {
-		if field.Type == FieldJSON {
-			names = append(names, field.JSONName)
-		}
-	}
-	return names
-}
-
 // nilUUID is the canonical text of uuid.Nil. A blank non-nullable UUID
 // foreign key submits this string so the required create body stays present.
 const nilUUID = "00000000-0000-0000-0000-000000000000"
-
-func nilUUIDFieldNames(fields []Field) []string {
-	var names []string
-	for _, field := range fields {
-		if field.submitsNilUUID() {
-			names = append(names, field.JSONName)
-		}
-	}
-	return names
-}
 
 // tsJSONValidate keeps the textarea string and returns a message when it is
 // not a JSON object or array. Empty is valid here; required handles blank
@@ -703,22 +662,77 @@ func tsJSONValidate() string {
 	return `validate: (value) => { if (value == null || value === "") return true; try { const parsed = JSON.parse(String(value)); if (parsed === null || typeof parsed !== "object") return "must be a JSON object or array"; return true; } catch { return "must be JSON"; } }`
 }
 
-func tsParseJSONFields(names []string) string {
+// tsCreateBody emits, at the start of the submit's try block, the create body
+// from the form's values. Each property is written out against the type of the
+// generated client, so a field that is renamed, added or retyped on the backend
+// is a TypeScript error here (#733). A cast or a spread of values would hide it.
+func tsCreateBody(ctx renderContext) string {
 	var b strings.Builder
-	b.WriteString("    " + tsStringArray(names) + ".forEach((key) => {\n")
-	b.WriteString("      const raw = body[key];\n")
-	b.WriteString("      if (raw == null || raw === \"\") { body[key] = null; return; }\n")
-	b.WriteString("      body[key] = JSON.parse(String(raw));\n")
-	b.WriteString("    });\n")
+	for _, f := range formFileFields(ctx.Fields) {
+		ident := jsIdent(f.JSONName)
+		b.WriteString("      const " + ident + "File = values." + ident + "?.[0];\n")
+		if f.Required {
+			b.WriteString("      if (!" + ident + "File) {\n")
+			b.WriteString("        setError(\"" + f.JSONName + "\", { message: \"" + f.GoName + " is required\" });\n")
+			b.WriteString("        return;\n")
+			b.WriteString("      }\n")
+		}
+	}
+	b.WriteString("      const body: CreateBody = {\n")
+	for _, f := range ctx.Fields {
+		b.WriteString("        " + f.JSONName + ": " + tsCreateValue(f, ctx.UI) + ",\n")
+	}
+	b.WriteString("      };\n")
 	return b.String()
 }
 
-func tsStringArray(names []string) string {
-	quoted := make([]string, 0, len(names))
-	for _, n := range names {
-		quoted = append(quoted, `"`+n+`"`)
+// tsCreateValue is the expression for f's value in the create body. A blank
+// input that is JSON null, or needs converting, is so by the time the minimal
+// form submits (setValueAs, renderFormField). A MUI input is controlled and
+// keeps what was typed, so there it is done here.
+func tsCreateValue(f Field, ui string) string {
+	value := "values." + f.JSONName
+	orNull := func(converted string) string {
+		if f.Required {
+			return converted
+		}
+		return value + " ? " + converted + " : null"
 	}
-	return "[" + strings.Join(quoted, ", ") + "]"
+	switch f.Type {
+	case FieldFile, FieldImage:
+		upload := "await upload" + f.GoName + "(" + jsIdent(f.JSONName) + "File)"
+		if f.Required {
+			return upload
+		}
+		return jsIdent(f.JSONName) + "File ? " + upload + " : null"
+	case FieldJSON:
+		return orNull("JSON.parse(" + value + ")")
+	case FieldUUID:
+		if f.submitsNilUUID() {
+			// A non-pointer uuid foreign key is required on the create
+			// body. A blank submits the nil UUID, the same way a uint
+			// foreign key submits 0.
+			return value + ` || "` + nilUUID + `"`
+		}
+	case FieldInt, FieldInt64, FieldUint, FieldFloat, FieldBool:
+		return value
+	}
+	if ui != "mui" {
+		return value
+	}
+	switch {
+	case f.Type == FieldTime:
+		// Local datetime-local -> RFC3339 UTC.
+		return orNull("new Date(" + value + ").toISOString()")
+	case f.Type == FieldTimeOfDay && f.Required:
+		// A time input may submit HH:MM. The request format is HH:MM:SS.
+		return value + ".length === 5 ? " + value + ` + ":00" : ` + value
+	case f.Type == FieldTimeOfDay:
+		return "!" + value + " ? null : " + value + ".length === 5 ? " + value + ` + ":00" : ` + value
+	case f.blankIsNull():
+		return value + " || null"
+	}
+	return value
 }
 
 func tsFormType(field Field) string {
@@ -1060,17 +1074,12 @@ func renderMUIListTSX(ctx renderContext) string {
 	b.WriteString("                </TableRow>\n")
 	b.WriteString("              ) : (\n")
 	b.WriteString("                rows.map((row, index) => {\n")
-	b.WriteString("                  const record = row as { id?: unknown")
+	b.WriteString("                  const values: unknown[] = [row.id")
 	for _, field := range ctx.Fields {
-		b.WriteString("; " + field.JSONName + "?: unknown")
-	}
-	b.WriteString(" };\n")
-	b.WriteString("                  const values: unknown[] = [record.id")
-	for _, field := range ctx.Fields {
-		b.WriteString(", record." + field.JSONName)
+		b.WriteString(", row." + field.JSONName)
 	}
 	b.WriteString("];\n")
-	b.WriteString("                  const key = record.id == null ? String(index) : String(record.id);\n")
+	b.WriteString("                  const key = row.id == null ? String(index) : String(row.id);\n")
 	b.WriteString("                  return (\n")
 	b.WriteString("                    <TableRow key={key}>\n")
 	b.WriteString("                      {values.map((value, cell) => (\n")
@@ -1150,71 +1159,11 @@ func renderMUIFormTSX(ctx renderContext) string {
 	b.WriteString(" },\n")
 	b.WriteString("  });\n\n")
 	b.WriteString(tsUploadFunctions(ctx))
-	var timeNames, timeOfDayNames, emptyNullNames []string
-	jsonNames := jsonFieldNames(ctx.Fields)
-	nilUUIDNames := nilUUIDFieldNames(ctx.Fields)
-	for _, field := range ctx.Fields {
-		switch field.Type {
-		case FieldTime:
-			timeNames = append(timeNames, field.JSONName)
-		case FieldTimeOfDay:
-			timeOfDayNames = append(timeOfDayNames, field.JSONName)
-		case FieldDecimal, FieldDate, FieldUUID:
-			if !field.submitsNilUUID() {
-				emptyNullNames = append(emptyNullNames, field.JSONName)
-			}
-		case FieldFile, FieldImage:
-			// Uploaded on submit (tsUploadAssignments).
-		default:
-			if field.blankIsNull() {
-				emptyNullNames = append(emptyNullNames, field.JSONName)
-			}
-		}
-	}
 	b.WriteString("  async function onSubmit(values: FormValues) {\n")
 	b.WriteString("    setStatus(\"\");\n")
-	bodyExpr := "values as CreateBody"
-	if len(timeNames) > 0 || len(timeOfDayNames) > 0 || len(emptyNullNames) > 0 || len(jsonNames) > 0 || len(nilUUIDNames) > 0 || len(formFileFields(ctx.Fields)) > 0 {
-		b.WriteString("    const body: Record<string, unknown> = { ...values };\n")
-		if len(timeNames) > 0 {
-			// Local datetime-local -> RFC3339 UTC; empty -> null (optional field).
-			b.WriteString("    " + tsStringArray(timeNames) + ".forEach((key) => {\n")
-			b.WriteString("      const v = body[key];\n")
-			b.WriteString("      body[key] = v == null || v === \"\" ? null : new Date(String(v)).toISOString();\n")
-			b.WriteString("    });\n")
-		}
-		if len(timeOfDayNames) > 0 {
-			// A time input may submit HH:MM. The request format is HH:MM:SS.
-			b.WriteString("    " + tsStringArray(timeOfDayNames) + ".forEach((key) => {\n")
-			b.WriteString("      const v = body[key];\n")
-			b.WriteString("      if (v == null || v === \"\") { body[key] = null; return; }\n")
-			b.WriteString("      const s = String(v);\n")
-			b.WriteString("      body[key] = s.length === 5 ? s + \":00\" : s;\n")
-			b.WriteString("    });\n")
-		}
-		if len(emptyNullNames) > 0 {
-			// Empty date, uuid, and decimal strings are null. Format validation
-			// rejects "" for date and uuid.
-			b.WriteString("    " + tsStringArray(emptyNullNames) + ".forEach((key) => {\n")
-			b.WriteString("      if (body[key] == null || body[key] === \"\") body[key] = null;\n")
-			b.WriteString("    });\n")
-		}
-		if len(nilUUIDNames) > 0 {
-			// A non-pointer uuid foreign key is required on the create body.
-			// A blank submits the nil UUID, the same way a uint foreign key
-			// submits 0.
-			b.WriteString("    " + tsStringArray(nilUUIDNames) + ".forEach((key) => {\n")
-			b.WriteString("      if (body[key] == null || body[key] === \"\") body[key] = \"" + nilUUID + "\";\n")
-			b.WriteString("    });\n")
-		}
-		if len(jsonNames) > 0 {
-			b.WriteString(tsParseJSONFields(jsonNames))
-		}
-		bodyExpr = "body as CreateBody"
-	}
 	b.WriteString("    try {\n")
-	b.WriteString(tsUploadAssignments(ctx.Fields))
-	b.WriteString("      await unwrap(await client.POST(createPath, { body: " + bodyExpr + " }));\n")
+	b.WriteString(tsCreateBody(ctx))
+	b.WriteString("      await unwrap(await client.POST(createPath, { body }));\n")
 	b.WriteString("      navigate(\"/" + ctx.Resource.Kebab + "\");\n")
 	b.WriteString("    } catch (err: unknown) {\n")
 	b.WriteString("      if (!applyContractErrors(setError, err)) {\n")
@@ -1590,17 +1539,6 @@ func tsUploadFunctions(ctx renderContext) string {
 		b.WriteString("    }\n")
 		b.WriteString("    return grant.key;\n")
 		b.WriteString("  }\n\n")
-	}
-	return b.String()
-}
-
-// tsUploadAssignments emits, at the start of the submit's try block, the
-// uploads of the chosen files, putting each key (or null) in the body.
-func tsUploadAssignments(fields []Field) string {
-	var b strings.Builder
-	for _, f := range formFileFields(fields) {
-		b.WriteString("      const " + jsIdent(f.JSONName) + "File = values." + jsIdent(f.JSONName) + "?.[0];\n")
-		b.WriteString("      body." + jsIdent(f.JSONName) + " = " + jsIdent(f.JSONName) + "File ? await upload" + f.GoName + "(" + jsIdent(f.JSONName) + "File) : null;\n")
 	}
 	return b.String()
 }

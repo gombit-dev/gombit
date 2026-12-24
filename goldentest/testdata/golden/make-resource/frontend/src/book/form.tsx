@@ -41,7 +41,10 @@ export function BookFormPage() {
   async function onSubmit(values: FormValues) {
     setStatus("");
     try {
-      await unwrap(await client.POST(createPath, { body: values as CreateBody }));
+      const body: CreateBody = {
+        title: values.title,
+      };
+      await unwrap(await client.POST(createPath, { body }));
       navigate("/books");
     } catch (err: unknown) {
       if (!applyContractErrors(setError, err)) {

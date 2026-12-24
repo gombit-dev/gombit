@@ -69,7 +69,7 @@ func TestRenderSemanticStringInputs(t *testing.T) {
 		}
 	}
 	mui := renderMUIFormTSX(newRenderContext("github.com/example/demo", name, fields, "/api/v1", "mui", false, false))
-	if !strings.Contains(mui, `type="email"`) || !strings.Contains(mui, `new RegExp("^[-a-zA-Z0-9_]+$", "u")`) || !strings.Contains(mui, `["site", "handle", "addr"]`) {
+	if !strings.Contains(mui, `type="email"`) || !strings.Contains(mui, `new RegExp("^[-a-zA-Z0-9_]+$", "u")`) || !strings.Contains(mui, `site: values.site || null`) || !strings.Contains(mui, `handle: values.handle || null`) || !strings.Contains(mui, `addr: values.addr || null`) {
 		t.Fatalf("MUI form missing semantic widgets:\n%s", mui)
 	}
 }
@@ -376,7 +376,7 @@ func TestRenderScalarGaps(t *testing.T) {
 		`value === "" ? null`,
 		`validate: (value)`,
 		`return "must be JSON"`,
-		`body[key] = JSON.parse(String(raw))`,
+		`values.meta ? JSON.parse(values.meta) : null`,
 	} {
 		if !strings.Contains(form, want) {
 			t.Fatalf("form missing %q:\n%s", want, form)
@@ -392,7 +392,7 @@ func TestRenderScalarGaps(t *testing.T) {
 		`raw === "" ? null : raw`,
 		`field.onChange(event.target.value)`,
 		`validate: (value)`,
-		`body[key] = JSON.parse(String(raw))`,
+		`values.meta ? JSON.parse(values.meta) : null`,
 	} {
 		if !strings.Contains(mui, want) {
 			t.Fatalf("mui form missing %q:\n%s", want, mui)
@@ -445,7 +445,7 @@ func TestRenderDurationTimeOfDayAndEnumLabel(t *testing.T) {
 		}
 	}
 	mui := renderMUIFormTSX(newRenderContext("github.com/example/demo", name, fields, "/api/v1", "mui", false, false))
-	if !strings.Contains(mui, `type="time"`) || !strings.Contains(mui, `s.length === 5 ? s + ":00" : s`) || !strings.Contains(mui, `>Draft</MenuItem>`) {
+	if !strings.Contains(mui, `type="time"`) || !strings.Contains(mui, `.length === 5 ? values.`) || !strings.Contains(mui, `>Draft</MenuItem>`) {
 		t.Fatalf("mui form missing clock or label:\n%s", mui)
 	}
 }

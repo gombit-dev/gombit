@@ -494,6 +494,16 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
     fails until you write the manifest again with
     `gombit db verify --write`.
 
+- An optional `decimal` (`*types.Decimal`, or one with a default) accepts null in the create request, and the OpenAPI document and the TypeScript client say that it can be null; the request was refused. (`optional-decimal-nullable`, api, [#733](https://github.com/gombit-dev/gombit/issues/733))
+
+  Run `gombit upgrade contract --write`: `gombit generate --check`
+  reports the `dto.gen.go` of a resource with such a field as stale
+  until then.
+
+  In the TypeScript client the field is then `string | null`, in the
+  response too when the model's field is a pointer. Code of yours that
+  reads it as a `string` has to handle null, which the API already sent.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))
@@ -597,6 +607,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 - `upload.Receive` works with the largest `Policy.MaxBytes` that `Policy.Validate` accepts; it panicked. (`upload-largest-max-bytes`, behavior, [#687](https://github.com/gombit-dev/gombit/issues/687))
 
 - On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
+
+- The form and list pages of `gombit make resource` are typed against the generated client, so a field renamed on the backend is a TypeScript error in them; pages that exist are unchanged. (`generated-pages-typed`, client, [#733](https://github.com/gombit-dev/gombit/issues/733))
 
 ## v0.10.1
 

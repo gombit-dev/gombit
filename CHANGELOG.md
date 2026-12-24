@@ -22,6 +22,16 @@ version.
 
 ### Fixed
 
+- Generated form and list pages are typed against the generated client, so a
+  renamed field is a TypeScript error in them, as the tutorial says. A form with
+  a converted field (`json`, a file, a UUID relation; in the MUI preset also a
+  date, a decimal or a nullable field) cast its body, and every list page cast
+  its rows, which hid the rename until the create failed
+  ([#733](https://github.com/gombit-dev/gombit/issues/733)).
+- An optional `decimal` accepts null in the create request, as every other
+  optional kind does, and the OpenAPI document says so. The generated form sends
+  null for a blank one, and the request was refused with "expected string"
+  ([#733](https://github.com/gombit-dev/gombit/issues/733)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,

@@ -581,6 +581,9 @@ func schemaAttr(goType string) string {
 		if pointer {
 			b.WriteString(` nullable:"true"`)
 		}
+	case ok && name == "Decimal" && strings.HasPrefix(pkg, "types") && pointer:
+		// Decimal's own Schema() is of the value, so a pointer needs the tag.
+		b.WriteString(` nullable:"true"`)
 	}
 	return b.String()
 }
@@ -615,6 +618,10 @@ func (f modelField) requestTag() string {
 		name += ",omitempty"
 	}
 	tag := `json:"` + name + `"` + f.schemaExtras()
+	if f.isDecimal() && strings.HasPrefix(f.requestGoType(), "*") && !strings.Contains(tag, `nullable:"true"`) {
+		// A default makes the property a pointer, and null picks the default.
+		tag += ` nullable:"true"`
+	}
 	if f.Kind == reflect.String && !f.isDecimal() {
 		// A file key is never "": no file is null (an optional file), and
 		// an empty key would collide in the column's unique index.
