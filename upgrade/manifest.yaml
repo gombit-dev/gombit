@@ -2723,20 +2723,29 @@ releases:
         refs: [704]
 
       - id: go-oidc-v3-22-go-jose-v4-1-8
-        kind: informational
+        kind: manual
+        breaking: true
         area: dependency
-        summary: "The framework requires `github.com/coreos/go-oidc/v3` v3.22.0 and `github.com/go-jose/go-jose/v4` v4.1.8 (the `auth/oidc` provider), which fix security issues in go-jose and refuse RSA keys larger than 4096 bits."
+        summary: "The framework requires `github.com/coreos/go-oidc/v3` v3.22.0 and `github.com/go-jose/go-jose/v4` v4.1.8 (the `auth/oidc` provider), which fix security issues in go-jose; sign-in fails with a provider that publishes an RSA key larger than 4096 bits, until the app raises the limit."
         details: |
+          Only for an app whose OIDC provider publishes an RSA key larger than
+          4096 bits: go-jose refuses such a key, and one in the provider's key
+          set fails the whole set, so nobody can sign in through that provider.
+          The keys are at the `jwks_uri` of the provider's
+          `/.well-known/openid-configuration`. Raise the limit to the size of
+          the largest one, first in the app's `main`:
+
+          ```go
+          import "github.com/go-jose/go-jose/v4"
+
+          jose.MaxRSAModulusBits = 8192
+          ```
+
           go-jose v4.1.4 to v4.1.7 fix security issues in how it reads keys,
           tokens and certificates; see its
           [releases](https://github.com/go-jose/go-jose/releases). go-oidc now
           ignores a key in the provider's key set whose algorithm or type it
           does not support, where one such key failed the whole set.
-
-          go-jose refuses an RSA key larger than 4096 bits, and one in the
-          provider's key set fails the whole set, so sign-in through that
-          provider fails. If yours publishes such a key, set
-          `jose.MaxRSAModulusBits` before the app starts.
 
           Go's minimal version selection moves an app's build to them with the
           framework upgrade.
