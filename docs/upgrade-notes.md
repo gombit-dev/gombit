@@ -494,6 +494,20 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
     fails until you write the manifest again with
     `gombit db verify --write`.
 
+- **Breaking.** The list query of a generated resource (filters, `ordering`, `aggregate`) names a field as its request and response bodies do; it used the column's name, which `gorm:"column:..."` or an `embeddedPrefix` makes another one. (`list-query-wire-names`, api, [#732](https://github.com/gombit-dev/gombit/issues/732))
+
+  Only a resource with a `filterable`, `sortable` or `aggregatable`
+  field whose column is not named like its JSON field is affected. For
+  `Title` with `gorm:"column:legacy_title"`, `?legacy_title=` becomes
+  `?title=` and `?ordering=legacy_title` becomes `?ordering=title`. A
+  Go name with an initialism that you wrote yourself can be one too:
+  `URLID` is `urlid` in the body and `url_id` in the database.
+
+  Run `gombit upgrade contract --write`, which regenerates the handlers,
+  the OpenAPI document and the TypeScript client. If a `handler.gen.go` changed, change the clients
+  that send the old names: an old filter name is ignored, so the list
+  comes back unfiltered, and an old ordering is a 422.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))

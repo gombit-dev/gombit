@@ -499,6 +499,24 @@ func TestGeneratedQueryHandlerCompilesAndRuns(t *testing.T) {
 	writeFile(t, filepath.Join(pkgDir, "hooks.go"), hooks)
 	writeFile(t, filepath.Join(pkgDir, "run_test.go"), queryRunTest)
 
+	shop, err := buildModelResource(&Shop{}, "shop")
+	if err != nil {
+		t.Fatalf("buildModelResource(Shop): %v", err)
+	}
+	shopHandler, err := renderModelHandler(shop)
+	if err != nil {
+		t.Fatalf("renderModelHandler(Shop): %v", err)
+	}
+	shopDir := filepath.Join(dir, "shop")
+	if err := os.MkdirAll(shopDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(shopDir, "model.go"), shopModel)
+	writeFile(t, filepath.Join(shopDir, "dto.gen.go"), string(mustFormatGo(renderModelDTOs(shop))))
+	writeFile(t, filepath.Join(shopDir, "handler.gen.go"), string(mustFormatGo(shopHandler)))
+	writeFile(t, filepath.Join(shopDir, "hooks.go"), string(mustFormatGo(renderModelHooks(shop))))
+	writeFile(t, filepath.Join(shopDir, "run_test.go"), shopRunTest)
+
 	if out, err := tidyThrowawayModule(dir); err != nil {
 		t.Fatalf("go mod tidy: %v\n%s", err, out)
 	}
@@ -508,6 +526,126 @@ func TestGeneratedQueryHandlerCompilesAndRuns(t *testing.T) {
 		t.Fatalf("generated query handler failed to compile/run: %v\n%s\n--- handler ---\n%s", err, out, handler)
 	}
 }
+
+// Shop's columns are not named like its fields: the API's list query uses the
+// names its DTOs have (#732).
+type Shop struct {
+	gorm.Model
+	Title   string  `gorm:"column:legacy_title" gombit:"read,write,filterable,sortable,searchable"`
+	Address Address `gorm:"embedded;embeddedPrefix:addr_"`
+}
+
+type Address struct {
+	City  string `gombit:"read,write,filterable,sortable"`
+	Floor int    `gombit:"read,write,filterable,aggregatable"`
+}
+
+const shopModel = `package shop
+
+import "gorm.io/gorm"
+
+type Shop struct {
+	gorm.Model
+	Title   string  "gorm:\"column:legacy_title\""
+	Address Address "gorm:\"embedded;embeddedPrefix:addr_\""
+}
+
+type Address struct {
+	City  string
+	Floor int
+}
+`
+
+const shopRunTest = `package shop
+
+import (
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/humatest"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+)
+
+func TestQueryUsesTheNamesOfTheDTO(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "t.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&Shop{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []Shop{
+		{Title: "A", Address: Address{City: "Lisbon", Floor: 1}},
+		{Title: "B", Address: Address{City: "Porto", Floor: 2}},
+	} {
+		if err := db.Create(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{OperationID: "list", Method: http.MethodGet, Path: "/shops"}, (&Handler{DB: db}).list)
+
+	for query, want := range map[string]string{
+		"title=B":             "B",
+		"city=Porto":          "B",
+		"floor=1":             "A",
+		"search=b":            "B",
+		"ordering=title":      "A,B",
+		"ordering=-title":     "B,A",
+		"ordering=-city":      "B,A",
+		"aggregate=sum:floor": "A,B",
+	} {
+		resp := api.Get("/shops?" + query)
+		var body struct {
+			Data []struct {
+				Title string "json:\"title\""
+				City  string "json:\"city\""
+			} "json:\"data\""
+			Meta struct {
+				Aggregates map[string]string "json:\"aggregates\""
+			} "json:\"meta\""
+		}
+		if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil || resp.Code != http.StatusOK {
+			t.Errorf("?%s: %d %v\n%s", query, resp.Code, err, resp.Body)
+			continue
+		}
+		var titles []string
+		for _, row := range body.Data {
+			titles = append(titles, row.Title)
+		}
+		if got := strings.Join(titles, ","); got != want {
+			t.Errorf("?%s: %s, want %s", query, got, want)
+		}
+		if strings.HasPrefix(query, "aggregate") && body.Meta.Aggregates["sum:floor"] != "3" {
+			t.Errorf("?%s: aggregates = %v", query, body.Meta.Aggregates)
+		}
+	}
+	for query, field := range map[string]string{
+		"floor=x":               "floor",
+		"ordering=legacy_title": "ordering",
+		"ordering=addr_city":    "ordering",
+	} {
+		resp := api.Get("/shops?" + query)
+		if resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), "\""+field+"\"") {
+			t.Errorf("?%s: %d %s, want a 422 on %s", query, resp.Code, resp.Body, field)
+		}
+	}
+	schema, err := json.Marshal(api.OpenAPI())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, column := range []string{"legacy_title", "addr_city", "addr_floor"} {
+		if strings.Contains(string(schema), column) {
+			t.Errorf("the OpenAPI document names the column %s", column)
+		}
+	}
+}
+`
 
 const queryRunTest = `package item
 
@@ -633,8 +771,9 @@ type filterAggregateModel struct {
 	Aggregate string `gombit:"read,write,filterable"`
 }
 
-// The Go name alone, and the query name alone.
-type filterPageGoNameModel struct {
+// The parameter is named after the field, so its column makes no difference:
+// neither one that avoids the name nor one that has it (#732).
+type filterPageOtherColumnModel struct {
 	gorm.Model
 	Page int `gorm:"column:page_no" gombit:"read,write,filterable"`
 }
@@ -652,13 +791,12 @@ func TestRenderResourceRefusesFilterNamedLikeListParam(t *testing.T) {
 		model any
 		want  string
 	}{
-		{&filterPageModel{}, `filterPageModel.Page (column "page") is filterable, and "page" is reserved for the list-query params`},
+		{&filterPageModel{}, `filterPageModel.Page ("page" in the API) is filterable, and "page" is reserved for the list-query params`},
 		{&filterPerPageModel{}, `"per_page" is reserved for the list-query params`},
 		{&filterSearchModel{}, `"search" is reserved for the list-query params`},
 		{&filterOrderingModel{}, `"ordering" is reserved for the list-query params`},
 		{&filterAggregateModel{}, `"aggregate" is reserved for the list-query params`},
-		{&filterPageGoNameModel{}, `Page (column "page_no") is filterable, and "Page" is reserved`},
-		{&filterPageColumnModel{}, `Number (column "page") is filterable, and "page" is reserved`},
+		{&filterPageOtherColumnModel{}, `Page ("page" in the API) is filterable, and "page" is reserved`},
 	} {
 		arts, err := RenderResource(tc.model, "clash")
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -687,7 +825,7 @@ type filterSearchAloneModel struct {
 }
 
 func TestRenderModelHandlerAllowsParamNamesThatDoNotClash(t *testing.T) {
-	for _, model := range []any{&unfilteredParamNamesModel{}, &filterSearchAloneModel{}} {
+	for _, model := range []any{&unfilteredParamNamesModel{}, &filterSearchAloneModel{}, &filterPageColumnModel{}} {
 		res, err := buildModelResource(model, "noclash")
 		if err != nil {
 			t.Fatal(err)

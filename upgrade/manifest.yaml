@@ -2721,3 +2721,22 @@ releases:
             fails until you write the manifest again with
             `gombit db verify --write`.
         refs: [704]
+
+      - id: list-query-wire-names
+        kind: manual
+        breaking: true
+        area: api
+        summary: "The list query of a generated resource (filters, `ordering`, `aggregate`) names a field as its request and response bodies do; it used the column's name, which `gorm:\"column:...\"` or an `embeddedPrefix` makes another one."
+        details: |
+          Only a resource with a `filterable`, `sortable` or `aggregatable`
+          field whose column is not named like its JSON field is affected. For
+          `Title` with `gorm:"column:legacy_title"`, `?legacy_title=` becomes
+          `?title=` and `?ordering=legacy_title` becomes `?ordering=title`. A
+          Go name with an initialism that you wrote yourself can be one too:
+          `URLID` is `urlid` in the body and `url_id` in the database.
+
+          Run `gombit upgrade contract --write`, which regenerates the handlers,
+          the OpenAPI document and the TypeScript client. If a `handler.gen.go` changed, change the clients
+          that send the old names: an old filter name is ignored, so the list
+          comes back unfiltered, and an old ordering is a 422.
+        refs: [732]

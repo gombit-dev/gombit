@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- The list query of a generated resource names a field as its request and
+  response bodies do, not after its column. A model with
+  `gorm:"column:legacy_title"` or an `embeddedPrefix` had `?legacy_title=` and
+  `?ordering=addr_city`, ignored `?title=`, and refused `?ordering=title`. This
+  changes the API of such a resource when it is generated again
+  ([#732](https://github.com/gombit-dev/gombit/issues/732)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,
