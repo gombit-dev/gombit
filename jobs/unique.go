@@ -17,7 +17,8 @@ type UniqueKey struct {
 	Key string
 	// TTL bounds the claim. For Unique it is a safety net (a job that
 	// vanishes without finishing cannot hold its key forever); for
-	// UniqueFor it is the deduplication window.
+	// UniqueFor it is the deduplication window. The Redis driver rounds it up
+	// to a whole millisecond, as it does LockFor and KeepFor.
 	TTL time.Duration
 	// UntilDone releases the claim when the job is acknowledged or given up
 	// on, so the next dispatch after it finishes goes through.

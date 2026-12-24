@@ -185,7 +185,8 @@ same rule. Its behavior:
   `/admin`, the health or metrics routes, the docs, or the OpenAPI documents
   fails `framework.New`.
 
-URLs are signed with `GOMBIT_STORAGE_URL_SECRET` (at least 32 bytes). When
+URLs are signed with `GOMBIT_STORAGE_URL_SECRET` (at least 32 bytes; production
+refuses the ones that Gombit's examples publish). When
 that is unset, the key is derived from `GOMBIT_JWT_SECRET`. With neither
 secret, or with `GOMBIT_STORAGE_LOCAL_URL` empty, `URL` returns
 `ErrUnsupported`. A signature also covers the app's name and environment and
