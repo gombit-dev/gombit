@@ -48,7 +48,10 @@ func TestGeneratedFileFieldPoliciesCompile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("buildModelResource: %v", err)
 			}
-			_, handler := buildGenerated(t, res, "package "+res.Package+"\n\nimport \"github.com/gombit-dev/gombit/types\"\n\ntype "+tc.name+" struct {\n\tID uint\n\t"+tc.fields+"\n}\n")
+			dto, handler := buildGenerated(t, res, "package "+res.Package+"\n\nimport \"github.com/gombit-dev/gombit/types\"\n\ntype "+tc.name+" struct {\n\tID uint\n\t"+tc.fields+"\n}\n")
+			if !strings.Contains(dto, "Policy = upload.Policy{") {
+				t.Errorf("dto.gen.go has no upload policy:\n%s", dto)
+			}
 			for part, want := range map[string]bool{"filefield.Authorize": tc.upload, "h.Claims.CreateWith": tc.upload, "filefield.Resolve": tc.resolve} {
 				if got := strings.Contains(handler, part); got != want {
 					t.Errorf("handler.gen.go has %s: %v, want %v\n%s", part, got, want, handler)

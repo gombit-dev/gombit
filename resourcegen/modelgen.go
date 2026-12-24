@@ -753,7 +753,7 @@ func renderModelDTOs(r modelResource) string {
 	if len(r.responseFiles()) > 0 {
 		imports = append(imports, importSpec{Alias: "filefield", Path: "github.com/gombit-dev/gombit/storage/filefield"})
 	}
-	if len(r.requestFiles()) > 0 {
+	if r.hasFiles() {
 		imports = append(imports, importSpec{Alias: "upload", Path: "github.com/gombit-dev/gombit/storage/upload"})
 	}
 	sort.Slice(imports, func(i, j int) bool { return imports[i].Path < imports[j].Path })
@@ -797,7 +797,9 @@ func renderModelDTOs(r modelResource) string {
 		b.WriteString("\t\t" + f.GoName + ": row." + f.AccessPath + ",\n")
 	}
 	b.WriteString("\t}\n}\n\n")
-	for _, f := range r.requestFiles() {
+	// A server-set file has its policy too: a hook can check the file it
+	// stores with it.
+	for _, f := range r.fileFields() {
 		b.WriteString(f.policyVar(typ, r.Package))
 	}
 
@@ -897,7 +899,7 @@ func (r modelResource) fileFields() []modelField {
 }
 
 // requestFiles are the storage-backed columns the client sets on create: each
-// has an upload endpoint and a policy.
+// has an upload endpoint.
 func (r modelResource) requestFiles() []modelField {
 	var out []modelField
 	for _, f := range r.fileFields() {
