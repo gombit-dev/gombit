@@ -486,7 +486,7 @@ type ctxQueue struct {
 	reserveBlocks bool          // Reserve waits for ctx
 	reserveDelay  time.Duration // Reserve ignores ctx, then answers
 	extendBlocks  bool          // Extend waits for ctx
-	released      atomic.Int32
+	postponed     atomic.Int32
 }
 
 func (q *ctxQueue) Reserve(ctx context.Context, queues []string, lease time.Duration) (jobs.Delivery, error) {
@@ -506,9 +506,9 @@ func (q *ctxQueue) Extend(ctx context.Context, d jobs.Delivery, lease time.Durat
 	return q.MemoryQueue.Extend(ctx, d, lease)
 }
 
-func (q *ctxQueue) Release(ctx context.Context, d jobs.Delivery, at time.Time) error {
-	q.released.Add(1)
-	return q.MemoryQueue.Release(ctx, d, at)
+func (q *ctxQueue) Postpone(ctx context.Context, d jobs.Delivery, at time.Time) error {
+	q.postponed.Add(1)
+	return q.MemoryQueue.Postpone(ctx, d, at)
 }
 
 func TestShutdownCancelsAReserveInFlight(t *testing.T) {
@@ -533,27 +533,60 @@ func TestShutdownCancelsAReserveInFlight(t *testing.T) {
 }
 
 // TestADeliveryAfterShutdownIsHandedBack: a Reserve that answers after the
-// worker was told to stop does not start the job; it goes back to the queue.
+// worker was told to stop does not start the job; it goes back to the queue,
+// with the attempt that Reserve counted taken back (#495).
 func TestADeliveryAfterShutdownIsHandedBack(t *testing.T) {
 	reg := jobs.NewRegistry()
-	var ran atomic.Bool
-	jobs.MustRegister(reg, func(context.Context, blockJob) error { ran.Store(true); return nil })
-	q := &ctxQueue{MemoryQueue: jobs.NewMemoryQueue(), reserveDelay: 150 * time.Millisecond}
+	var ran atomic.Int32
+	jobs.MustRegister(reg, func(context.Context, blockJob) error { ran.Add(1); return errors.New("boom") },
+		jobs.WithOptions(jobs.Options{MaxAttempts: 2, Backoff: jobs.Constant(0)}))
+	var skew atomic.Int64
+	clock := func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
+	q := &ctxQueue{MemoryQueue: jobs.NewMemoryQueue(jobs.WithMemoryClock(clock)), reserveDelay: 100 * time.Millisecond}
 	dispatchN(t, jobs.NewDispatcher(reg, q.MemoryQueue), 1)
-	w, err := jobs.NewWorker(reg, q, jobs.WorkerOptions{Queues: []string{"default"}})
+	stopInReserve := func(times int32) {
+		t.Helper()
+		before := q.postponed.Load()
+		for range times {
+			w, err := jobs.NewWorker(reg, q, jobs.WorkerOptions{Queues: []string{"default"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop := startWorker(t, w)
+			time.Sleep(20 * time.Millisecond) // inside the slow Reserve
+			if err := stop(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if ran.Load() != 0 || q.postponed.Load() != before+times {
+			t.Fatalf("ran %d times, handed back %d; want the late deliveries handed back unstarted", ran.Load(), q.postponed.Load()-before)
+		}
+	}
+	reserve := func(attempt int) {
+		t.Helper()
+		d, err := q.MemoryQueue.Reserve(context.Background(), []string{"default"}, time.Minute)
+		if err != nil || d.Envelope.Attempt != attempt {
+			t.Fatalf("the next delivery = attempt %d, %v, want attempt %d", d.Envelope.Attempt, err, attempt)
+		}
+	}
+	stopInReserve(3)
+	reserve(1)
+
+	// That worker crashes: its attempt still counts, and only its own.
+	skew.Store(int64(2 * time.Minute))
+	stopInReserve(2)
+	q.reserveDelay = 0
+	w, err := jobs.NewWorker(reg, q, jobs.WorkerOptions{Queues: []string{"default"}, PollInterval: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop := startWorker(t, w)
-	time.Sleep(30 * time.Millisecond) // inside the slow Reserve
-	if err := stop(); err != nil {
-		t.Fatal(err)
-	}
-	if ran.Load() || q.released.Load() != 1 {
-		t.Fatalf("ran = %v, released %d; want the late delivery handed back unstarted", ran.Load(), q.released.Load())
-	}
-	if d, err := q.MemoryQueue.Reserve(context.Background(), []string{"default"}, time.Minute); err != nil || d.Envelope.ID == "" {
-		t.Fatalf("the job is not back in the queue: %+v, %v", d, err)
+	startWorker(t, w)
+	eventually(t, "the job among the failed", func() bool {
+		failed, err := q.Failed(context.Background(), "default", 0)
+		return err == nil && len(failed) == 1
+	})
+	if ran.Load() != 1 {
+		t.Fatalf("ran %d times after the attempt that crashed, want once of MaxAttempts 2", ran.Load())
 	}
 }
 

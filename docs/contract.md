@@ -346,7 +346,8 @@ opt-in XSS sanitizer (`GOMBIT_SECURITY_SANITIZE_INPUT=true`) runs after that
 layer with the same cap, so it never produces its own 413; cookie CSRF uses
 `Authorization` (403). An unsupported method on a known route yields
 `contract.MethodNotAllowed` (`error.code` `method_not_allowed`, HTTP 405)
-with an `Allow` header listing the methods the path supports — the router
+with an `Allow` header listing the methods the path supports (`HEAD` is one of
+them wherever `GET` is, see [router.md](router.md#head-requests)) — the router
 distinguishes this from a genuinely unknown path. That unknown path gets the
 D10 `not_found` envelope (HTTP 404), with or without an embedded frontend
 (whose SPA fallback answers API and other reserved paths the same way), and a

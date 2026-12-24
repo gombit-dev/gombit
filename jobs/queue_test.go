@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -729,6 +730,26 @@ func runQueueConformance(t *testing.T, newQueue queueFactory) {
 		}
 		if state, _ := store.BeginOnce(ctx, "email:2", "t6", time.Minute); state != jobs.OnceAcquired {
 			t.Fatalf("after the holder abandoned = %v, want acquired", state)
+		}
+	})
+
+	t.Run("a claim can last less than a millisecond", func(t *testing.T) {
+		q := newQueue(t, newFakeClock())
+		const ttl = 500 * time.Microsecond
+		for i, key := range []jobs.UniqueKey{{Key: "until-done", TTL: ttl, UntilDone: true}, {Key: "window", TTL: ttl}, {Key: "1ns", TTL: 1}} {
+			if err := q.PushUnique(ctx, "default", envelope(fmt.Sprintf("short-%d", i)), time.Time{}, key); err != nil {
+				t.Errorf("PushUnique(%+v) = %v", key, err)
+			}
+		}
+		store := q.(jobs.OnceStore)
+		if state, err := store.BeginOnce(ctx, "short-lock", "t1", ttl); err != nil || state != jobs.OnceAcquired {
+			t.Errorf("BeginOnce() = %v, %v, want acquired", state, err)
+		}
+		if state, err := store.BeginOnce(ctx, "short-keep", "t1", time.Minute); err != nil || state != jobs.OnceAcquired {
+			t.Fatalf("BeginOnce() = %v, %v, want acquired", state, err)
+		}
+		if err := store.FinishOnce(ctx, "short-keep", "t1", ttl); err != nil {
+			t.Errorf("FinishOnce() = %v", err)
 		}
 	})
 

@@ -31,6 +31,19 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   (its keys then come from the JWT secret): reset the MFA of those users
   so that they enroll again.
 
+- `HEAD` on a path with a `GET` route answers with the status and headers of the `GET`, not a 405. (`head-on-get-routes`, behavior, [#502](https://github.com/gombit-dev/gombit/issues/502))
+
+  The `GET` route's middleware and handler run for the `HEAD`, and see
+  `HEAD` as the request method. Look for raw Gin handlers registered for
+  both `GET` and another method that treat everything that is not a
+  `GET` as the write, and make them test for the write's method
+  (`POST`). Otherwise a `HEAD` runs the write, and in cookie mode it
+  does so without a CSRF token, because `HEAD` is a safe method.
+
+  Nothing else has to change. A route the app registered for `HEAD`
+  works as before, and so does an app with its own router
+  (`framework.WithRouter`).
+
 - On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with `BEGIN`, `COMMIT`, `ROLLBACK` or another transaction statement; remove them. (`down-files-without-transactions`, cli, [#489](https://github.com/gombit-dev/gombit/issues/489))
 
   The rollback runs the whole batch in one transaction, and a `COMMIT`
@@ -323,6 +336,20 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   as it is.
 
 ### Informational
+
+- The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))
+
+- A job that a stopping worker reserved but did not start goes back to its queue without using one of its attempts. (`handed-back-job-keeps-its-attempts`, behavior, [#495](https://github.com/gombit-dev/gombit/issues/495))
+
+- A worker that `framework.RunWorker` runs next to `RunContext` shares the app with it: the start and stop hooks run once, and the app stays open when the worker returns. (`worker-in-the-web-process`, behavior, [#492](https://github.com/gombit-dev/gombit/issues/492))
+
+  The worker used to run the start hooks again, and to run the stop
+  hooks and close the job queue and the cache when it stopped, with the
+  server still serving. When the web process stops, `RunContext` now
+  stops the worker too, even if the worker's own context is not done,
+  and waits for its jobs, up to `GOMBIT_SHUTDOWN_TIMEOUT`, before the
+  stop hooks. An app that waited for its worker in a stop hook, or
+  guarded its hooks against running twice, still works.
 
 - `gombit db` commands work when the path of the project or of the SQLite database has a space, `#`, `%` or another character that a URL cannot have. (`special-characters-in-paths`, cli, [#490](https://github.com/gombit-dev/gombit/issues/490))
 
