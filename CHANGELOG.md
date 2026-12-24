@@ -25,7 +25,8 @@ version.
 - The admin keeps a JSON string in a `json` field a string. The edit form showed
   it without its quotes, so saving `"hello"` failed with "must be valid JSON",
   and `"42"` became the number 42. The admin API did the same to a
-  `json.RawMessage` field: it stored the string `"{\"a\":1}"` as the object
+  `json.RawMessage` field, and to other JSON types stored as bytes such as
+  `gorm.io/datatypes.JSON`: it stored the string `"{\"a\":1}"` as the object
   `{"a":1}`. A client that sends a document as JSON text in a string has to send
   the document itself. A `[]byte` field is written as base64, as it is read, so
   saving the value back keeps the bytes; plain text is refused. See the upgrade
