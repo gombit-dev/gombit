@@ -12,6 +12,32 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- **Breaking.** Every GORM write of `auth.User` stores the email lowercase, without surrounding spaces, as registration does. Users stored in another form before still cannot sign in on PostgreSQL and SQLite until you update them. (`user-email-normalized`, behavior, [#719](https://github.com/gombit-dev/gombit/issues/719))
+
+  Only for an app that writes users itself, with an import, the admin or
+  its own code. Registration, `gombit createsuperuser` and the external
+  providers always stored the email in this form.
+
+  - On PostgreSQL and SQLite, look for users stored in another form:
+    `SELECT id, email FROM users WHERE email <> LOWER(TRIM(email));`.
+    They cannot sign in or reset their password. First look for
+    addresses that two accounts share, and decide which one stays:
+    `SELECT LOWER(TRIM(email)), COUNT(*) FROM users GROUP BY 1 HAVING COUNT(*) > 1;`.
+    Then update the rest:
+    `UPDATE users SET email = LOWER(TRIM(email)) WHERE email <> LOWER(TRIM(email));`.
+    SQLite's `LOWER` changes only ASCII letters.
+  - Code that writes `Ada@Example.com` and later looks for exactly that,
+    such as a seed with `FirstOrCreate(&user, auth.User{Email: "Ada@Example.com"})`,
+    no longer finds the row on PostgreSQL and SQLite. Use the lowercase
+    address in the lookup.
+  - Writes that skip GORM's hooks are stored as they are: SQL,
+    `UpdateColumn`, `UpdateColumns` and `Create` from a map. Normalize
+    the email there.
+
+## v0.11.0
+
+### Manual: action required
+
 - **Breaking.** The commands that generate the TypeScript client take the API prefix from `GOMBIT_API_PREFIX`; set it in CI too if the app has a custom one. (`client-prefix-from-config`, cli, [#506](https://github.com/gombit-dev/gombit/issues/506))
 
   This is about `gombit client generate`, `gombit client check`,
@@ -494,27 +520,29 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
     fails until you write the manifest again with
     `gombit db verify --write`.
 
-- **Breaking.** Every GORM write of `auth.User` stores the email lowercase, without surrounding spaces, as registration does. Users stored in another form before still cannot sign in on PostgreSQL and SQLite until you update them. (`user-email-normalized`, behavior, [#719](https://github.com/gombit-dev/gombit/issues/719))
+- **Breaking.** The framework requires `github.com/coreos/go-oidc/v3` v3.22.0 and `github.com/go-jose/go-jose/v4` v4.1.8 (the `auth/oidc` provider), which fix security issues in go-jose; sign-in fails with a provider that publishes an RSA key larger than 4096 bits, until the app raises the limit. (`go-oidc-v3-22-go-jose-v4-1-8`, dependency, [#785](https://github.com/gombit-dev/gombit/issues/785))
 
-  Only for an app that writes users itself, with an import, the admin or
-  its own code. Registration, `gombit createsuperuser` and the external
-  providers always stored the email in this form.
+  Only for an app whose OIDC provider publishes an RSA key larger than
+  4096 bits: go-jose refuses such a key, and one in the provider's key
+  set fails the whole set, so nobody can sign in through that provider.
+  The keys are at the `jwks_uri` of the provider's
+  `/.well-known/openid-configuration`. Raise the limit to the size of
+  the largest one, first in the app's `main`:
 
-  - On PostgreSQL and SQLite, look for users stored in another form:
-    `SELECT id, email FROM users WHERE email <> LOWER(TRIM(email));`.
-    They cannot sign in or reset their password. First look for
-    addresses that two accounts share, and decide which one stays:
-    `SELECT LOWER(TRIM(email)), COUNT(*) FROM users GROUP BY 1 HAVING COUNT(*) > 1;`.
-    Then update the rest:
-    `UPDATE users SET email = LOWER(TRIM(email)) WHERE email <> LOWER(TRIM(email));`.
-    SQLite's `LOWER` changes only ASCII letters.
-  - Code that writes `Ada@Example.com` and later looks for exactly that,
-    such as a seed with `FirstOrCreate(&user, auth.User{Email: "Ada@Example.com"})`,
-    no longer finds the row on PostgreSQL and SQLite. Use the lowercase
-    address in the lookup.
-  - Writes that skip GORM's hooks are stored as they are: SQL,
-    `UpdateColumn`, `UpdateColumns` and `Create` from a map. Normalize
-    the email there.
+  ```go
+  import "github.com/go-jose/go-jose/v4"
+
+  jose.MaxRSAModulusBits = 8192
+  ```
+
+  go-jose v4.1.4 to v4.1.7 fix security issues in how it reads keys,
+  tokens and certificates; see its
+  [releases](https://github.com/go-jose/go-jose/releases). go-oidc now
+  ignores a key in the provider's key set whose algorithm or type it
+  does not support, where one such key failed the whole set.
+
+  Go's minimal version selection moves an app's build to them with the
+  framework upgrade.
 
 ### Informational
 
@@ -619,6 +647,25 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 - `upload.Receive` works with the largest `Policy.MaxBytes` that `Policy.Validate` accepts; it panicked. (`upload-largest-max-bytes`, behavior, [#687](https://github.com/gombit-dev/gombit/issues/687))
 
 - On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
+
+- The framework requires newer AWS SDK for Go v2 modules (the S3 storage driver): `github.com/aws/aws-sdk-go-v2` v1.51.1, `/config` v1.33.30, `/credentials` v1.21.11 and `github.com/aws/smithy-go` v1.31.2. (`aws-sdk-v1-51-1`, dependency, [#788](https://github.com/gombit-dev/gombit/issues/788), [#789](https://github.com/gombit-dev/gombit/issues/789), [#805](https://github.com/gombit-dev/gombit/issues/805))
+
+  Go's minimal version selection moves an app's build to them with the
+  framework upgrade.
+
+- The framework requires `github.com/pb33f/libopenapi` v0.45.5, up from v0.43.2, which changes its Go API. (`libopenapi-v0-45-5`, dependency, [#786](https://github.com/gombit-dev/gombit/issues/786), [#808](https://github.com/gombit-dev/gombit/issues/808))
+
+  `MediaType.ItemEncoding` in its high-level model is a single
+  `*Encoding`, no longer a map, since v0.44.0. Only an app that
+  imports libopenapi itself can notice; see its
+  [migration guide](https://github.com/pb33f/libopenapi/blob/v0.44.0/MIGRATING.md).
+  Go's minimal version selection moves an app's build to it with the
+  framework upgrade.
+
+- The framework requires newer `golang.org/x` modules: `mod` v0.44.0, `sys` v0.51.0, `term` v0.49.0 and `tools` v0.53.0. (`golang-x-mod-sys-term-tools-updates`, dependency, [#787](https://github.com/gombit-dev/gombit/issues/787), [#807](https://github.com/gombit-dev/gombit/issues/807), [#809](https://github.com/gombit-dev/gombit/issues/809))
+
+  Go's minimal version selection moves an app's build to them with the
+  framework upgrade.
 
 ## v0.10.1
 
