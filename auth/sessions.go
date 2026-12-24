@@ -116,12 +116,12 @@ const expiryPrefilterSlack = 48 * time.Hour
 
 // activeSessionRows returns the user's active sessions, most recently
 // refreshed first. The SQL leaves out the rows that expired well before now
-// (expiryPrefilterSlack), on the index on expires_at, since nothing prunes
-// expired rows yet; the exact expiry and the order are decided here, on
-// instants. SQLite stores a time as text carrying the offset it was written
-// with and compares or sorts those strings, which is off by the difference
-// between the two offsets, in either direction, when the clock's offset
-// changed between two writes (a daylight-saving change): a bare
+// (expiryPrefilterSlack), on the index on expires_at, since expired rows stay
+// for a while (refreshTokenRetention); the exact expiry and the order are
+// decided here, on instants. SQLite stores a time as text carrying the offset
+// it was written with and compares or sorts those strings, which is off by the
+// difference between the two offsets, in either direction, when the clock's
+// offset changed between two writes (a daylight-saving change): a bare
 // expires_at > now could leave out a session that is still active.
 func (s *Service) activeSessionRows(tx *gorm.DB, userID uint) ([]RefreshToken, error) {
 	now := s.now()

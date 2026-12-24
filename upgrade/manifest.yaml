@@ -2487,6 +2487,19 @@ releases:
         summary: "The admin preserves large integer primary keys and relation IDs when addressing records."
         refs: [693]
 
+      - id: dev-refuses-address-in-use
+        kind: informational
+        area: cli
+        summary: "`gombit dev` refuses to start when another program listens on the backend's address, and generates the TypeScript client only from the backend it started."
+        details: |
+          It kept running with its backend stopped, used the other program's
+          `/openapi.json` for the client and sent the frontend's requests to
+          it. To run two apps at a time, give one another address with `--http`
+          and another `--frontend-port`. If the client of an app was replaced
+          before, `gombit client generate` against the right server writes it
+          again.
+        refs: [510]
+
       - id: frontend-npm-without-pnpm-lockfile
         kind: manual
         breaking: true
@@ -2545,3 +2558,24 @@ releases:
         area: behavior
         summary: "`upload.Receive` works with the largest `Policy.MaxBytes` that `Policy.Validate` accepts; it panicked."
         refs: [687]
+
+      - id: refresh-token-retention
+        kind: manual
+        breaking: true
+        area: behavior
+        summary: "A `refresh_tokens` row is deleted 7 days after its token expired; they were kept for good."
+        details: |
+          An app that reads old rows, for example as a history of sign-ins and
+          their devices, has to copy them to a table of its own before it
+          upgrades: from then on each sign-in and refresh deletes the old rows
+          of its user. The audit trail (`auth_audit_events`) keeps the sign-ins,
+          and is not affected.
+
+          Any other app works as before. The last rows of users who do not come
+          back stay: to delete them too, call
+          `auth.Service.PruneRefreshTokens` once a day, for example. The first
+          call deletes what the table gathered so far, in short transactions.
+          With SQLite, call it inside the app's process: from a second one it
+          fails with `database is locked`, and so do the refreshes of the
+          running app.
+        refs: [578]

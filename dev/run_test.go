@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -100,6 +101,7 @@ func TestRunPrintsServiceTableAndShutsDown(t *testing.T) {
 	}
 
 	workDir := writeDevApp(t)
+	addr := freeAddr(t)
 	stdout := &syncBuffer{}
 	stderr := &syncBuffer{}
 	var started atomic.Int32
@@ -109,7 +111,7 @@ func TestRunPrintsServiceTableAndShutsDown(t *testing.T) {
 	startedCh := make(chan struct{}, 2)
 	opts := Options{
 		WorkDir:      workDir,
-		HTTPAddr:     ":18080",
+		HTTPAddr:     addr,
 		FrontendPort: 15173,
 		PollInterval: 50 * time.Millisecond,
 		ShutdownWait: 2 * time.Second,
@@ -147,7 +149,7 @@ func TestRunPrintsServiceTableAndShutsDown(t *testing.T) {
 	if !strings.Contains(got, "/docs") || !strings.Contains(got, "/openapi.json") {
 		t.Fatalf("stdout missing service table:\n%s", got)
 	}
-	if !strings.Contains(got, "http://127.0.0.1:18080") {
+	if !strings.Contains(got, "http://"+addr) {
 		t.Fatalf("stdout missing backend URL:\n%s", got)
 	}
 	if !strings.Contains(got, "http://127.0.0.1:15173") {
@@ -241,6 +243,17 @@ func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
+}
+
+// freeAddr is a loopback address nothing listens on.
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = listener.Close() }()
+	return listener.Addr().String()
 }
 
 func writeDevApp(t *testing.T) string {
@@ -566,6 +579,7 @@ func TestRunChildEnvReplacesParentHTTPAddr(t *testing.T) {
 	t.Setenv("VITE_API_URL", "http://localhost:8080/api/v1")
 
 	workDir := writeDevApp(t)
+	addr := freeAddr(t)
 	// readyCh (not startedCh+polling) is the synchronization point: onCmdReady
 	// fires after runProcesses assigns cmd.Env, so the channel receive below
 	// has a real happens-before edge to that write. Reading cmd.Env off a
@@ -577,7 +591,7 @@ func TestRunChildEnvReplacesParentHTTPAddr(t *testing.T) {
 
 	opts := Options{
 		WorkDir:      workDir,
-		HTTPAddr:     ":9090",
+		HTTPAddr:     addr,
 		FrontendPort: 15174,
 		PollInterval: 50 * time.Millisecond,
 		ShutdownWait: 2 * time.Second,
@@ -607,8 +621,8 @@ func TestRunChildEnvReplacesParentHTTPAddr(t *testing.T) {
 
 	captured := waitCmdsReady(t, readyCh, 2)
 	for _, cmd := range captured {
-		if values := envKeyValues(cmd.Env, "GOMBIT_HTTP_ADDR"); len(values) != 1 || values[0] != ":9090" {
-			t.Fatalf("child Env GOMBIT_HTTP_ADDR = %v, want single :9090", values)
+		if values := envKeyValues(cmd.Env, "GOMBIT_HTTP_ADDR"); len(values) != 1 || values[0] != addr {
+			t.Fatalf("child Env GOMBIT_HTTP_ADDR = %v, want single %s", values, addr)
 		}
 		if values := envKeyValues(cmd.Env, "VITE_API_URL"); len(values) != 1 || values[0] != "" {
 			t.Fatalf("child Env VITE_API_URL = %v, want single empty same-origin value", values)
