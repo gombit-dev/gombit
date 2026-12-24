@@ -2721,3 +2721,9 @@ releases:
             fails until you write the manifest again with
             `gombit db verify --write`.
         refs: [704]
+
+      - id: unlink-audit-origin
+        kind: informational
+        area: security
+        summary: "The `auth.identity.unlinked` audit event records the client's IP and User-Agent. Both were empty."
+        refs: [723]

@@ -22,6 +22,9 @@ version.
 
 ### Fixed
 
+- The audit event of an unlinked external identity (`auth.identity.unlinked`)
+  records the client's IP and User-Agent, as the other account events do. Both
+  were empty ([#723](https://github.com/gombit-dev/gombit/issues/723)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,

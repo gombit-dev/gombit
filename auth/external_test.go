@@ -607,8 +607,13 @@ func runExternalIdentity(t *testing.T, db *database.DB, mode config.AuthMode) {
 		// has a password to sign in with).
 		rec = e.do(e.passwordSession(t, other), http.MethodDelete, fmt.Sprintf("/api/v1/auth/external/identities/%d", links.Data[0].ID), "")
 		assertError(t, rec, http.StatusNotFound, "not_found")
+		b.remote, b.ua = "203.0.113.7:4444", "unlink-browser/1"
 		if rec := e.do(b, http.MethodDelete, fmt.Sprintf("/api/v1/auth/external/identities/%d", links.Data[0].ID), ""); rec.Code != http.StatusNoContent {
 			t.Fatalf("unlink = %d %s", rec.Code, rec.Body.String())
+		}
+		var unlinked auth.AuditEvent
+		if err := db.DB.Where("action = ?", auth.AuditIdentityUnlinked).Last(&unlinked).Error; err != nil || unlinked.IP != "203.0.113.7" || unlinked.UserAgent != "unlink-browser/1" {
+			t.Fatalf("unlink audit = %+v, %v; want the request's IP and User-Agent", unlinked, err)
 		}
 		var events []auth.AuditEvent
 		db.DB.Where("action IN ?", []auth.AuditAction{auth.AuditIdentityLinked, auth.AuditIdentityUnlinked}).Where("details LIKE ?", `%"fake"%`).Find(&events)
