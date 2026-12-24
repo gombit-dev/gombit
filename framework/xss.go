@@ -15,9 +15,16 @@ import (
 	"golang.org/x/net/html"
 )
 
-// xssPasswordField is exempt from sanitization (exact JSON/query key match,
-// case-sensitive). Keys like "Password" or nested paths still get stripped.
-const xssPasswordField = "password"
+// xssPasswordField reports whether key holds a password, which is never
+// rewritten: these are the names that the framework's own auth routes use
+// (exact JSON/query key match, case-sensitive). "Password" still gets stripped.
+func xssPasswordField(key string) bool {
+	switch key {
+	case "password", "current_password", "new_password":
+		return true
+	}
+	return false
+}
 
 // Elements whose text content must not reach handlers (matched to HTML
 // sanitizer "strict" expectations: tags stripped, dangerous element bodies
@@ -55,8 +62,8 @@ func SanitizeHTML(s string) string {
 
 // xssMiddleware sanitizes HTML tags from request input before handlers run.
 // JSON string values (POST/PUT/PATCH) and GET query values are stripped to
-// plain text via golang.org/x/net/html. The exact key "password" is left
-// unchanged. Non-JSON bodies (form/multipart) pass through unchanged.
+// plain text via golang.org/x/net/html. The password fields
+// (xssPasswordField) are left unchanged. Non-JSON bodies (form/multipart) pass through unchanged.
 //
 // Re-encoding JSON may change key order and whitespace; callers that hash
 // the raw body must hash the sanitized bytes handlers actually receive — which
@@ -109,7 +116,7 @@ func sanitizeQuery(c *gin.Context) {
 	query := c.Request.URL.Query()
 	changed := false
 	for key, values := range query {
-		if key == xssPasswordField {
+		if xssPasswordField(key) {
 			continue
 		}
 		for i, value := range values {
@@ -264,7 +271,7 @@ func sanitizeJSONValue(value any, fieldName string) bool {
 	switch typed := value.(type) {
 	case map[string]any:
 		for key, child := range typed {
-			if key == xssPasswordField {
+			if xssPasswordField(key) {
 				continue
 			}
 			switch childValue := child.(type) {
@@ -283,7 +290,7 @@ func sanitizeJSONValue(value any, fieldName string) bool {
 		for i, child := range typed {
 			switch childValue := child.(type) {
 			case string:
-				if fieldName == xssPasswordField {
+				if xssPasswordField(fieldName) {
 					continue
 				}
 				if cleaned := stripHTML(childValue); cleaned != childValue {

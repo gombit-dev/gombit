@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- With `GOMBIT_SECURITY_SANITIZE_INPUT=true`, `current_password` and
+  `new_password` reach the auth routes as the user typed them, as `password` did.
+  A password with an HTML tag in it was refused as incorrect, and a new one was
+  stored without the tag, so the user could not sign in with it
+  ([#721](https://github.com/gombit-dev/gombit/issues/721)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,

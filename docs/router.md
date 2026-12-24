@@ -149,8 +149,10 @@ that one package.
 
 Other behavior notes (they describe the opt-in layer):
 
-- The `password` exemption is an **exact, case-sensitive** JSON/query key
-  match (`password` only). `Password` and other casings are still sanitized.
+- Passwords are never rewritten. The exempt keys are those of the framework's
+  auth routes: `password`, `current_password` and `new_password`. It is an
+  **exact, case-sensitive** JSON/query key match, so `Password` is still
+  sanitized, and so is a password field of your own with another name.
 - Invalid JSON is passed through so Gin/Huma can return normal validation
   errors.
 - Non-JSON bodies (form/multipart) are not sanitized in v0.1; the public API

@@ -598,6 +598,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
 
+- The input sanitizer no longer rewrites `current_password` and `new_password`. (`sanitizer-password-fields`, security, [#721](https://github.com/gombit-dev/gombit/issues/721))
+
+  This is for an app with `GOMBIT_SECURITY_SANITIZE_INPUT=true`, and
+  covers its own fields with these names too. A user who changed to a
+  password with an HTML tag in it has the text without the tag as their
+  password, and can reset it.
+
 ## v0.10.1
 
 ### Informational

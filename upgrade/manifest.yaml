@@ -2721,3 +2721,14 @@ releases:
             fails until you write the manifest again with
             `gombit db verify --write`.
         refs: [704]
+
+      - id: sanitizer-password-fields
+        kind: informational
+        area: security
+        summary: "The input sanitizer no longer rewrites `current_password` and `new_password`."
+        details: |
+          This is for an app with `GOMBIT_SECURITY_SANITIZE_INPUT=true`, and
+          covers its own fields with these names too. A user who changed to a
+          password with an HTML tag in it has the text without the tag as their
+          password, and can reset it.
+        refs: [721]
