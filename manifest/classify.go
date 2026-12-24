@@ -55,6 +55,10 @@ var (
 	reAlterTable = regexp.MustCompile(`(?is)^\s*ALTER\s+TABLE\s+(\S+)\s+(.*)$`)
 	// Statements that change or remove row data.
 	reDataChange = regexp.MustCompile(`(?is)^\s*(UPDATE\s|DELETE\b|TRUNCATE\b|MERGE\s|REPLACE\s)`)
+	// An INSERT that overwrites the row that is there: SQLite's INSERT OR
+	// REPLACE, ON CONFLICT … DO UPDATE, and MySQL's ON DUPLICATE KEY UPDATE.
+	reInsert     = regexp.MustCompile(`(?is)^\s*INSERT\b`)
+	reOverwrites = regexp.MustCompile(`(?is)^\s*INSERT\s+OR\s+(?:REPLACE|UPDATE)\b|\bDO\s+UPDATE\b|\bON\s+DUPLICATE\s+KEY\s+UPDATE\b`)
 
 	reDropColumn   = regexp.MustCompile(`(?is)\bDROP\s+COLUMN\s+(\S+)`)
 	reDropBare     = regexp.MustCompile(`(?is)\bDROP\s+(\S+)`)
@@ -137,7 +141,7 @@ func classifyStatement(d sqlscan.Dialect, stmt string) Operation {
 		return Operation{Kind: OpOther, Safety: SafetyDataLoss}
 	case reAlterTable.MatchString(stmt):
 		return classifyAlter(d, stmt)
-	case reDataChange.MatchString(stmt):
+	case reDataChange.MatchString(stmt), overwrites(d, stmt):
 		return Operation{Kind: OpOther, Safety: SafetyDataLoss}
 	case reSafeStmt.MatchString(stmt):
 		return Operation{Kind: OpOther, Safety: SafetyNonDestructive}
@@ -146,6 +150,12 @@ func classifyStatement(d sqlscan.Dialect, stmt string) Operation {
 		// silently stamped safe.
 		return Operation{Kind: OpOther, Safety: SafetyDataLoss}
 	}
+}
+
+// overwrites reports whether stmt is an INSERT that can overwrite a row. The
+// clause that does may be in a string too, where it says nothing.
+func overwrites(d sqlscan.Dialect, stmt string) bool {
+	return reInsert.MatchString(stmt) && reOverwrites.MatchString(sqlscan.Mask(d, stmt))
 }
 
 // classifyAlter classifies an ALTER TABLE statement, scanning the whole body so

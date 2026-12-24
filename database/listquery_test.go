@@ -429,3 +429,51 @@ func decodeList(t *testing.T, resp *httptest.ResponseRecorder) ctDecoded {
 	}
 	return out
 }
+
+type narrowRow struct {
+	ID    uint `gorm:"primaryKey"`
+	Small int16
+	Mid   *int32
+	Tiny  uint8
+	Typed int64 `gorm:"type:smallint"`
+	Big   int64
+	Money int `gorm:"type:decimal(12,0)"`
+}
+
+// TestFilterEqBeyondTheColumn is issue #707: PostgreSQL failed the query for a
+// number that does not fit the column, where the others find no row.
+func TestFilterEqBeyondTheColumn(t *testing.T) {
+	assertFilterEqBeyondTheColumn(t, openSQLite(t))
+}
+
+func assertFilterEqBeyondTheColumn(t *testing.T, db *DB) {
+	t.Helper()
+	ctx := context.Background()
+	_ = db.Migrator().DropTable(&narrowRow{})
+	t.Cleanup(func() { _ = db.Migrator().DropTable(&narrowRow{}) })
+	if err := db.AutoMigrate(&narrowRow{}); err != nil {
+		t.Fatal(err)
+	}
+	five := int32(5)
+	if err := db.Create(&narrowRow{Small: 5, Mid: &five, Tiny: 5, Typed: 5, Big: 5, Money: 5}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, column := range []string{"small", "mid", "tiny", "typed", "big", "money"} {
+		for _, kind := range []FilterKind{FilterInt, FilterInt64, FilterUint} {
+			for raw, want := range map[string]int64{"5": 1, "6": 0, "40000": 0, "3000000000": 0, "9223372036854775807": 0} {
+				q, err := FilterEq(ctx, db.Model(&narrowRow{}), column, kind, raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var total int64
+				var rows []narrowRow
+				if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil || total != want {
+					t.Errorf("%s = %s (kind %d): count = %d, %v, want %d", column, raw, kind, total, err, want)
+				}
+				if err := q.Order("id").Limit(10).Find(&rows).Error; err != nil || int64(len(rows)) != want {
+					t.Errorf("%s = %s (kind %d): %d rows, %v, want %d", column, raw, kind, len(rows), err, want)
+				}
+			}
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/gombit-dev/gombit/contract"
+	"github.com/gombit-dev/gombit/internal/wideint"
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 )
@@ -140,8 +141,12 @@ func (b *m2mBinding) sync(ctx context.Context, db *gorm.DB, inst any, ids []any)
 		}
 		return nil
 	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = wideint.Arg(db, related.Interface(), b.relatedPKCol, id)
+	}
 	if err := db.WithContext(ctx).
-		Where(b.relatedPKCol+" IN ?", ids).
+		Where(b.relatedPKCol+" IN ?", args).
 		Find(related.Interface()).Error; err != nil {
 		return contract.WithContext(ctx, contract.Internal("load related rows"))
 	}
