@@ -10,9 +10,25 @@ version.
 
 ## [Unreleased]
 
+### Added
+
+- `framework.WithSPAFallback` names the paths the client's router owns, such as
+  `/login` and `/app`. Any other path the embedded frontend has nothing for is
+  then a 404, with the build's `404.html`, instead of `index.html` with a 200
+  ([#858](https://github.com/gombit-dev/gombit/pull/858)).
+- `framework.WithImmutableAssets` lets browsers and CDNs keep the embedded
+  frontend's hashed files, such as Vite's `/assets`, for a year
+  ([#858](https://github.com/gombit-dev/gombit/pull/858)).
 
 ### Changed
 
+- The embedded frontend serves a directory's `index.html` at the directory's
+  path: `/about` is `about/index.html`, where it was the root `index.html`. The
+  API prefix is filled in there too
+  ([#858](https://github.com/gombit-dev/gombit/pull/858)).
+- The embedded frontend's and the admin's static files no longer set the CSRF
+  cookie, which kept CDNs from storing them. Pages still set it
+  ([#858](https://github.com/gombit-dev/gombit/pull/858)).
 - The admin refuses to create a resource whose string primary key it cannot
   address: a key containing `/`, or one that is `.` or `..`, answers a 422
   on the key field instead of storing a row that could be listed but never

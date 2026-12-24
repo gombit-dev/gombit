@@ -494,6 +494,14 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
     fails until you write the manifest again with
     `gombit db verify --write`.
 
+- An app that embeds its frontend serves `about/index.html` at `/about`, where it served the root `index.html`; check it if the build has an `index.html` in a subdirectory. (`embedded-frontend-directory-index`, behavior, [#858](https://github.com/gombit-dev/gombit/issues/858))
+
+  `gombit build --embed` copies `frontend/dist` into the binary. A plain
+  Vite build has one `index.html`, at its root, and nothing changes. If
+  yours has others (from `frontend/public`, or a multi-page build),
+  their directories' paths now serve them. Where the client's router
+  owns such a path, move or remove the file.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))
@@ -597,6 +605,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 - `upload.Receive` works with the largest `Policy.MaxBytes` that `Policy.Validate` accepts; it panicked. (`upload-largest-max-bytes`, behavior, [#687](https://github.com/gombit-dev/gombit/issues/687))
 
 - On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
+
+- `framework.WithSPAFallback` answers unknown frontend paths with a 404, and `framework.WithImmutableAssets` lets caches keep hashed files. Static files no longer set the CSRF cookie. (`embedded-frontend-fallback-and-caching`, behavior, [#858](https://github.com/gombit-dev/gombit/issues/858))
 
 ## v0.10.1
 
