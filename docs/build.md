@@ -64,6 +64,9 @@ A bare `gombit build` without `--embed` is refused (exit 1). That is
 deliberate: the build must not silently change the default production path to
 embed. For a split deploy, build the API with `go build ./cmd/server`.
 
+A build that is interrupted fails too: see
+[Interrupting a command](cli.md#interrupting-a-command).
+
 The compiled binary serves:
 
 | Request | Result |

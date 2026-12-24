@@ -14,6 +14,7 @@ import (
 
 	"github.com/gombit-dev/gombit/dev"
 	"github.com/gombit-dev/gombit/framework"
+	"github.com/gombit-dev/gombit/internal/procgroup"
 )
 
 func newWorkerCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
@@ -54,6 +55,7 @@ The worker needs a queue a separate process can reach: GOMBIT_JOBS_DRIVER=redis.
 With the sync driver jobs run as they are dispatched; the memory driver's queue
 lives inside the dispatching process.`,
 		DisableFlagParsing: true,
+		Annotations:        stopsOnSignal,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, arg := range args {
 				if arg == "-h" || arg == "--help" {
@@ -115,9 +117,9 @@ var buildServer = func(ctx context.Context, stdout, stderr io.Writer) (bin strin
 	}
 	cleanup = func() { _ = os.RemoveAll(dir) }
 	bin = filepath.Join(dir, "server")
-	build := exec.CommandContext(ctx, goBin, "build", "-o", bin, "./cmd/server") // #nosec G204 -- fixed go build of the app's own cmd/server
+	build := exec.Command(goBin, "build", "-o", bin, "./cmd/server") // #nosec G204 -- fixed go build of the app's own cmd/server
 	build.Stdout, build.Stderr = stdout, stderr
-	if err := build.Run(); err != nil {
+	if err := procgroup.Run(ctx, build); err != nil {
 		cleanup()
 		return "", nil, fmt.Errorf("gombit worker: build ./cmd/server: %w", err)
 	}

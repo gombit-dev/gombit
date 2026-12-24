@@ -18,6 +18,7 @@ import (
 	"text/template"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/procgroup"
 	"github.com/gombit-dev/gombit/upgrade"
 )
 
@@ -128,9 +129,9 @@ func Generate(ctx context.Context, opts Options) error {
 // goModTidy runs `go mod tidy` in dir. Indirected for tests, which must not
 // reach the network.
 var goModTidy = func(ctx context.Context, dir string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "go", "mod", "tidy")
+	cmd := exec.Command("go", "mod", "tidy")
 	cmd.Dir = dir
-	return cmd.CombinedOutput()
+	return procgroup.CombinedOutput(ctx, cmd)
 }
 
 // tidyModule populates go.sum so the generated app builds as-is. A failure
@@ -146,7 +147,7 @@ func tidyModule(ctx context.Context, opts Options) (bool, error) {
 		return true, nil
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return false, ctxErr
+		return false, fmt.Errorf("scaffold: %s has no go.sum yet; run go mod tidy in it, or generate it again with --force: %w", opts.Name, ctxErr)
 	}
 	_, writeErr := fmt.Fprintf(opts.Stderr,
 		"warning: go mod tidy failed: %v\n%s  %s will not build until you run it yourself:\n    cd %s && go mod tidy\n",

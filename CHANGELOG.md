@@ -28,6 +28,59 @@ version.
   unique constraint "pg_type_typname_nsp_index"` or `Table
   'framework_migrations' already exists`
   ([#703](https://github.com/gombit-dev/gombit/issues/703)).
+- One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
+  Redis cache driver is applied at most once. When the connection was lost after
+  Redis ran the command and before its reply, the client sent it again, and the
+  call counted twice; the sign-in throttle's counters are among those. The call
+  now returns the error
+  ([#700](https://github.com/gombit-dev/gombit/issues/700)).
+- On the Redis cache driver, `cache.IncrementTTL` and `cache.DecrementExisting`
+  return the value the counter holds over the whole `int64` range, as the memory
+  driver does. Above 2^53 they returned a rounded one, and a counter at the
+  maximum came back as the minimum. The value in Redis was always right
+  ([#699](https://github.com/gombit-dev/gombit/issues/699)).
+- The admin keeps a JSON string in a `json` field a string. The edit form showed
+  it without its quotes, so saving `"hello"` failed with "must be valid JSON",
+  and `"42"` became the number 42. The admin API did the same to a
+  `json.RawMessage` field, and to other JSON types stored as bytes such as
+  `gorm.io/datatypes.JSON`: it stored the string `"{\"a\":1}"` as the object
+  `{"a":1}`. A client that sends a document as JSON text in a string has to send
+  the document itself. A `[]byte` field is written as base64, as it is read, so
+  saving the value back keeps the bytes; plain text is refused. See the upgrade
+  notes
+  ([#697](https://github.com/gombit-dev/gombit/issues/697)).
+- `panic(http.ErrAbortHandler)` in a handler cuts the connection, as with plain
+  `net/http`. Gin's recovery swallowed it, so the client got an empty 200, or a
+  truncated body it took for complete, for example when the upstream of an
+  `httputil.ReverseProxy` failed midway. It is no longer logged as a broken pipe
+  either ([#692](https://github.com/gombit-dev/gombit/issues/692)).
+- `claims.Sweep(ctx, grace)` keeps a stored file that no record has taken yet for
+  `grace` on every driver. On S3 a file from `upload.Save` or `upload.Receive`,
+  and on every driver a direct upload that was confirmed, was deleted after
+  `Policy.UploadTimeout` (an hour by default), however long `grace` was, and
+  the record that then named it was refused
+  ([#689](https://github.com/gombit-dev/gombit/issues/689)).
+- `GOMBIT_STORAGE_LOCAL_URL` with a `.`, `..` or empty segment in its path, such
+  as `/files/../_storage` or `/a//b`, is refused. It was accepted, but every
+  storage URL answered 404, and `/x/../api/v1/files` got past the check that
+  keeps the storage route off the API and the framework's own routes.
+  `presign.New` refuses such a `Base` too
+  ([#688](https://github.com/gombit-dev/gombit/issues/688)).
+- `upload.Receive` no longer panics when `Policy.MaxBytes` is the largest value
+  `Policy.Validate` accepts, `math.MaxInt64 - upload.MaxFormBytes`
+  ([#687](https://github.com/gombit-dev/gombit/issues/687)).
+- An interrupted `gombit` command fails. `gombit build --embed`, `gombit new` and
+  the other commands that end by themselves exited 0 without a message after
+  Ctrl+C or a SIGTERM, so `gombit build --embed && ./deploy.sh` deployed after a
+  canceled build. They now say that they were interrupted and exit with 130 for
+  SIGINT, 143 for SIGTERM and 129 for SIGHUP; in an existing app, the app's own
+  `cmd/gombit` exits with 1 until its `main.go` is updated. They also stop
+  everything they started: the package manager's child processes were left
+  running. `gombit dev` and `gombit worker` still exit 0. An app's own command
+  that runs until a signal stops it now has to return `nil` then, and the
+  programs a command runs can no longer ask for a password on the terminal: see
+  the upgrade notes
+  ([#511](https://github.com/gombit-dev/gombit/issues/511)).
 - Old `refresh_tokens` rows are deleted. Every sign-in and refresh wrote a row
   that nothing removed, so the table grew without bound and kept the device
   details of sessions long over. A row now goes 7 days after its token expired:
