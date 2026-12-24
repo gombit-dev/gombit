@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- `gombit upgrade --to` leaves an app that builds: it also records the modules
+  and sums that the app's packages and tests need with the target. An app on
+  v0.8.0 that went to v0.10.0 failed to build with `missing go.sum entry` until
+  `go mod tidy`. When the target no longer has a package the app imports, the
+  upgrade is still applied, and names it
+  ([#713](https://github.com/gombit-dev/gombit/issues/713)).
 - One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
   Redis cache driver is applied at most once. When the connection was lost after
   Redis ran the command and before its reply, the client sent it again, and the

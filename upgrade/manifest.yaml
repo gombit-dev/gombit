@@ -2686,3 +2686,14 @@ releases:
           fails with `database is locked`, and so do the refreshes of the
           running app.
         refs: [578]
+
+      - id: upgrade-leaves-app-building
+        kind: informational
+        area: cli
+        summary: "`gombit upgrade --to` also records the modules and sums the app's packages and tests need with the target."
+        details: |
+          The upgraded app could fail to build with `missing go.sum entry` until
+          `go mod tidy`. The command now runs a second `go get`, for the app's
+          own packages. When the target no longer has a package the app imports,
+          the upgrade is still applied, and its output names the package.
+        refs: [713]

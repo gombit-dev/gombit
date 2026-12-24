@@ -575,6 +575,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - `upload.Receive` works with the largest `Policy.MaxBytes` that `Policy.Validate` accepts; it panicked. (`upload-largest-max-bytes`, behavior, [#687](https://github.com/gombit-dev/gombit/issues/687))
 
+- `gombit upgrade --to` also records the modules and sums the app's packages and tests need with the target. (`upgrade-leaves-app-building`, cli, [#713](https://github.com/gombit-dev/gombit/issues/713))
+
+  The upgraded app could fail to build with `missing go.sum entry` until
+  `go mod tidy`. The command now runs a second `go get`, for the app's
+  own packages. When the target no longer has a package the app imports,
+  the upgrade is still applied, and its output names the package.
+
 ## v0.10.1
 
 ### Informational

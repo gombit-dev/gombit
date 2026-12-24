@@ -39,8 +39,10 @@ Apply the plan's dependency changes:
   gombit upgrade --to vX.Y.Z [--dir .] [--json]
 
 It edits the replaces of the framework the plan names (go mod edit), then
-runs go get github.com/gombit-dev/gombit@vX.Y.Z, prints every go command and
-the go.mod and go.sum lines they changed, and leaves them for review. A go
+runs go get github.com/gombit-dev/gombit@vX.Y.Z, and the same with -t and
+./... for what the app's packages and tests need, prints every go command and
+the go.mod and go.sum lines they changed, and leaves them for review. An
+import that the target no longer has is reported as the next step. A go
 command that fails is shown with its full output, and go.mod and go.sum are
 restored. The plan's automatic and manual changes are printed as still to
 do: they are not applied. No migration is run: when the framework's tables
