@@ -598,6 +598,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
 
+- A password reset also clears the failed logins that the address it was made from has for the account, so the owner signs in with the new password at once instead of getting a 429. (`reset-clears-address-lockout`, security, [#722](https://github.com/gombit-dev/gombit/issues/722))
+
 ## v0.10.1
 
 ### Informational

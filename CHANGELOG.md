@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- After a password reset, the owner can sign in at once from the address they
+  reset it from, also when their failed logins with the old password had
+  reached the limit there. The login answered 429 for up to half an hour, with
+  the new password too
+  ([#722](https://github.com/gombit-dev/gombit/issues/722)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,
