@@ -691,6 +691,8 @@ func (f modelField) typedDefault() string {
 	switch base := strings.TrimPrefix(f.GoType, "*"); {
 	case base == "int" || base == "string" || base == "bool":
 		return lit // the literal's own type
+	case base == "float64" && strings.ContainsAny(lit, ".eE"):
+		return lit // a float literal
 	case strings.HasPrefix(lit, "types."):
 		return lit // a constructor's result
 	default:

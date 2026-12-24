@@ -762,6 +762,7 @@ func TestGeneratedPointerDefaultsCompile(t *testing.T) {
 		Quota  *int64         `validate:"default=100"`
 		Ratio  *float32       `validate:"default=2"`
 		Weight *float64       `validate:"default=2"`
+		Height *float64       `validate:"default=2.5"`
 		Status *gaugeStatus   `validate:"default=draft"`
 		Price  *types.Decimal `validate:"default=5"`
 	}
@@ -785,13 +786,14 @@ type Gauge struct {
 	Quota  *int64
 	Ratio  *float32
 	Weight *float64
+	Height *float64
 	Status *gaugeStatus
 	Price  *types.Decimal
 }
 `)
 	for _, want := range []string{
 		"v := 1\n", `v := "x"`, "v := true", "v := uint(5)", "v := int16(5)", "v := int64(100)", "v := float32(2)",
-		"v := float64(2)", `v := gaugeStatus("draft")`, `v := types.MustDecimal("5")`,
+		"v := float64(2)", "v := 2.5\n", `v := gaugeStatus("draft")`, `v := types.MustDecimal("5")`,
 	} {
 		if !strings.Contains(dto, want) {
 			t.Errorf("dto.gen.go has no %q:\n%s", want, dto)
