@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/gombit-dev/gombit/internal/atomicfile"
+	"github.com/gombit-dev/gombit/internal/procgroup"
 )
 
 // Applied is what ApplyDependencies did: the plan it carried out, the go
@@ -73,9 +74,9 @@ var ErrNoTarget = errors.New("upgrade: name the target release to apply an upgra
 
 // runGo runs the go command in dir. Indirected for tests.
 var runGo = func(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "go", args...) // #nosec G204 -- the go command, with arguments built from the plan (module paths and versions the manifest validated)
+	cmd := exec.Command("go", args...) // #nosec G204 -- the go command, with arguments built from the plan (module paths and versions the manifest validated)
 	cmd.Dir = dir
-	return cmd.CombinedOutput()
+	return procgroup.CombinedOutput(ctx, cmd)
 }
 
 // ApplyDependencies upgrades the framework dependency of the application in

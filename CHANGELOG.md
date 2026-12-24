@@ -25,6 +25,18 @@ version.
 - `upload.Receive` no longer panics when `Policy.MaxBytes` is the largest value
   `Policy.Validate` accepts, `math.MaxInt64 - upload.MaxFormBytes`
   ([#687](https://github.com/gombit-dev/gombit/issues/687)).
+- An interrupted `gombit` command fails. `gombit build --embed`, `gombit new` and
+  the other commands that end by themselves exited 0 without a message after
+  Ctrl+C or a SIGTERM, so `gombit build --embed && ./deploy.sh` deployed after a
+  canceled build. They now say that they were interrupted and exit with 130 for
+  SIGINT, 143 for SIGTERM and 129 for SIGHUP; in an existing app, the app's own
+  `cmd/gombit` exits with 1 until its `main.go` is updated. They also stop
+  everything they started: the package manager's child processes were left
+  running. `gombit dev` and `gombit worker` still exit 0. An app's own command
+  that runs until a signal stops it now has to return `nil` then, and the
+  programs a command runs can no longer ask for a password on the terminal: see
+  the upgrade notes
+  ([#511](https://github.com/gombit-dev/gombit/issues/511)).
 - Old `refresh_tokens` rows are deleted. Every sign-in and refresh wrote a row
   that nothing removed, so the table grew without bound and kept the device
   details of sessions long over. A row now goes 7 days after its token expired:

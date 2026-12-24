@@ -88,6 +88,9 @@ func seedBootstrapMigration(ctx context.Context, opts Options) error {
 		Stderr:       opts.Stderr,
 	})
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return printMakeMigrationsHint(opts, models, fmt.Sprintf("could not seed it (%v)", err))
 	}
 
@@ -109,6 +112,9 @@ func seedBootstrapMigration(ctx context.Context, opts Options) error {
 		Stderr: opts.Stderr,
 	})
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return printMigrateHint(opts, fmt.Sprintf("seeded it but could not apply it (%v)", err))
 	}
 	return nil
