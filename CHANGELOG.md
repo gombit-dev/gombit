@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- Every 401 of a route behind the Bearer gate has `WWW-Authenticate: Bearer
+  realm="api"`, also one that the handler returns. Only the gate itself and the
+  routes that end sessions sent it. This covers the routes of the app that use
+  `auth.RequireBearer`; a handler that sends its own `WWW-Authenticate` keeps it
+  ([#720](https://github.com/gombit-dev/gombit/issues/720)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,

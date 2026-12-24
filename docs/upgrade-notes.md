@@ -598,6 +598,14 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
 
+- A handler's 401 behind the Bearer gate has `WWW-Authenticate: Bearer realm="api"`. (`bearer-challenge-every-401`, behavior, [#720](https://github.com/gombit-dev/gombit/issues/720))
+
+  This covers the auth routes, such as a password change whose session
+  ended meanwhile, and the routes of the app that use
+  `auth.RequireBearer`. A `WWW-Authenticate` that a handler sends itself
+  stays as it is. The generated client does not read the header, and
+  cookie mode is not affected.
+
 ## v0.10.1
 
 ### Informational
