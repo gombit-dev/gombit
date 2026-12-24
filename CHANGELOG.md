@@ -22,6 +22,14 @@ version.
 
 ### Fixed
 
+- A jobs worker inside the web process (`framework.RunWorker` next to
+  `RunContext`) no longer takes the app down with it. The start hooks ran twice,
+  and when the worker stopped it ran the stop hooks and closed the app's job
+  queue and cache while the server was still serving. The hooks now run once,
+  and the worker's return leaves the app open. When the web process stops, it
+  stops the worker, gives its jobs `GOMBIT_SHUTDOWN_TIMEOUT` to finish, as it
+  does requests, and then runs the stop hooks
+  ([#492](https://github.com/gombit-dev/gombit/issues/492)).
 - `gombit db` commands work when the path of the project or of the SQLite
   database has a space, `#`, `%` or any other character that a URL cannot
   have. Atlas got the path as it was, and failed or used another one: `/apps/c`
