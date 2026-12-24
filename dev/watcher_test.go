@@ -178,7 +178,8 @@ func TestWatchOpenAPIDoesNotRetryFailedGenerateUntilSpecChanges(t *testing.T) {
 }
 
 // TestGenerateClientUsesTheAPIPrefix is issue #506: gombit dev generates the
-// client for the prefix it runs the app with.
+// client for the prefix it runs the app with. The app's directory is relative
+// here, which must not be applied twice (issue #698).
 func TestGenerateClientUsesTheAPIPrefix(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in npx is a shell script")
@@ -190,7 +191,8 @@ func TestGenerateClientUsesTheAPIPrefix(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	spec := []byte(`{"openapi":"3.1.0","paths":{"/svc/auth/login":{},"/svc/auth/me":{}}}`)
-	if err := generateClient(context.Background(), Options{WorkDir: dir, ClientOut: "out", APIPrefix: "/svc"}, spec); err != nil {
+	t.Chdir(filepath.Dir(dir))
+	if err := generateClient(context.Background(), Options{WorkDir: filepath.Base(dir), ClientOut: "out", APIPrefix: "/svc"}, spec); err != nil {
 		t.Fatal(err)
 	}
 	schema, err := os.ReadFile(filepath.Join(dir, "out", "schema.ts")) // #nosec G304 -- under t.TempDir()

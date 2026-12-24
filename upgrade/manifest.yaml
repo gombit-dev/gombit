@@ -2596,6 +2596,16 @@ releases:
           To use npm instead, delete both files and `frontend/node_modules`.
         refs: [509]
 
+      - id: upgrade-contract-relative-dir
+        kind: manual
+        area: cli
+        summary: "`gombit upgrade contract --write` works with a relative `--dir`; it failed, or reported a client as written that it had put, empty, in a directory of that name inside the app."
+        details: |
+          If you ran it with `--dir app --write --url ...`, run it again: the
+          app's client may still be stale. Then delete the `app/app` directory
+          it left, after checking that it has nothing of yours.
+        refs: [698]
+
       - id: redis-counter-sent-once
         kind: informational
         area: behavior
@@ -2692,3 +2702,28 @@ releases:
         area: cli
         summary: "`gombit db rollback` runs a down file with `-- atlas:txmode none` outside a transaction, and `PRAGMA foreign_keys = off` in a SQLite down file takes effect: rebuilding a table no longer deletes the rows that reference it with `ON DELETE CASCADE`."
         refs: [709]
+
+      - id: filter-beyond-the-column
+        kind: informational
+        area: behavior
+        summary: "On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin."
+        refs: [707]
+
+      - id: verify-flags-upserts
+        kind: manual
+        area: cli
+        summary: "`gombit db verify` classifies an `INSERT` that can overwrite a row as data loss, as `gombit db lint` does: `INSERT OR REPLACE`, `ON CONFLICT ... DO UPDATE` and `ON DUPLICATE KEY UPDATE`."
+        details: |
+          Only for an app that has such an `INSERT` in a migration:
+
+          - `gombit db verify --strict`, and a host that reads
+            `requires_confirmation`, now ask for a confirmation of that
+            migration. Review it.
+          - `gombit db lint` flags it as before, and now also an `INSERT OR
+            IGNORE ... DO UPDATE` and a MySQL one without `INTO` or with a
+            modifier such as `LOW_PRIORITY`. It no longer flags an `INSERT` that
+            has such a clause only in a string.
+          - If the migration has a committed `.manifest.json`, `gombit db verify`
+            fails until you write the manifest again with
+            `gombit db verify --write`.
+        refs: [704]
