@@ -2785,28 +2785,28 @@ releases:
   - version: unreleased
     changes:
 
-      - id: automigrate-waits-for-migrations
+      - id: automigrate-leaves-tables-to-migrations
         kind: manual
         breaking: true
         area: cli
-        summary: "`gombit createsuperuser` no longer creates the auth tables while a migration in `database/migrations` is not applied, and a new app's server no longer runs AutoMigrate then: the migration failed with `already exists` if it ran after them."
+        summary: "Once an app has a migration in `database/migrations`, `gombit createsuperuser` no longer creates or changes the auth tables, and a new app's server no longer runs AutoMigrate: a migration that ran after them failed with `already exists`."
         details: |
           A script that runs `gombit createsuperuser` on a new database now
-          has to run `gombit db migrate` before it.
+          has to run `gombit db migrate` before it. If no migration creates the
+          auth tables, add them with `gombit db makemigrations`, with a
+          `--model` for each auth model in the app's `AutoMigrate`.
 
           `cmd/server/main.go` is yours, so an existing server still creates
-          the tables ahead of a migration that is not applied. To have it wait,
-          import `github.com/gombit-dev/gombit/migrations` and put this before
-          `platform.AutoMigrate(db)` in the `app.OnStart` hook:
+          tables ahead of their migration. To leave them to `gombit db
+          migrate`, import `github.com/gombit-dev/gombit/migrations` and, in
+          the `app.OnStart` hook, replace `return platform.AutoMigrate(db)`
+          with:
 
           ```go
-          pending, err := migrations.Pending(ctx, db, migrations.DefaultDir)
-          if err != nil {
-              return err
-          }
-          if len(pending) > 0 {
-              app.Logger().Sugar().Warnf("%d migration(s) not applied: run gombit db migrate", len(pending))
-              return nil
-          }
+          return migrations.AutoMigrate(ctx, db, migrations.DefaultDir, app.Logger(), platform.AutoMigrate)
           ```
+
+          From then on a new model or field has no table or column until its
+          migration is applied, so run `gombit db check` first: it lists what
+          no migration has.
         refs: [738]

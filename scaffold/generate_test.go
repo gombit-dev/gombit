@@ -1612,8 +1612,8 @@ func TestPostgresAppMigratesFirst(t *testing.T) {
 			t.Errorf("%s: README migrates before the server = %v, want %v; stdout: %s", driver, migrates, want, stdout.String())
 		}
 		main := readFile(t, filepath.Join(workDir, "demo", "cmd", "server", "main.go"))
-		if p, a := strings.Index(main, "migrations.Pending("), strings.Index(main, "platform.AutoMigrate("); p < 0 || a < p {
-			t.Errorf("%s: main.go creates tables before asking what is pending:\n%s", driver, main)
+		if !strings.Contains(main, "return migrations.AutoMigrate(ctx, db, migrations.DefaultDir, app.Logger(), platform.AutoMigrate)") {
+			t.Errorf("%s: main.go creates tables whether the app has migrations or not:\n%s", driver, main)
 		}
 	}
 }

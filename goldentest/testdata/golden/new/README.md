@@ -93,10 +93,10 @@ gombit db migrate
 gombit db status
 ```
 
-The server creates the tables itself (GORM AutoMigrate on startup) only while
-no migration in `database/migrations` is waiting to be applied. If one is, it
-logs a warning and leaves the tables to `gombit db migrate`; so does `gombit
-createsuperuser`. Prefer `gombit db` for schema you intend to keep.
+Once `database/migrations` has a migration, only `gombit db migrate` creates or
+changes tables: a new model or field needs a migration too. The server logs a
+warning if one is not applied. While there is no migration, the server creates
+the tables itself on startup (GORM AutoMigrate).
 
 ## Add a resource
 

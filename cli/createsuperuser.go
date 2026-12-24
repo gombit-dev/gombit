@@ -42,9 +42,8 @@ The password is hashed with the same bcrypt hasher as /auth/register
 (auth.Service), and duplicate emails are refused with the same unique
 constraint.
 
-The users table comes from gombit db migrate. Development and test create
-the auth tables themselves where there is no migration to run, so a fresh
-local DB works.`,
+The users table comes from gombit db migrate. In development and test, the
+command creates the auth tables itself while the app has no migrations.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := LoadConfig()
@@ -115,27 +114,30 @@ func superuserCredentialError(email string, err error) error {
 }
 
 // prepareAuthSchema makes sure there is a users table. Outside production it
-// creates the auth tables itself, unless a migration is still to run: that
-// one may create them, and would then fail with "already exists" (#738).
+// creates the auth tables itself while the app has no migrations: with them,
+// a table made here is one its migration would fail on (#738).
 func prepareAuthSchema(ctx context.Context, env config.Environment, db *database.DB) error {
-	reason := "production never AutoMigrates"
 	if env != config.EnvironmentProduction {
-		pending, err := migrations.Pending(ctx, db, migrations.DefaultDir)
+		err := migrations.AutoMigrate(ctx, db, migrations.DefaultDir, nil, func(db *database.DB) error {
+			return auth.Migrate(db.DB)
+		})
 		if err != nil {
-			return err
+			return fmt.Errorf("migrate auth tables: %w", err)
 		}
-		if len(pending) == 0 {
-			if err := auth.Migrate(db.DB); err != nil {
-				return fmt.Errorf("migrate auth tables: %w", err)
-			}
-			return nil
-		}
-		reason = fmt.Sprintf("%d migration(s) in %s not applied", len(pending), migrations.DefaultDir)
 	}
 	if db.Migrator().HasTable(&auth.User{}) {
 		return nil
 	}
-	return fmt.Errorf("users table is missing; run gombit db migrate first (%s)", reason)
+	pending, err := migrations.Pending(ctx, db, migrations.DefaultDir)
+	switch {
+	case err != nil:
+		return err
+	case len(pending) > 0:
+		return fmt.Errorf("users table is missing; run gombit db migrate first (%d migration(s) in %s not applied)", len(pending), migrations.DefaultDir)
+	case env == config.EnvironmentProduction:
+		return errors.New("users table is missing; run gombit db migrate first (production never AutoMigrates)")
+	}
+	return fmt.Errorf("users table is missing, and no migration in %s creates it; add the auth models with gombit db makemigrations, then run gombit db migrate", migrations.DefaultDir)
 }
 
 func resolveSuperuserCredentials(cmd *cobra.Command, email, password string, noInput bool) (string, string, error) {

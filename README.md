@@ -43,8 +43,8 @@ truth** instead of hand-synchronized:
   reversible, with destructive changes refused until you acknowledge them. The
   request/response DTOs and CRUD handlers are regenerated from the same model.
   Versioned SQL is the migration path and there is no hand-rolled migration
-  DSL. (The scaffolded server also runs `platform.AutoMigrate` on start while no
-  migration is waiting to be applied; see [migrations.md](docs/migrations.md).)
+  DSL. (The scaffolded server also runs `platform.AutoMigrate` on start while the
+  app has no migrations; see [migrations.md](docs/migrations.md).)
 - **Your registry is the admin.** A real Django-style admin at `/admin/`,
   served by the framework at runtime, not generated pages you inherit and
   maintain.

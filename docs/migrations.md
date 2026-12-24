@@ -30,15 +30,18 @@ creating those tables directly through GORM. A migration applied after that
 fails with `table users already exists`: Atlas's tracked history has to match
 the live database.
 
-So the server leaves the tables alone while a migration in
-`database/migrations` is not applied (`migrations.Pending`, the ones
-`gombit db status` lists as pending). It logs a warning and starts;
-`gombit db migrate` then applies cleanly, whatever you ran first.
-`gombit createsuperuser` does the same, and stops if there is no users table
-yet. `AutoMigrate` still runs when nothing is pending, and when there is no
-`database/migrations` directory where the server runs, as with a binary
-deployed on its own. An in-memory SQLite database, which `gombit db migrate`
-can't reach, never has a pending migration.
+So once `database/migrations` has a migration, only `gombit db migrate` creates
+or changes tables (`migrations.AutoMigrate`, which the server calls on start).
+That holds whether or not the migrations are all applied: `gombit make
+resource` writes the model before its migration, and a server that `gombit dev`
+reloads in between must not create the table. If a migration is not applied, the
+server logs a warning and starts. `gombit createsuperuser` creates no tables
+either, and stops if there is no users table yet.
+
+The server still runs `AutoMigrate` on start while there is no migration: in an
+app without Atlas, or where there is no `database/migrations` directory next to
+the running server, as with a binary deployed on its own. It also does for an
+in-memory SQLite database, which `gombit db migrate` can't reach.
 
 ## Generate A Migration
 
@@ -95,10 +98,10 @@ is never dropped by accident just because a later call didn't repeat it.
 
 Retire in this order, or the drop won't stick. `AutoMigrate` in
 `internal/platform/database.go` is a second declaration of desired state (the
-models the app persists on start), and `gombit make resource` migrates every
+models the app persists), and `gombit make resource` migrates every
 model listed there. So `makemigrations` refuses to forget a model that is still
-an `AutoMigrate` argument — otherwise the next `make resource` or app start
-would silently re-add it:
+an `AutoMigrate` argument — otherwise the next `make resource` would silently
+re-add it:
 
 1. Remove the model from the `AutoMigrate` call in
    `internal/platform/database.go` and delete any routes/resources referencing

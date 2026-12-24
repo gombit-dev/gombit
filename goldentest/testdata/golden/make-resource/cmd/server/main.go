@@ -36,18 +36,9 @@ func main() {
 	}
 
 	app.OnStart(func(ctx context.Context) error {
-		// The tables of a migration that is still to run are for it to create:
-		// if they were created here, gombit db migrate would fail with
-		// "already exists".
-		pending, err := migrations.Pending(ctx, db, migrations.DefaultDir)
-		if err != nil {
-			return err
-		}
-		if len(pending) > 0 {
-			app.Logger().Sugar().Warnf("%d migration(s) in %s not applied, so tables may be missing: run gombit db migrate", len(pending), migrations.DefaultDir)
-			return nil
-		}
-		return platform.AutoMigrate(db)
+		// Creates the tables only while the app has no migrations. With them,
+		// gombit db migrate does.
+		return migrations.AutoMigrate(ctx, db, migrations.DefaultDir, app.Logger(), platform.AutoMigrate)
 	})
 	app.OnStop(func(context.Context) error {
 		return db.Close()

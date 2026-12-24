@@ -624,6 +624,10 @@ gombit db makemigrations create_books \
   --model github.com/example/demo/internal/book.Book
 ```
 
+Until then, an app that has other migrations has no table for the resource: the
+server no longer creates it on start (see
+[migrations.md](migrations.md#the-bootstrap-migration)).
+
 See [migrations.md](migrations.md).
 
 ## `gombit generate`
@@ -888,13 +892,11 @@ in. It loads config with `config.Load`, opens the database with
 `database.Open`, then calls `auth.Service.CreateSuperuser`.
 
 In development and test, the command runs `auth.Migrate` (GORM AutoMigrate)
-so a fresh local DB works before Atlas migrations exist. It does not while a
-migration in `database/migrations` is not applied, since that migration could
-then no longer create the tables (see
+so a fresh local DB works, but only while `database/migrations` has no
+migration: with one, only `gombit db migrate` creates tables (see
 [migrations.md](migrations.md#the-bootstrap-migration)). In production it
-never AutoMigrates: schema changes belong to `gombit db migrate`. If the
-users table is missing in either case, the command fails and tells you to
-migrate first.
+never AutoMigrates. If the users table is missing in either case, the command
+fails and tells you to migrate first.
 `CreateSuperuser` shares `Register`'s unique-email path — duplicate emails
 are refused with the same error as `/auth/register` — and its rules
 (`auth.CheckNewAccount`), checked before the database is opened: the email

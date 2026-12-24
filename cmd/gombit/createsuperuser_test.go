@@ -261,7 +261,13 @@ func TestRunCreateSuperuserLeavesTablesToPendingMigrations(t *testing.T) {
 	if err := auth.Migrate(db.DB); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Migrator().DropTable(&auth.IdentityLink{}); err != nil {
+		t.Fatal(err)
+	}
 	if err := run(context.Background(), args, new(bytes.Buffer), new(bytes.Buffer)); err != nil {
 		t.Fatalf("with a users table: %v", err)
+	}
+	if db.Migrator().HasTable(&auth.IdentityLink{}) {
+		t.Error("createsuperuser created an auth table, which is for a migration to do")
 	}
 }

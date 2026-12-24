@@ -23,18 +23,16 @@ import (
 // made outside Atlas's history, so the next migration created them again and
 // failed. A test holds the template's AutoMigrate call to this list.
 //
-// AutoMigrate runs at every app startup (app.OnStart), creating these tables
-// directly through GORM. Without a migration on disk for them from the
-// start, Atlas's tracked history never learns they exist, so the first later
-// diff that names a model not yet in the registry "discovers" them as
-// missing too and tries to CREATE tables that are already there — and
-// applying that migration fails with "table already exists" (#96). Seeding
-// this migration, and the model registry it writes (see #97's
+// The server runs AutoMigrate only while the app has no migration
+// (migrations.AutoMigrate), so these tables are in one from the start: a table
+// GORM makes is one Atlas's tracked history never learns exists, and the first
+// later diff that names a model not yet in the registry would "discover" it as
+// missing and create it again, failing with "table already exists" (#96).
+// Seeding the migration, and the model registry it writes (see #97's
 // migrations.MakeMigrations / database/migrations/models.json), at scaffold
-// time keeps Atlas's history in sync with what AutoMigrate creates from the
-// very first run: a later `gombit db makemigrations create_x --model X`
-// (chapter 3's own pattern) merges with this registry instead of treating
-// its single model as the entire desired schema.
+// time also means a later `gombit db makemigrations create_x --model X`
+// (chapter 3's own pattern) merges with this registry instead of treating its
+// single model as the entire desired schema.
 func bootstrapModels(module string) []migrations.Model {
 	return append(slices.Clone(upgrade.FrameworkModels),
 		migrations.Model{ImportPath: module + "/internal/product", TypeName: "Product"})
@@ -55,12 +53,10 @@ func bootstrapModels(module string) []migrations.Model {
 // migration.
 //
 // Applying it matters as much as writing it: the first `gombit dev` comes
-// before the reader ever reaches chapter 3's own `gombit db migrate`. While
-// the migration is written but not applied, the server and createsuperuser
-// leave the tables to it (migrations.Pending), or it would fail with "table
-// already exists" (#102, #738), so the app has no tables until it runs.
-// Applying it now means the first run has them, and AutoMigrate's is a safe
-// no-op against tables that already have the correct shape.
+// before the reader ever reaches chapter 3's own `gombit db migrate`. Once the
+// migration is there, the server and createsuperuser leave the tables to it
+// (migrations.AutoMigrate), or it would fail with "table already exists"
+// (#102, #738), so the app has no tables until it runs.
 //
 // Only SQLite is applied automatically: postgres/mysql get a placeholder DSN
 // (USER:PASSWORD@...) from gombit new until the reader edits .env with real
