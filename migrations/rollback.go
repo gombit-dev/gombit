@@ -272,7 +272,7 @@ func runDownWithoutTx(conn *gorm.DB, driver config.DatabaseDriver, down downFile
 		case n == 0:
 			return fmt.Errorf("migrations: execute statement 1 of %s: %w; %s is still recorded", down.name, err, down.version)
 		default:
-			return fmt.Errorf("migrations: execute statement %d of %s: %w; the statements before it are not undone, since the file has atlas:txmode none, and %s is still recorded: take them out of the file, or undo them, before retrying", n+1, down.name, err, down.version)
+			return fmt.Errorf("migrations: execute statement %d of %s: %w; the statements before it are not undone, since the file has atlas:txmode none, and %s is still recorded: before retrying, undo them or take them out of the file, except a PRAGMA or a SET, which the retry needs again", n+1, down.name, err, down.version)
 		}
 	}
 	if err := conn.Transaction(func(tx *gorm.DB) error { return deleteDownRevisions(tx, []downFile{down}) }); err != nil {

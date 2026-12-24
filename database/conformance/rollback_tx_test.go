@@ -100,7 +100,7 @@ func TestRollbackWithoutTransaction(t *testing.T) {
 		h.wantRecorded("a b c")
 	}
 	fails(none+drop+"DROP INDEX "+concurrently+"tx_nope;\n",
-		"execute statement 2 of 20260102000000_b.down.sql", "the statements before it are not undone", "no longer recorded: 20260103000000")
+		"execute statement 2 of 20260102000000_b.down.sql", "the statements before it are not undone", "except a PRAGMA or a SET", "no longer recorded: 20260103000000")
 	h.wantRecorded("a b")
 	if h.db.Migrator().HasTable("tx_c") || h.db.Migrator().HasIndex("tx_a", "tx_name") || !h.db.Migrator().HasIndex("tx_a", "tx_both") {
 		t.Fatal("want tx_c and tx_name gone, and tx_both there")
