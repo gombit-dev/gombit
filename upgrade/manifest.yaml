@@ -2696,3 +2696,22 @@ releases:
           fails with `database is locked`, and so do the refreshes of the
           running app.
         refs: [578]
+
+      - id: verify-flags-upserts
+        kind: manual
+        area: cli
+        summary: "`gombit db verify` classifies an `INSERT` that can overwrite a row as data loss, as `gombit db lint` does: `INSERT OR REPLACE`, `ON CONFLICT ... DO UPDATE` and `ON DUPLICATE KEY UPDATE`."
+        details: |
+          Only for an app that has such an `INSERT` in a migration:
+
+          - `gombit db verify --strict`, and a host that reads
+            `requires_confirmation`, now ask for a confirmation of that
+            migration. Review it.
+          - `gombit db lint` flags it as before, and now also an `INSERT OR
+            IGNORE ... DO UPDATE` and a MySQL one without `INTO` or with a
+            modifier such as `LOW_PRIORITY`. It no longer flags an `INSERT` that
+            has such a clause only in a string.
+          - If the migration has a committed `.manifest.json`, `gombit db verify`
+            fails until you write the manifest again with
+            `gombit db verify --write`.
+        refs: [704]

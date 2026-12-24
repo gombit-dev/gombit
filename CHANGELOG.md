@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- `gombit db verify` classifies an `INSERT` that can overwrite a row as data
+  loss: `INSERT OR REPLACE`, `ON CONFLICT … DO UPDATE` and `ON DUPLICATE KEY
+  UPDATE`. `gombit db lint` already did, but `gombit db verify --strict`
+  reported them as safe. See the upgrade notes
+  ([#704](https://github.com/gombit-dev/gombit/issues/704)).
 - `gombit upgrade contract --write` works with a relative `--dir`. It applied the
   directory twice, so `--dir app` failed with "open app/app/openapi.json: no
   such file or directory". With `--url` it reported the client as written, but
