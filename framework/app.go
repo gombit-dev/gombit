@@ -1163,6 +1163,7 @@ func configureTrustedProxies(engine *gin.Engine, proxies []string) error {
 func runtimeMiddlewareStack(cfg config.Config, metrics *httpMetrics, csrfExemptPaths, rawBodyPaths []string, route *storageRoute) []namedMiddleware {
 	stack := []namedMiddleware{
 		{name: "recovery", handler: recoverWithEnvelope()},
+		{name: "abort", handler: catchAbort}, // must follow recovery
 		// request_context also imposes the per-handler timeout (issue #268): the
 		// two IDs and the deadline ride one Request.WithContext, and the former
 		// standalone request_timeout layer is gone.

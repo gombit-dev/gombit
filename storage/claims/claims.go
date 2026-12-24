@@ -97,8 +97,8 @@ type Claim struct {
 	Key string `gorm:"column:object_key;primaryKey;size:512"`
 	// State is pending, held, or deleting.
 	State string `gorm:"size:16;not null;index:idx_storage_claims_sweep,priority:1"`
-	// CreatedAt is when the key was claimed; Sweep abandons a pending claim
-	// once it is older than the sweep's grace period.
+	// CreatedAt is when the key was claimed; Sweep abandons a claim no
+	// record took once it is older than the sweep's grace period.
 	CreatedAt time.Time `gorm:"index:idx_storage_claims_sweep,priority:2"`
 	// LeaseUntil is when the lease ends: no writer the application
 	// controls publishes an object under the key (or, staged, under its
@@ -541,19 +541,19 @@ func (c *Claims) Finish(ctx context.Context, key string) (bool, error) {
 
 // SweepResult is what Sweep did.
 type SweepResult struct {
-	Abandoned int // stale pending claims whose objects were deleted
+	Abandoned int // stale pending and promoting claims whose objects were deleted
 	Finished  int // deleting claims completed and removed
 	Waiting   int // tombstones kept until their leases end (objects deleted again)
 	Failed    int // keys that failed (see the error), retried next time
 }
 
 // Sweep cleans up after uploads no record ever took, and after interrupted
-// deletes: it abandons every pending claim older than grace (moving it to
-// deleting first, so a Hold racing it loses or wins cleanly), and finishes
-// every deleting claim, deleting its object again and removing the claim
-// once its lease has ended. Make grace longer than an upload and its
-// confirmation can take to be recorded: a pending claim younger than that
-// may still be held. (An upload still writing when its claim is abandoned
+// deletes: it abandons every pending or promoting claim older than grace
+// (moving it to deleting first, so a Hold racing it loses or wins cleanly),
+// a promoting one not before its lease has ended, and finishes every
+// deleting claim, deleting its object again and removing the claim once its
+// lease has ended. Make grace longer than an upload and its confirmation can
+// take to be recorded: a claim younger than that may still be held. (An upload still writing when its claim is abandoned
 // is safe either way: the tombstone outlives it.) Sweep reads claims and
 // never lists the store: an object without a claim is never touched.
 func (c *Claims) Sweep(ctx context.Context, grace time.Duration) (SweepResult, error) {
@@ -562,9 +562,10 @@ func (c *Claims) Sweep(ctx context.Context, grace time.Duration) (SweepResult, e
 	cutoff := time.Now().Add(-grace)
 	now := time.Now()
 	err := c.eachKey(ctx, func(db *gorm.DB) *gorm.DB {
-		// A promoting claim only once its lease has ended: the copy
-		// cannot be running any more.
-		return db.Where("(state = ? AND created_at < ?) OR (state = ? AND lease_until < ?)", Pending, cutoff, Promoting, now)
+		// A claim stays promoting once its copy is done, until a record
+		// takes it, so it gets the same grace. Before its lease has ended,
+		// the copy may still be running.
+		return db.Where("created_at < ? AND (state = ? OR (state = ? AND lease_until < ?))", cutoff, Pending, Promoting, now)
 	}, func(key string) {
 		deleted, err := c.Abandon(ctx, key)
 		switch {

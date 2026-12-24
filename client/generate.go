@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/gombit-dev/gombit/internal/procgroup"
 )
 
 const (
@@ -223,11 +225,11 @@ func runOpenAPITypescript(ctx context.Context, opts Options, spec []byte, specPa
 	_ = tmp.Close()
 	defer func() { _ = os.Remove(tmpName) }()
 
-	cmd := exec.CommandContext(ctx, opts.NPXBinary, "--yes", openapiTypescriptPackage, specName, "-o", tmpName) //nolint:gosec // pinned package and generator temp paths
+	cmd := exec.Command(opts.NPXBinary, "--yes", openapiTypescriptPackage, specName, "-o", tmpName) //nolint:gosec // pinned package and generator temp paths
 	cmd.Dir = opts.WorkDir
 	cmd.Stderr = opts.Stderr
 	cmd.Stdout = opts.Stderr
-	if err := cmd.Run(); err != nil {
+	if err := procgroup.Run(ctx, cmd); err != nil {
 		return nil, fmt.Errorf("client: %s %s: %w", opts.NPXBinary, openapiTypescriptPackage, err)
 	}
 	// #nosec G304 -- tmpName is created in this function
