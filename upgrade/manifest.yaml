@@ -2541,7 +2541,7 @@ releases:
         refs: [509]
 
       - id: jobs-unsettled-last-attempt
-        kind: informational
+        kind: manual
         area: behavior
         summary: "A job on its last attempt is no longer filed as failed because its ack was lost, or because it outlived the worker's shutdown."
         details: |

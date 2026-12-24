@@ -358,8 +358,10 @@ func (w *Worker) process(jobCtx context.Context, active *activeRuns, d Delivery)
 		result = settled(ResultSucceeded, ackErr)
 		if ackErr != nil {
 			msg := "jobs worker: job succeeded but its ack failed; it may run again"
-			switch {
-			case errors.Is(ackErr, ErrLeaseLost):
+			switch lost := errors.Is(ackErr, ErrLeaseLost); {
+			case lost && run.last:
+				msg = "jobs worker: job succeeded but its lease was gone at the ack; it is done if an earlier ack went through and only the reply was lost, else it is set aside with the failed jobs, since this was its last attempt, so do not retry it from there"
+			case lost:
 				msg = "jobs worker: job succeeded but its lease was gone at the ack; it is done if an earlier ack went through and only the reply was lost, else it may run again"
 			case run.last:
 				msg = "jobs worker: job succeeded but its ack failed, and this was its last attempt; it is set aside with the failed jobs when its lease expires, so do not retry it from there"
@@ -419,7 +421,7 @@ func (w *Worker) retry(jobCtx context.Context, run *activeRun, delay time.Durati
 	fields = append(fields, zap.Duration("retry_in", delay))
 	at := time.Now().Add(delay)
 	if relErr := w.settle(jobCtx, func(ctx context.Context) error { return w.queue.Release(ctx, run.d, at) }); relErr != nil {
-		w.log.Error("jobs worker: job failed and its release failed; "+run.atLeaseExpiry(),
+		w.log.Error("jobs worker: job failed and its release failed; "+unsettledFate(relErr, run.last),
 			append(fields, zap.NamedError("release_error", relErr))...)
 		return relErr
 	}
@@ -433,7 +435,7 @@ func (w *Worker) postpone(jobCtx context.Context, run *activeRun, delay time.Dur
 	fields = append(fields, zap.Duration("retry_in", delay))
 	at := time.Now().Add(delay)
 	if err := w.settle(jobCtx, func(ctx context.Context) error { return w.queue.Postpone(ctx, run.d, at) }); err != nil {
-		w.log.Error("jobs worker: postponing a job waiting on another run failed; "+run.atLeaseExpiry(),
+		w.log.Error("jobs worker: postponing a job waiting on another run failed; "+unsettledFate(err, run.last),
 			append(fields, zap.NamedError("release_error", err))...)
 		return err
 	}
@@ -507,7 +509,7 @@ func (w *Worker) giveUp(d Delivery, err error, policy Options, fields []zap.Fiel
 	fields = append(fields, zap.String("reason", reason), zap.Int("max_attempts", policy.MaxAttempts))
 	failure := Failure{Reason: reason, Kind: Classify(err), Error: err.Error(), At: time.Now()}
 	if buryErr := bury(d, failure); buryErr != nil {
-		w.log.Error("jobs worker: giving up on a job, but setting it aside failed; it returns when its lease expires",
+		w.log.Error("jobs worker: giving up on a job, but setting it aside failed; "+unsettledFate(buryErr, d.Envelope.Attempt >= policy.MaxAttempts),
 			append(fields, zap.NamedError("bury_error", buryErr))...)
 		return buryErr
 	}
@@ -610,17 +612,24 @@ type activeRun struct {
 	// handingBack is set once the shutdown starts to give the job back, which
 	// ends its lease.
 	handingBack atomic.Bool
-	// mu is held while it does; handedBack is whether the queue took it.
+	// mu is held while it does. handedBack is whether the queue took it, and
+	// returned whether the handler came first, whose outcome process settles.
 	mu         sync.Mutex
 	handedBack bool
+	returned   bool
 }
 
-// atLeaseExpiry says what becomes of a delivery that could not be settled.
-func (r *activeRun) atLeaseExpiry() string {
-	if r.last {
+// unsettledFate says what becomes of a delivery whose release, postpone or bury
+// failed with err. last: no attempt is left after this one.
+func unsettledFate(err error, last bool) string {
+	switch {
+	case errors.Is(err, ErrLeaseLost):
+		return "its lease was gone, so an earlier call went through and only the reply was lost, or another worker has the job"
+	case last:
 		return "it is set aside with the failed jobs when its lease expires, since this was its last attempt"
+	default:
+		return "it returns when its lease expires"
 	}
-	return "it returns when its lease expires"
 }
 
 // activeRuns are the deliveries of one Run whose handlers have not returned.
@@ -646,6 +655,7 @@ func (a *activeRuns) remove(run *activeRun) (handedBack bool) {
 	a.mu.Unlock()
 	run.mu.Lock()
 	defer run.mu.Unlock()
+	run.returned = true
 	return run.handedBack
 }
 
@@ -676,10 +686,13 @@ func (w *Worker) handBackLast(active *activeRuns, timeout time.Duration) {
 		wg.Go(func() {
 			run.mu.Lock()
 			defer run.mu.Unlock()
+			if run.returned {
+				return
+			}
 			run.handingBack.Store(true)
 			fields := []zap.Field{zap.String("job_id", run.d.Envelope.ID), zap.String("job", run.d.Envelope.Name), zap.String("queue", run.d.Queue), zap.Int("attempt", run.d.Envelope.Attempt)}
 			if err := w.queue.Release(ctx, run.d, at); err != nil {
-				w.log.Error("jobs worker: handing back a job that ignored cancellation failed; "+run.atLeaseExpiry(), append(fields, zap.Error(err))...)
+				w.log.Error("jobs worker: handing back a job that ignored cancellation failed; "+unsettledFate(err, run.last), append(fields, zap.Error(err))...)
 				return
 			}
 			run.handedBack = true

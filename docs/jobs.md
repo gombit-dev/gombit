@@ -194,8 +194,9 @@ a second job. If you build a `RedisQueue` yourself, use
 
 The worker itself repeats the call that ends a job (its ack, release, or move
 to the failed jobs) for up to 30 seconds while it fails, so a job that finished
-during a Redis restart is not run again. That job keeps its concurrency slot
-meanwhile. A stopping worker gives up on the call sooner, within the times
+during a Redis restart is not run again. That holds while its lease lasts, which
+is not renewed any more: with a `--lease` under 45 seconds, it can run out before
+the repeats do. The job keeps its concurrency slot meanwhile. A stopping worker gives up on the call sooner, within the times
 above.
 
 **Nothing is lost when a worker crashes.** A job a dead worker was running
