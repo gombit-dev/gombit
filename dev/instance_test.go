@@ -158,6 +158,8 @@ func TestWatchOpenAPIIgnoresAnotherServer(t *testing.T) {
 				n := int(polls.Add(1))
 				if n > len(tc.answers)+1 { // the last answer was read twice
 					cancel()
+					// Not a document: the watcher may still get this answer.
+					w.WriteHeader(http.StatusServiceUnavailable)
 					return
 				}
 				a := tc.answers[min(n, len(tc.answers))-1]
