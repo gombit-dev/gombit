@@ -443,8 +443,11 @@ func ledgerSchema(db *gorm.DB, driver config.DatabaseDriver) (string, error) {
 		return "", nil
 	}
 	var schema string
-	if err := db.Raw("SELECT current_schema()").Scan(&schema).Error; err != nil {
+	if err := db.Raw("SELECT COALESCE(current_schema(), '')").Scan(&schema).Error; err != nil {
 		return "", fmt.Errorf("migrations: read the current schema: %w", err)
+	}
+	if schema == "" {
+		return "", errors.New("migrations: the connection has no schema to work in: the one its search_path names (public without one) does not exist, or the role may not use it")
 	}
 	return schema, nil
 }

@@ -22,6 +22,13 @@ version.
 
 ### Fixed
 
+- `gombit db reset` on PostgreSQL resets the schema the migrations run in. It
+  always dropped `public`: with a `search_path` in the DSN, that deleted the
+  tables of whatever lives there and left the app's own schema as it was. It now
+  also drops the schemas that the applied migrations created, on which the
+  migrations failed after a reset, and recreates the schema with the owner and
+  grants it had, where it used to let every role create tables in `public`. See
+  the upgrade notes ([#702](https://github.com/gombit-dev/gombit/issues/702)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is
