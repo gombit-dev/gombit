@@ -1,13 +1,20 @@
 package framework
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	stdlog "log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/fstest"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
 )
 
@@ -98,5 +105,66 @@ func TestRecoveredPanicReturnsD10Internal(t *testing.T) {
 	app.Router().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/partial", nil))
 	if rec.Code != http.StatusOK || rec.Body.String() != "partial" {
 		t.Fatalf("GET /partial: status = %d body = %q, want the handler's own partial 200 untouched", rec.Code, rec.Body.String())
+	}
+}
+
+// TestAbortHandlerCutsTheConnection is issue #692: a panic with
+// http.ErrAbortHandler reaches net/http, so the client gets an error, as from a
+// plain net/http server, and not an empty 200 or a truncated body that looks
+// complete. It is not logged as a failure.
+func TestAbortHandlerCutsTheConnection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var log bytes.Buffer
+	old := gin.DefaultErrorWriter
+	gin.DefaultErrorWriter = &log // read when the router is built
+	t.Cleanup(func() { gin.DefaultErrorWriter = old })
+	app := newTestApp(t)
+	app.Router().GET("/early", func(*gin.Context) { panic(http.ErrAbortHandler) })
+	app.Router().GET("/wrapped", func(*gin.Context) { panic(fmt.Errorf("upstream: %w", http.ErrAbortHandler)) })
+	app.Router().GET("/mid", func(c *gin.Context) {
+		_, _ = c.Writer.WriteString(`{"data":[1,2`)
+		c.Writer.Flush()
+		panic(http.ErrAbortHandler)
+	})
+	huma.Register(app.API(), huma.Operation{OperationID: "abort", Method: http.MethodGet, Path: "/huma"},
+		func(context.Context, *struct{}) (*struct{}, error) { panic(http.ErrAbortHandler) })
+	app.Router().GET("/boom", func(*gin.Context) { panic("boom") })
+
+	srv := httptest.NewUnstartedServer(app.Router())
+	srv.Config.ErrorLog = stdlog.New(io.Discard, "", 0) // the wrapped one, which net/http logs
+	srv.Start()
+	defer srv.Close()
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/early"}, {http.MethodHead, "/early"}, {http.MethodGet, "/wrapped"}, {http.MethodGet, "/huma"},
+	} {
+		req, err := http.NewRequest(tc.method, srv.URL+tc.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := srv.Client().Do(req)
+		if err == nil {
+			_ = res.Body.Close()
+			t.Errorf("%s %s = %d, want the connection cut", tc.method, tc.path, res.StatusCode)
+		}
+	}
+	res, err := srv.Client().Get(srv.URL + "/mid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if body, err := io.ReadAll(res.Body); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("GET /mid read %q, %v; want io.ErrUnexpectedEOF", body, err)
+	}
+	if log.Len() != 0 {
+		t.Errorf("the aborts were logged:\n%s", log.String())
+	}
+
+	// Any other panic is still answered, and logged with the stack of the
+	// handler that panicked.
+	rec := httptest.NewRecorder()
+	app.Router().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/boom", nil))
+	assertD10(t, "GET /boom", rec, http.StatusInternalServerError, "internal")
+	if !strings.Contains(log.String(), "not_found_test.go") {
+		t.Errorf("the panic's log does not show the handler:\n%s", log.String())
 	}
 }

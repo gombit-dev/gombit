@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- `panic(http.ErrAbortHandler)` in a handler cuts the connection, as with plain
+  `net/http`. Gin's recovery swallowed it, so the client got an empty 200, or a
+  truncated body it took for complete, for example when the upstream of an
+  `httputil.ReverseProxy` failed midway. It is no longer logged as a broken pipe
+  either ([#692](https://github.com/gombit-dev/gombit/issues/692)).
 - `claims.Sweep(ctx, grace)` keeps a stored file that no record has taken yet for
   `grace` on every driver. On S3 a file from `upload.Save` or `upload.Receive`,
   and on every driver a direct upload that was confirmed, was deleted after

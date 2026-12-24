@@ -2596,6 +2596,15 @@ releases:
           To use npm instead, delete both files and `frontend/node_modules`.
         refs: [509]
 
+      - id: abort-handler-cuts-connection
+        kind: informational
+        area: behavior
+        summary: "`panic(http.ErrAbortHandler)` in a handler cuts the connection, as with plain `net/http`; it ended the response normally, with an empty 200 or a truncated body."
+        details: |
+          A test that calls `app.Router().ServeHTTP` itself, without a server,
+          now sees the panic.
+        refs: [692]
+
       - id: sweep-grace-for-promoted-uploads
         kind: informational
         area: behavior
