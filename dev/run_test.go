@@ -387,9 +387,11 @@ func TestPlanBackendFallsBackToGoRun(t *testing.T) {
 	}
 }
 
-func TestDetectPackageManagerPrefersPnpm(t *testing.T) {
+func TestDetectPackageManagerPrefersPnpmWithLockfile(t *testing.T) {
 	t.Parallel()
-	name, _, err := detectPackageManager(t.TempDir(), func(file string) (string, error) {
+	workDir := t.TempDir()
+	writeFile(t, filepath.Join(workDir, "frontend", "pnpm-lock.yaml"), "lockfileVersion: 9\n")
+	name, _, err := detectPackageManager(workDir, func(file string) (string, error) {
 		switch file {
 		case "pnpm":
 			return "/usr/bin/pnpm", nil
@@ -417,6 +419,21 @@ func TestDetectPackageManagerRequiresNode(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "npm and pnpm") {
 		t.Fatalf("error = %q, want npm and pnpm", err)
+	}
+}
+
+// A fresh scaffold has no lockfile, and pnpm on PATH does not make it a pnpm
+// app (#509).
+func TestDetectPackageManagerPrefersNpmWithoutLockfile(t *testing.T) {
+	t.Parallel()
+	name, path, err := detectPackageManager(t.TempDir(), func(file string) (string, error) {
+		return "/usr/bin/" + file, nil
+	})
+	if err != nil {
+		t.Fatalf("detectPackageManager() error = %v", err)
+	}
+	if name != "npm" || path != "/usr/bin/npm" {
+		t.Fatalf("manager = %q at %q, want npm at /usr/bin/npm", name, path)
 	}
 }
 
