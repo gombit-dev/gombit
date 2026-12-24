@@ -2422,4 +2422,11 @@ releases:
           `signal.NotifyContext`, delete the
           `errors.Is(err, context.Canceled)` branch, and exit with
           `os.Exit(cli.ExitCode(err))`.
+
+          The programs the commands run (npm, npx, Atlas, the go command) no
+          longer have the terminal, as in `gombit dev`. Where git or ssh asked
+          for a password there, for a private dependency, it now fails with
+          `could not read Username` or the like: give it credentials that work
+          without a prompt, such as an SSH agent, a git credential helper or a
+          token in `.npmrc`.
         refs: [511]

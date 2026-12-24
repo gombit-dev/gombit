@@ -97,6 +97,8 @@ func Execute(ctx context.Context, args []string, stdout io.Writer, stderr io.Wri
 // that is not context.Canceled: the main of an app generated before #511 takes
 // that for success. gombit dev and gombit worker run until they are canceled,
 // so for them it is no error. An app's own command of that kind returns nil.
+//
+// SIGHUP cancels the command too, whatever ctx main passes.
 func ExecuteRoot(ctx context.Context, root *Command, args []string) error {
 	if root == nil {
 		return errors.New("cli: nil root command")
@@ -105,6 +107,8 @@ func ExecuteRoot(ctx context.Context, root *Command, args []string) error {
 		ctx = context.Background()
 	}
 	root.SetArgs(args)
+	ctx, stop := hangupContext(ctx)
+	defer stop()
 	cmd, err := root.ExecuteContextC(ctx)
 	if err == nil || !errors.Is(ctx.Err(), context.Canceled) {
 		return err

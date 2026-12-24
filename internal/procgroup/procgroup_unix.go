@@ -7,12 +7,15 @@ import (
 	"syscall"
 )
 
-// Prepare makes cmd start in a process group of its own.
+// Prepare makes cmd start in a process group of its own, and in a session of its
+// own, without the terminal. In a background group of the terminal's session a
+// program that asks for a password there is stopped by the kernel (SIGTTIN), and
+// the command would wait for it forever. Without a terminal it fails at once.
 func Prepare(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
-	cmd.SysProcAttr.Setpgid = true
+	cmd.SysProcAttr.Setsid = true
 }
 
 // Signal asks cmd and everything in its group to stop (SIGTERM).

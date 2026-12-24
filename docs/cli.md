@@ -26,7 +26,9 @@ SIGINT (Ctrl+C), 143 for SIGTERM, 129 for SIGHUP. So
 
 The programs a command runs, such as npm, Atlas and the go command, are stopped
 with everything they started. They get a few seconds to stop before they are
-killed.
+killed. They run without the terminal, so git or ssh cannot ask for a password:
+a private dependency needs credentials that work without a prompt, such as an SSH
+agent, a git credential helper or a token in `.npmrc`.
 
 In an app, `cmd/gombit/main.go` takes the signals from `cli.SignalContext` and
 the exit status from `cli.ExitCode`. An app-owned command gets the canceled

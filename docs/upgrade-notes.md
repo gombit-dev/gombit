@@ -323,6 +323,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `errors.Is(err, context.Canceled)` branch, and exit with
   `os.Exit(cli.ExitCode(err))`.
 
+  The programs the commands run (npm, npx, Atlas, the go command) no
+  longer have the terminal, as in `gombit dev`. Where git or ssh asked
+  for a password there, for a private dependency, it now fails with
+  `could not read Username` or the like: give it credentials that work
+  without a prompt, such as an SSH agent, a git credential helper or a
+  token in `.npmrc`.
+
 ### Informational
 
 - `gombit db` commands work when the path of the project or of the SQLite database has a space, `#`, `%` or another character that a URL cannot have. (`special-characters-in-paths`, cli, [#490](https://github.com/gombit-dev/gombit/issues/490))

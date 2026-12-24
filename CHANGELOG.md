@@ -30,8 +30,9 @@ version.
   `cmd/gombit` exits with 1 until its `main.go` is updated. They also stop
   everything they started: the package manager's child processes were left
   running. `gombit dev` and `gombit worker` still exit 0. An app's own command
-  that runs until a signal stops it now has to return `nil` then: see the
-  upgrade notes
+  that runs until a signal stops it now has to return `nil` then, and the
+  programs a command runs can no longer ask for a password on the terminal: see
+  the upgrade notes
   ([#511](https://github.com/gombit-dev/gombit/issues/511)).
 - `gombit db` commands work when the path of the project or of the SQLite
   database has a space, `#`, `%` or any other character that a URL cannot

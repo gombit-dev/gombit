@@ -14,16 +14,25 @@ const stopsOnSignalKey = "gombit:stops-on-signal"
 // stopsOnSignal annotates a command that runs until a signal stops it.
 var stopsOnSignal = map[string]string{stopsOnSignalKey: "true"}
 
-// SignalContext returns a context that SIGINT, SIGTERM or SIGHUP cancels, for
-// the main of a gombit binary to pass to ExecuteRoot. ExitCode needs it to know
-// which signal it was.
+// SignalContext returns a context that SIGINT or SIGTERM cancels, for the main of
+// a gombit binary to pass to ExecuteRoot. ExitCode needs it to know which signal
+// it was.
 func SignalContext(parent context.Context) (context.Context, context.CancelFunc) {
-	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	// The commands gombit runs are in process groups of their own, which a
-	// closing terminal does not reach. Under nohup the signal stays ignored.
-	if !signal.Ignored(syscall.SIGHUP) {
-		signals = append(signals, syscall.SIGHUP)
+	return cancelOn(parent, os.Interrupt, syscall.SIGTERM)
+}
+
+// hangupContext returns a context that SIGHUP, a closing terminal, cancels. The
+// programs gombit runs have no terminal, so nothing else stops them then. Under
+// nohup the signal stays ignored.
+func hangupContext(parent context.Context) (context.Context, context.CancelFunc) {
+	if signal.Ignored(syscall.SIGHUP) {
+		return context.WithCancel(parent)
 	}
+	return cancelOn(parent, syscall.SIGHUP)
+}
+
+// cancelOn returns a context that signals cancel, with a signalError as cause.
+func cancelOn(parent context.Context, signals ...os.Signal) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(parent)
 	received := make(chan os.Signal, 1)
 	signal.Notify(received, signals...)
@@ -42,7 +51,7 @@ func SignalContext(parent context.Context) (context.Context, context.CancelFunc)
 
 // ExitCode is the exit status for the error ExecuteRoot returned: 0 without
 // one, 128 plus the signal's number when a signal stopped the command before it
-// finished (130 for SIGINT, 143 for SIGTERM), and 1 for any other error.
+// finished (130 for SIGINT, 143 for SIGTERM, 129 for SIGHUP), and 1 for any other error.
 func ExitCode(err error) int {
 	var interrupted *interruptedError
 	switch {
