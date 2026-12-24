@@ -1935,14 +1935,18 @@ releases:
     changes:
 
       - id: head-on-get-routes
-        kind: informational
+        kind: manual
         area: behavior
         summary: "`HEAD` on a path with a `GET` route answers with the status and headers of the `GET`, not a 405."
         details: |
           The `GET` route's middleware and handler run for the `HEAD`, and see
-          `HEAD` as the request method. If a raw Gin handler is registered for
-          both `GET` and `POST` and treats everything that is not a `GET` as the
-          write, make it test for `POST`. A route the app registered for `HEAD`
+          `HEAD` as the request method. Look for raw Gin handlers registered for
+          both `GET` and another method that treat everything that is not a
+          `GET` as the write, and make them test for the write's method
+          (`POST`). Otherwise a `HEAD` runs the write, and in cookie mode it
+          does so without a CSRF token, because `HEAD` is a safe method.
+
+          Nothing else has to change. A route the app registered for `HEAD`
           works as before, and so does an app with its own router
           (`framework.WithRouter`).
         refs: [502]

@@ -12,6 +12,19 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- `HEAD` on a path with a `GET` route answers with the status and headers of the `GET`, not a 405. (`head-on-get-routes`, behavior, [#502](https://github.com/gombit-dev/gombit/issues/502))
+
+  The `GET` route's middleware and handler run for the `HEAD`, and see
+  `HEAD` as the request method. Look for raw Gin handlers registered for
+  both `GET` and another method that treat everything that is not a
+  `GET` as the write, and make them test for the write's method
+  (`POST`). Otherwise a `HEAD` runs the write, and in cookie mode it
+  does so without a CSRF token, because `HEAD` is a safe method.
+
+  Nothing else has to change. A route the app registered for `HEAD`
+  works as before, and so does an app with its own router
+  (`framework.WithRouter`).
+
 - On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with `BEGIN`, `COMMIT`, `ROLLBACK` or another transaction statement; remove them. (`down-files-without-transactions`, cli, [#489](https://github.com/gombit-dev/gombit/issues/489))
 
   The rollback runs the whole batch in one transaction, and a `COMMIT`
@@ -304,15 +317,6 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   as it is.
 
 ### Informational
-
-- `HEAD` on a path with a `GET` route answers with the status and headers of the `GET`, not a 405. (`head-on-get-routes`, behavior, [#502](https://github.com/gombit-dev/gombit/issues/502))
-
-  The `GET` route's middleware and handler run for the `HEAD`, and see
-  `HEAD` as the request method. If a raw Gin handler is registered for
-  both `GET` and `POST` and treats everything that is not a `GET` as the
-  write, make it test for `POST`. A route the app registered for `HEAD`
-  works as before, and so does an app with its own router
-  (`framework.WithRouter`).
 
 - `gombit db` commands work when the path of the project or of the SQLite database has a space, `#`, `%` or another character that a URL cannot have. (`special-characters-in-paths`, cli, [#490](https://github.com/gombit-dev/gombit/issues/490))
 

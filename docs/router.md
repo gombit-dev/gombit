@@ -62,7 +62,8 @@ middleware and handler see `HEAD` as the request method, as under
 `http.ServeMux`. So:
 
 - A handler registered for both `GET` and `POST` has to test for `POST`, not for
-  "anything but `GET`".
+  "anything but `GET`". Otherwise a `HEAD` runs the write, and in cookie mode
+  without a CSRF token, because `HEAD` is a safe method.
 - A handler that streams (server-sent events, a large export) runs for a `HEAD`
   too. Return after the headers, or register a `HEAD` route for the path: a
   `HEAD` route of the app's own is used as it is.
