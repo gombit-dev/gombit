@@ -2539,3 +2539,17 @@ releases:
           `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
           To use npm instead, delete both files and `frontend/node_modules`.
         refs: [509]
+
+      - id: storage-local-url-segments
+        kind: manual
+        breaking: true
+        area: config
+        summary: "`GOMBIT_STORAGE_LOCAL_URL` must not have a `.`, `..` or empty segment in its path (`/files/../_storage`, `/a//b`); the app does not start with one."
+        details: |
+          This is about the `local` and `memory` drivers. The app started, but
+          every storage URL answered 404. Write the path without those
+          segments, for example `/_storage`. `presign.New` refuses such a `Base`
+          too.
+        config:
+          - {var: GOMBIT_STORAGE_LOCAL_URL, change: refused}
+        refs: [688]

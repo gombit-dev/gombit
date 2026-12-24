@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- `GOMBIT_STORAGE_LOCAL_URL` with a `.`, `..` or empty segment in its path, such
+  as `/files/../_storage` or `/a//b`, is refused. It was accepted, but every
+  storage URL answered 404, and `/x/../api/v1/files` got past the check that
+  keeps the storage route off the API and the framework's own routes.
+  `presign.New` refuses such a `Base` too
+  ([#688](https://github.com/gombit-dev/gombit/issues/688)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is
