@@ -433,6 +433,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
   To use npm instead, delete both files and `frontend/node_modules`.
 
+- **Breaking.** `GOMBIT_STORAGE_LOCAL_URL` must not have a `.`, `..` or empty segment in its path (`/files/../_storage`, `/a//b`); the app does not start with one. (`storage-local-url-segments`, config, [#688](https://github.com/gombit-dev/gombit/issues/688))
+
+  - Configuration: `GOMBIT_STORAGE_LOCAL_URL`: some values are now refused.
+
+  This is about the `local` and `memory` drivers. The app started, but
+  every storage URL answered 404. Write the path without those
+  segments, for example `/_storage`. `presign.New` refuses such a `Base`
+  too.
+
 - **Breaking.** A `refresh_tokens` row is deleted 7 days after its token expired; they were kept for good. (`refresh-token-retention`, behavior, [#578](https://github.com/gombit-dev/gombit/issues/578))
 
   An app that reads old rows, for example as a history of sign-ins and

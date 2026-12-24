@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- `GOMBIT_STORAGE_LOCAL_URL` with a `.`, `..` or empty segment in its path, such
+  as `/files/../_storage` or `/a//b`, is refused. It was accepted, but every
+  storage URL answered 404, and `/x/../api/v1/files` got past the check that
+  keeps the storage route off the API and the framework's own routes.
+  `presign.New` refuses such a `Base` too
+  ([#688](https://github.com/gombit-dev/gombit/issues/688)).
 - `upload.Receive` no longer panics when `Policy.MaxBytes` is the largest value
   `Policy.Validate` accepts, `math.MaxInt64 - upload.MaxFormBytes`
   ([#687](https://github.com/gombit-dev/gombit/issues/687)).
