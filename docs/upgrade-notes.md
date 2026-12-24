@@ -305,6 +305,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
+- A job that a stopping worker reserved but did not start goes back to its queue without using one of its attempts. (`handed-back-job-keeps-its-attempts`, behavior, [#495](https://github.com/gombit-dev/gombit/issues/495))
+
 - A worker that `framework.RunWorker` runs next to `RunContext` shares the app with it: the start and stop hooks run once, and the app stays open when the worker returns. (`worker-in-the-web-process`, behavior, [#492](https://github.com/gombit-dev/gombit/issues/492))
 
   The worker used to run the start hooks again, and to run the stop

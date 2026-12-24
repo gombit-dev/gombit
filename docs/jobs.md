@@ -319,7 +319,8 @@ once rather than waiting out its backoff, but its attempt was already
 counted: every deploy that interrupts a job uses one of its attempts, so leave
 headroom in `MaxAttempts` for long jobs. An interrupted attempt is never given
 up on, even the last one, so a job can run again with `Attempt` past
-`MaxAttempts`; a handler should not assume `Attempt == MaxAttempts` is
+`MaxAttempts`. A job that a stopping worker had only reserved goes back without
+using an attempt. A handler should not assume `Attempt == MaxAttempts` is
 certainly its last run.
 
 ## Observability

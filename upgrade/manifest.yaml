@@ -1934,6 +1934,12 @@ releases:
   - version: unreleased
     changes:
 
+      - id: handed-back-job-keeps-its-attempts
+        kind: informational
+        area: behavior
+        summary: "A job that a stopping worker reserved but did not start goes back to its queue without using one of its attempts."
+        refs: [495]
+
       - id: worker-in-the-web-process
         kind: informational
         area: behavior
