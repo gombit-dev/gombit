@@ -331,7 +331,8 @@ string column and `Search` refuse a NUL byte or invalid UTF-8 with a 422
 with a 500, and `FilterEq` on a uint column refuses a value over
 `math.MaxInt64`, which PostgreSQL's bigint cannot bind; for the same reason a
 generated `get`, and the product handler `gombit new` scaffolds, answer an id
-over `math.MaxInt64` with a 404. `Search`
+over `math.MaxInt64` with a 404. A number that `bigint` can hold but a narrower
+integer column cannot is an ordinary filter that matches no row. `Search`
 therefore takes a context and returns an error, like `FilterEq`; `gombit
 generate` emits the new call. The admin data plane refuses them in its
 filters, search, many-to-many id lists and writes alike, the last unless the
