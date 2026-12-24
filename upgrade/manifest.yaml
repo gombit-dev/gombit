@@ -2721,3 +2721,9 @@ releases:
             fails until you write the manifest again with
             `gombit db verify --write`.
         refs: [704]
+
+      - id: pointer-defaults-compile
+        kind: informational
+        area: scaffold
+        summary: "`gombit generate` writes code that builds for a default on a nullable `uint`, `int64`, float or named-type field."
+        refs: [728]

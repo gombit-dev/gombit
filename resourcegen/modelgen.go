@@ -678,9 +678,24 @@ func (f modelField) createAssign() string {
 	}
 	lit := f.defaultLiteral()
 	if strings.HasPrefix(f.GoType, "*") {
-		return "\tif " + src + " != nil {\n\t\t" + path + " = " + src + "\n\t} else {\n\t\tv := " + lit + "\n\t\t" + path + " = &v\n\t}\n"
+		return "\tif " + src + " != nil {\n\t\t" + path + " = " + src + "\n\t} else {\n\t\tv := " + f.typedDefault() + "\n\t\t" + path + " = &v\n\t}\n"
 	}
 	return "\tif " + src + " != nil {\n\t\t" + path + " = *" + src + "\n\t} else {\n\t\t" + path + " = " + lit + "\n\t}\n"
+}
+
+// typedDefault is defaultLiteral with the type a pointer column points to. A
+// variable declared from the bare literal is an int, a float64 or a string,
+// and its address is not a *uint, a *int64 or a *Status.
+func (f modelField) typedDefault() string {
+	lit := f.defaultLiteral()
+	switch base := strings.TrimPrefix(f.GoType, "*"); {
+	case base == "int" || base == "string" || base == "bool":
+		return lit // the literal's own type
+	case strings.HasPrefix(lit, "types."):
+		return lit // a constructor's result
+	default:
+		return base + "(" + lit + ")"
+	}
 }
 
 func (f modelField) defaultLiteral() string {

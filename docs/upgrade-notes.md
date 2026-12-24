@@ -598,6 +598,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
 
+- `gombit generate` writes code that builds for a default on a nullable `uint`, `int64`, float or named-type field. (`pointer-defaults-compile`, scaffold, [#728](https://github.com/gombit-dev/gombit/issues/728))
+
 ## v0.10.1
 
 ### Informational
