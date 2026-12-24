@@ -433,6 +433,12 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
   To use npm instead, delete both files and `frontend/node_modules`.
 
+- `gombit upgrade contract --write` works with a relative `--dir`; it failed, or reported a client as written that it had put, empty, in a directory of that name inside the app. (`upgrade-contract-relative-dir`, cli, [#698](https://github.com/gombit-dev/gombit/issues/698))
+
+  If you ran it with `--dir app --write --url ...`, run it again: the
+  app's client may still be stale. Then delete the `app/app` directory
+  it left, after checking that it has nothing of yours.
+
 - **Breaking.** The admin API stores a string sent for a `json.RawMessage` field, or another JSON type stored as bytes such as `gorm.io/datatypes.JSON`, as a JSON string, where it stored valid JSON text as the document, and reads a string sent for a `[]byte` field as base64, where it stored the characters. (`admin-json-string-stays-string`, behavior, [#697](https://github.com/gombit-dev/gombit/issues/697))
 
   Only a script or client of your own that writes such a field through
@@ -472,6 +478,21 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   With SQLite, call it inside the app's process: from a second one it
   fails with `database is locked`, and so do the refreshes of the
   running app.
+
+- `gombit db verify` classifies an `INSERT` that can overwrite a row as data loss, as `gombit db lint` does: `INSERT OR REPLACE`, `ON CONFLICT ... DO UPDATE` and `ON DUPLICATE KEY UPDATE`. (`verify-flags-upserts`, cli, [#704](https://github.com/gombit-dev/gombit/issues/704))
+
+  Only for an app that has such an `INSERT` in a migration:
+
+  - `gombit db verify --strict`, and a host that reads
+    `requires_confirmation`, now ask for a confirmation of that
+    migration. Review it.
+  - `gombit db lint` flags it as before, and now also an `INSERT OR
+    IGNORE ... DO UPDATE` and a MySQL one without `INTO` or with a
+    modifier such as `LOW_PRIORITY`. It no longer flags an `INSERT` that
+    has such a clause only in a string.
+  - If the migration has a committed `.manifest.json`, `gombit db verify`
+    fails until you write the manifest again with
+    `gombit db verify --write`.
 
 ### Informational
 
