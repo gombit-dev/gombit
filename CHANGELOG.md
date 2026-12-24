@@ -30,7 +30,8 @@ version.
   `frontend/pnpm-workspace.yaml` that approves the script, so `pnpm install`
   works in it too. An existing app that uses pnpm 11 needs that file, or a fix
   to the one a failed install left there, and an app that uses pnpm without a
-  lockfile needs to add one: see the upgrade notes
+  lockfile in `frontend/`, as in a larger pnpm workspace, needs to have one
+  there: see the upgrade notes
   ([#509](https://github.com/gombit-dev/gombit/issues/509)).
 - `gombit db` commands work when the path of the project or of the SQLite
   database has a space, `#`, `%` or any other character that a URL cannot

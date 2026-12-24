@@ -2407,7 +2407,16 @@ releases:
         details: |
           They ran `pnpm` whenever it was on `PATH`. To keep pnpm, run
           `pnpm install` in `frontend/` and commit the `pnpm-lock.yaml` it
-          writes. An app whose `package.json` has something only pnpm reads,
+          writes there.
+
+          Where `frontend/` is a package of a larger pnpm workspace, pnpm writes
+          one lockfile at the workspace root and none in `frontend/`. Set
+          `sharedWorkspaceLockfile: false` in the root `pnpm-workspace.yaml`
+          (with pnpm 9, `shared-workspace-lockfile=false` in the root `.npmrc`)
+          first: the same `pnpm install` then writes
+          `frontend/pnpm-lock.yaml`, and one for each other package.
+
+          An app whose `package.json` has something only pnpm reads,
           such as a `workspace:` or `catalog:` version or `pnpm.overrides`,
           fails to install with npm or gets other versions until then. An app
           with the lockfile still runs `pnpm`, and `pnpm` still runs without it
@@ -2420,8 +2429,12 @@ releases:
         summary: "A new app approves esbuild's build script for pnpm in `frontend/pnpm-workspace.yaml`; in an app scaffolded before, `pnpm install` fails with pnpm 11 until it does too."
         details: |
           Only an app that uses pnpm has to act. pnpm 11 fails with
-          `ERR_PNPM_IGNORED_BUILDS` until the script is approved. If
-          `frontend/pnpm-workspace.yaml` is not there, create it:
+          `ERR_PNPM_IGNORED_BUILDS` until the script is approved. Where
+          `frontend/` is a package of a larger pnpm workspace, add `allowBuilds`
+          as below to the `pnpm-workspace.yaml` at its root, and do not create
+          one in `frontend/`: it would cut `frontend/` off from the other
+          packages. Otherwise, if `frontend/pnpm-workspace.yaml` is not there,
+          create it:
 
           ```yaml
           packages:
