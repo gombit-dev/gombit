@@ -138,48 +138,54 @@ func (s *Service) requireBearer() func(ctx huma.Context, next func(huma.Context)
 // withSession stores the authenticated user and the refresh token row id of
 // the request's session. With bearer, every 401 of the route has the Bearer
 // challenge, also one that its handler returns.
+//
+// The values are set through Huma: its adapter also puts them on the native
+// request, where Gin middleware reads the user (UserFromContext).
 func withSession(ctx huma.Context, user User, refreshID uint, bearer bool) huma.Context {
-	return &sessionCtx{
-		humaContext: ctx,
-		ctx:         context.WithValue(context.WithValue(ctx.Context(), userContextKey{}, user), sessionContextKey{}, refreshID),
-		challenge:   bearer,
+	ctx = huma.WithValue(huma.WithValue(ctx, userContextKey{}, user), sessionContextKey{}, refreshID)
+	if !bearer {
+		return ctx
 	}
+	return &challengeCtx{humaContext: ctx, challenge: true}
 }
 
 // humaContext names the embedded field, whose own name would hide the method
 // Context.
 type humaContext huma.Context
 
-// sessionCtx is the context of a request that passed an authentication gate.
-type sessionCtx struct {
+// challengeCtx is the context of a request that passed the Bearer gate.
+type challengeCtx struct {
 	humaContext
-	ctx       context.Context
-	challenge bool // a 401 still needs the Bearer challenge
+	challenge bool // a 401 still needs the challenge
 }
 
-func (c *sessionCtx) Context() context.Context { return c.ctx }
+// WithContext lets the adapter see the values that later middleware sets too
+// (huma.WithContext).
+func (c *challengeCtx) WithContext(ctx context.Context) huma.Context {
+	return &challengeCtx{humaContext: huma.WithContext(c.humaContext, ctx), challenge: c.challenge}
+}
 
 // Unwrap returns the context below, for an adapter's Unwrap (humagin.Unwrap).
-func (c *sessionCtx) Unwrap() huma.Context { return c.humaContext }
+func (c *challengeCtx) Unwrap() huma.Context { return c.humaContext }
 
-func (c *sessionCtx) SetHeader(name, value string) {
+func (c *challengeCtx) SetHeader(name, value string) {
 	c.sent(name)
 	c.humaContext.SetHeader(name, value)
 }
 
-func (c *sessionCtx) AppendHeader(name, value string) {
+func (c *challengeCtx) AppendHeader(name, value string) {
 	c.sent(name)
 	c.humaContext.AppendHeader(name, value)
 }
 
 // sent leaves the challenge to a handler that sends its own.
-func (c *sessionCtx) sent(header string) {
+func (c *challengeCtx) sent(header string) {
 	if strings.EqualFold(header, "WWW-Authenticate") {
 		c.challenge = false
 	}
 }
 
-func (c *sessionCtx) SetStatus(code int) {
+func (c *challengeCtx) SetStatus(code int) {
 	if c.challenge && code == http.StatusUnauthorized {
 		c.SetHeader("WWW-Authenticate", bearerChallenge)
 	}

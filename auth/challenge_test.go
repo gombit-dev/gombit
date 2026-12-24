@@ -120,3 +120,69 @@ func TestHandler401CarriesTheChallenge(t *testing.T) {
 		}
 	})
 }
+
+// TestGinMiddlewareSeesTheUser: Gin middleware, such as an access log, finds the
+// signed-in user on the request after c.Next(), and a value that a Huma
+// middleware after the gate sets, in both modes.
+func TestGinMiddlewareSeesTheUser(t *testing.T) {
+	type key struct{}
+	db := openSQLite(t)
+	if err := auth.Migrate(db.DB); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []struct {
+		name string
+		gate func(*auth.Service) func(huma.Context, func(huma.Context))
+		send func(*http.Request, string)
+	}{
+		{"bearer", (*auth.Service).RequireBearer,
+			func(req *http.Request, access string) { req.Header.Set("Authorization", "Bearer "+access) }},
+		{"cookie", (*auth.Service).RequireCookieSession,
+			func(req *http.Request, access string) {
+				req.AddCookie(&http.Cookie{Name: auth.AccessCookieName, Value: access}) //nolint:gosec // G124: request Cookie header only carries name/value.
+			}},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			e := newSessionsEnv(t, db, fmt.Sprintf("gin-%s-%d", mode.name, time.Now().UnixNano()), time.Minute, time.Hour)
+			user, pairs := e.user(t, "gin", 1)
+			router := gin.New()
+			ran := false
+			router.Use(func(c *gin.Context) {
+				c.Next()
+				ran = true
+				if u, ok := auth.UserFromContext(c.Request.Context()); !ok || u.ID != user.ID {
+					t.Errorf("Gin middleware: UserFromContext = %d, %v; want %d", u.ID, ok, user.ID)
+				}
+				if v := c.Request.Context().Value(key{}); v != "later" {
+					t.Errorf("Gin middleware: the later middleware's value = %v", v)
+				}
+			})
+			huma.Register(humagin.New(router, huma.DefaultConfig("x", "1.0.0")), huma.Operation{
+				OperationID: "gin", Method: http.MethodGet, Path: "/gin",
+				Middlewares: huma.Middlewares{mode.gate(e.svc),
+					func(ctx huma.Context, next func(huma.Context)) {
+						if u, ok := auth.UserFromContext(humagin.Unwrap(ctx).Request.Context()); !ok || u.ID != user.ID {
+							t.Errorf("behind the gate, on the Gin request: UserFromContext = %d, %v", u.ID, ok)
+						}
+						next(huma.WithValue(ctx, key{}, "later"))
+					}},
+			}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+				if ctx.Value(key{}) != "later" {
+					t.Error("the handler has no value of the later middleware")
+				}
+				return nil, contract.Authentication("no")
+			})
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/gin", nil)
+			mode.send(req, pairs[0].AccessToken)
+			router.ServeHTTP(rec, req)
+			if !ran || rec.Code != http.StatusUnauthorized {
+				t.Fatalf("middleware ran %v, status %d", ran, rec.Code)
+			}
+			// The later middleware's context keeps the challenge.
+			if got := rec.Result().Header.Get("WWW-Authenticate"); (got == bearerChallenge) != (mode.name == "bearer") {
+				t.Errorf("WWW-Authenticate = %q", got)
+			}
+		})
+	}
+}
