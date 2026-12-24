@@ -1,4 +1,4 @@
-# Typed Configuration
+# Configuration
 
 Gombit's runtime packages receive typed configuration through
 `config.Config`. Environment reads belong at this boundary, not in low-level

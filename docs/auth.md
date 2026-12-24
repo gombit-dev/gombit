@@ -1,4 +1,4 @@
-# Bearer JWT auth
+# Authentication and accounts
 
 Gombit's v0.1 API default is **Bearer JWT with refresh rotation** (C3 / D3).
 Cookie/session + CSRF ([M5-3]) is a first-class alternative mode

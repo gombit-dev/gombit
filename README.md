@@ -11,6 +11,11 @@ OpenAPI document, a matching TypeScript client, a React frontend, versioned SQL
 migrations, session auth, and a working admin — then builds the whole thing into
 a single binary.
 
+**[Documentation](https://gombit.dev/guide)** ·
+[Installation](https://gombit.dev/guide/installation) ·
+[Tutorial](https://gombit.dev/guide/tutorial) ·
+[Benchmarks](https://gombit.dev/benchmarks)
+
 ```bash
 go install github.com/gombit-dev/gombit/cmd/gombit@latest
 gombit new tasks --database sqlite --auth cookie --ui mui

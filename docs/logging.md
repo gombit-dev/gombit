@@ -1,7 +1,7 @@
 # Logging
 
-M1-6 introduces the runtime logging surface. Gombit uses Zap for structured
-logs and defaults to stderr JSON output without requiring MongoDB.
+Gombit uses Zap for structured logs and defaults to stderr JSON output without
+requiring MongoDB.
 
 ## Configuration
 

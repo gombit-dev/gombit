@@ -1,7 +1,8 @@
 # Gombit documentation
 
 New here? [Install](installation.md), then work through the
-[tutorial](tutorial.md).
+[tutorial](tutorial.md). The latest release's docs are also at
+[gombit.dev/guide](https://gombit.dev/guide), with search.
 
 ## Getting started
 
