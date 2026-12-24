@@ -79,7 +79,7 @@ registered afterward, including application route groups and their own
 group-scoped middleware. Order is:
 
 ```text
-Recovery
+Recovery (a panic is a D10 500; `http.ErrAbortHandler` cuts the connection)
   -> request context (request ID + W3C trace context, and — when
      GOMBIT_HTTP_REQUEST_TIMEOUT > 0 — the per-handler deadline; #268)
   -> request metrics

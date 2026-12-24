@@ -483,8 +483,8 @@ func TestGenerateRejectsAPackageTheMainCannotImport(t *testing.T) {
 	appDir := scaffoldApp(t)
 	mainBefore := readFile(t, filepath.Join(appDir, "cmd", "gombit", "main.go"))
 	for _, tt := range []struct{ pkg, want string }{
-		{"errors", `already imports "errors"`},
-		{"signal", `already imports "os/signal"`},
+		{"fmt", `already imports "fmt"`},
+		{"context", `already imports "context"`},
 		{"cli", `already imports "github.com/gombit-dev/gombit/cli"`},
 		{"root", "a local root"},
 		{"stop", "a local stop"},

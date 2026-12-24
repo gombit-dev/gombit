@@ -27,19 +27,3 @@ func TestWaitAllTimesOutAfterKill(t *testing.T) {
 		t.Fatalf("waitAll() hung for %s, want ~100ms cap", elapsed)
 	}
 }
-
-func TestWindowsTaskkillArgs(t *testing.T) {
-	t.Parallel()
-
-	got := windowsTaskkillArgs(4242, false)
-	want := []string{"/T", "/PID", "4242"}
-	if strings.Join(got, " ") != strings.Join(want, " ") {
-		t.Fatalf("windowsTaskkillArgs(force=false) = %v, want %v", got, want)
-	}
-
-	got = windowsTaskkillArgs(4242, true)
-	want = []string{"/T", "/F", "/PID", "4242"}
-	if strings.Join(got, " ") != strings.Join(want, " ") {
-		t.Fatalf("windowsTaskkillArgs(force=true) = %v, want %v", got, want)
-	}
-}

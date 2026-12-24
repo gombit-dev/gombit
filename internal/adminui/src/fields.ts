@@ -570,12 +570,11 @@ function valueToForm(field: FieldMeta, raw: unknown): unknown {
     return asFileValue(raw);
   }
   if (field.type === "json") {
-    if (raw === undefined || raw === null || raw === "") {
+    if (raw === undefined || raw === null) {
       return "";
     }
-    if (typeof raw === "string") {
-      return raw;
-    }
+    // The JSON text, which formValuesToBody parses: a string has its quotes
+    // (#697), an empty one included.
     try {
       return JSON.stringify(raw, null, 2);
     } catch {
