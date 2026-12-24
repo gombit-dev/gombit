@@ -33,6 +33,44 @@ version.
   lockfile in `frontend/`, as in a larger pnpm workspace, needs to have one
   there: see the upgrade notes
   ([#509](https://github.com/gombit-dev/gombit/issues/509)).
+- The TypeScript client of an app with a custom `GOMBIT_API_PREFIX` has the
+  right paths when all routes share a first segment. The prefix was guessed
+  from the paths: with only `/svc/auth/...` routes it became `/svc/auth`, and
+  the client had `/api/v1/login` for `/svc/auth/login`. `gombit client
+  generate`, `gombit client check`, `gombit upgrade contract`, `gombit db check
+  --openapi-url` and `gombit dev` now take it from the app's configuration, and
+  large integers in the document are no longer rounded
+  ([#506](https://github.com/gombit-dev/gombit/issues/506)).
+- Production refuses the secrets that this repository's examples publish, as it
+  already did the generated-app placeholders. The JWT secret in the examples'
+  READMEs is 40 characters long, so an app deployed with it signed its access
+  tokens with a key anyone can read, and `gombit doctor` did not report it. The
+  published secrets are refused for `GOMBIT_JWT_SECRET`, `GOMBIT_AUTH_MFA_KEY`
+  and `GOMBIT_STORAGE_URL_SECRET`
+  ([#504](https://github.com/gombit-dev/gombit/issues/504)).
+- `HEAD` works on every path that has a `GET` route, with the status and headers
+  of the `GET` and no body. It was a 405 on `/livez`, `/readyz`, `/metrics`,
+  `/openapi.json`, and every API and app route, so health checks and uptime
+  monitors that probe with `HEAD` saw a healthy app as down. The `Allow` header
+  of a 405 lists `HEAD` next to `GET`
+  ([#502](https://github.com/gombit-dev/gombit/issues/502)).
+- The Redis jobs driver takes a `Unique` or `UniqueFor` time, a `LockFor` or a
+  `KeepFor` below one millisecond, as the memory driver does. It sent Redis a
+  `0`, and the dispatch, or every attempt of the job, failed with
+  `ERR invalid expire time`. A part of a millisecond is now rounded up
+  ([#498](https://github.com/gombit-dev/gombit/issues/498)).
+- A worker that is told to stop while it reserves a job hands it back without
+  using one of its attempts. The attempt was counted although the handler never
+  ran, so deploys could use up `MaxAttempts` of a waiting job
+  ([#495](https://github.com/gombit-dev/gombit/issues/495)).
+- A jobs worker inside the web process (`framework.RunWorker` next to
+  `RunContext`) no longer takes the app down with it. The start hooks ran twice,
+  and when the worker stopped it ran the stop hooks and closed the app's job
+  queue and cache while the server was still serving. The hooks now run once,
+  and the worker's return leaves the app open. When the web process stops, it
+  stops the worker, gives its jobs `GOMBIT_SHUTDOWN_TIMEOUT` to finish, as it
+  does requests, and then runs the stop hooks
+  ([#492](https://github.com/gombit-dev/gombit/issues/492)).
 - `gombit db` commands work when the path of the project or of the SQLite
   database has a space, `#`, `%` or any other character that a URL cannot
   have. Atlas got the path as it was, and failed or used another one: `/apps/c`

@@ -1934,6 +1934,94 @@ releases:
   - version: unreleased
     changes:
 
+      - id: client-prefix-from-config
+        kind: manual
+        breaking: true
+        area: cli
+        summary: "The commands that generate the TypeScript client take the API prefix from `GOMBIT_API_PREFIX`; set it in CI too if the app has a custom one."
+        details: |
+          This is about `gombit client generate`, `gombit client check`,
+          `gombit upgrade contract` and `gombit db check --openapi-url`. They
+          read the variable from the environment or the app's `.env`, and used
+          to guess the prefix from the paths of the OpenAPI document. An app
+          with the default prefix, `/api/v1`, has nothing to do.
+
+          With a custom prefix, a CI job that runs one of them without `.env`
+          reports the client as stale until the job sets the variable.
+          Regenerate the client once: an app whose routes all shared a first
+          segment, or that has routes outside the prefix, gets other path keys.
+
+          Go code that calls `client.Generate` or `client.CheckDrift` passes the
+          prefix in the new `APIPrefix` field.
+        refs: [506]
+
+      - id: published-secrets-in-production
+        kind: manual
+        breaking: true
+        area: security
+        summary: "An app with `GOMBIT_ENV=production` does not start with a secret copied from Gombit's examples; generate a new one."
+        details: |
+          This is about `dev-only-example-jwt-secret-not-for-prod` and
+          `dev-only-storage-example-url-signing-secret`, as
+          `GOMBIT_JWT_SECRET`, `GOMBIT_AUTH_MFA_KEY` or
+          `GOMBIT_STORAGE_URL_SECRET`. Anyone can read them, so anyone could
+          sign an access token for any user of such an app. Set a random value
+          (`openssl rand -hex 32`) before you upgrade.
+
+          With a new JWT secret, access tokens and storage URLs signed before
+          are refused. Enrolled authenticators and recovery codes stop working
+          too when `GOMBIT_AUTH_MFA_KEY` was one of these values, or is not set
+          (its keys then come from the JWT secret): reset the MFA of those users
+          so that they enroll again.
+        config:
+          - {var: GOMBIT_JWT_SECRET, change: refused, environment: production}
+          - {var: GOMBIT_AUTH_MFA_KEY, change: refused, environment: production}
+          - {var: GOMBIT_STORAGE_URL_SECRET, change: refused, environment: production}
+        refs: [504]
+
+      - id: head-on-get-routes
+        kind: manual
+        area: behavior
+        summary: "`HEAD` on a path with a `GET` route answers with the status and headers of the `GET`, not a 405."
+        details: |
+          The `GET` route's middleware and handler run for the `HEAD`, and see
+          `HEAD` as the request method. Look for raw Gin handlers registered for
+          both `GET` and another method that treat everything that is not a
+          `GET` as the write, and make them test for the write's method
+          (`POST`). Otherwise a `HEAD` runs the write, and in cookie mode it
+          does so without a CSRF token, because `HEAD` is a safe method.
+
+          Nothing else has to change. A route the app registered for `HEAD`
+          works as before, and so does an app with its own router
+          (`framework.WithRouter`).
+        refs: [502]
+
+      - id: redis-claims-under-a-millisecond
+        kind: informational
+        area: behavior
+        summary: "The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails."
+        refs: [498]
+
+      - id: handed-back-job-keeps-its-attempts
+        kind: informational
+        area: behavior
+        summary: "A job that a stopping worker reserved but did not start goes back to its queue without using one of its attempts."
+        refs: [495]
+
+      - id: worker-in-the-web-process
+        kind: informational
+        area: behavior
+        summary: "A worker that `framework.RunWorker` runs next to `RunContext` shares the app with it: the start and stop hooks run once, and the app stays open when the worker returns."
+        details: |
+          The worker used to run the start hooks again, and to run the stop
+          hooks and close the job queue and the cache when it stopped, with the
+          server still serving. When the web process stops, `RunContext` now
+          stops the worker too, even if the worker's own context is not done,
+          and waits for its jobs, up to `GOMBIT_SHUTDOWN_TIMEOUT`, before the
+          stop hooks. An app that waited for its worker in a stop hook, or
+          guarded its hooks against running twice, still works.
+        refs: [492]
+
       - id: special-characters-in-paths
         kind: informational
         area: cli

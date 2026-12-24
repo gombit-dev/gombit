@@ -76,7 +76,7 @@ func xssMiddleware(exemptPaths ...string) gin.HandlerFunc {
 			return
 		}
 		switch c.Request.Method {
-		case http.MethodGet:
+		case http.MethodGet, http.MethodHead: // a HEAD runs the GET route's handler (headAsGet)
 			sanitizeQuery(c)
 		case http.MethodPost, http.MethodPut, http.MethodPatch:
 			sanitizeJSONBody(c)

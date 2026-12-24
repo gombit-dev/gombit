@@ -808,7 +808,7 @@ Prints a status table. A `FAIL` row exits non-zero.
 | `redis` | ping when `GOMBIT_CACHE_DRIVER=redis` (timeout-bounded) |
 | `migrations` | pending Atlas SQL in `--dir` (**warn**); skip if the directory is absent |
 | `http` | `GOMBIT_HTTP_ADDR` parses; **warn** if the port is in use |
-| `insecure` | production `/docs`, unwritable SQLite path, production JWT secret shorter than 32 characters or equal to the generated-app development placeholder |
+| `insecure` | production `/docs`, unwritable SQLite path, production JWT secret shorter than 32 characters or equal to one that Gombit publishes (the generated-app development placeholder, the secret of the examples) |
 
 Network checks use a short timeout so CI cannot hang. Doctor does not start
 Postgres/Redis containers; an invalid driver, broken `config.Load()`, or an

@@ -72,7 +72,8 @@ path keys** from the generated placeholder client (D8 default `/api/v1`)
 (`rewriteAPIRequest` in `src/api/apiPrefix.ts`). Changing `.env` and
 restarting does **not** require regenerating frontend **page** source.
 `gombit client generate` / `gombit dev` rewrite live Huma paths in a
-temporary spec copy to `/api/v1` before `openapi-typescript`, so
+temporary spec copy from `GOMBIT_API_PREFIX` to `/api/v1` before
+`openapi-typescript` ([client.md](client.md#generate)), so
 `schema.ts` keys stay `/api/v1/...` and `tsc` still accepts the
 scaffolded calls. The committed `openapi.json` keeps the live prefix
 (contract-drift compares that document). Cookie-mode CSRF/refresh

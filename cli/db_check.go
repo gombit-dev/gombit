@@ -456,9 +456,14 @@ func checkClient(ctx context.Context, o checkOptions) checkLayer {
 		l.Status, l.Detail = layerError, oneLine(err.Error())
 		return l
 	}
+	apiPrefix, err := clientAPIPrefix(o.dir.WorkDir)
+	if err != nil {
+		l.Status, l.Detail = layerError, oneLine(err.Error())
+		return l
+	}
 	var out bytes.Buffer
 	err = checkClientDrift(ctx, client.DriftOptions{
-		WorkDir: o.dir.WorkDir, SpecPath: client.DefaultSpecPath, OutDir: client.DefaultOutDir,
+		WorkDir: o.dir.WorkDir, SpecPath: client.DefaultSpecPath, OutDir: client.DefaultOutDir, APIPrefix: apiPrefix,
 		SpecBytes: spec, Stdout: &out, Stderr: &out,
 	})
 	switch {
