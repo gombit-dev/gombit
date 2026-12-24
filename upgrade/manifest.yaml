@@ -2539,3 +2539,9 @@ releases:
           `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
           To use npm instead, delete both files and `frontend/node_modules`.
         refs: [509]
+
+      - id: upload-largest-max-bytes
+        kind: informational
+        area: behavior
+        summary: "`upload.Receive` works with the largest `Policy.MaxBytes` that `Policy.Validate` accepts; it panicked."
+        refs: [687]

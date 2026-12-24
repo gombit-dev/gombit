@@ -22,6 +22,9 @@ version.
 
 ### Fixed
 
+- `upload.Receive` no longer panics when `Policy.MaxBytes` is the largest value
+  `Policy.Validate` accepts, `math.MaxInt64 - upload.MaxFormBytes`
+  ([#687](https://github.com/gombit-dev/gombit/issues/687)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is
