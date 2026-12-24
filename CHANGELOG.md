@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- A migration directory that does not exist is an error that names it. With a
+  typo in `--dir`, or from the wrong working directory, `gombit db migrate`
+  printed `No pending migrations.` and exited 0, and `gombit db verify --strict`
+  and `gombit db lint` passed. See the upgrade notes
+  ([#705](https://github.com/gombit-dev/gombit/issues/705)).
 - Old `refresh_tokens` rows are deleted. Every sign-in and refresh wrote a row
   that nothing removed, so the table grew without bound and kept the device
   details of sessions long over. A row now goes 7 days after its token expired:

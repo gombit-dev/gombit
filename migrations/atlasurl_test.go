@@ -271,6 +271,9 @@ func TestAtlasURLReadsDSNsAsTheDriverDoes(t *testing.T) {
 func TestUnreadableDSNIsNotPrinted(t *testing.T) {
 	const pg, my = config.DatabaseDriverPostgres, config.DatabaseDriverMySQL
 	workDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(workDir, "migrations"), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(workDir, "seeds"), 0o750); err != nil {
 		t.Fatal(err)
 	}

@@ -411,6 +411,20 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   fails with `database is locked`, and so do the refreshes of the
   running app.
 
+- **Breaking.** The `gombit db` commands fail when the migration directory does not exist, instead of treating it as an empty one. (`missing-migration-directory`, cli, [#705](https://github.com/gombit-dev/gombit/issues/705))
+
+  `migrate`, `rollback`, `reset`, `lint`, `repair`, `verify` and `check`
+  used to pass. If a deploy or a CI job now fails with `the migration
+  directory ... does not exist`, it did not apply or check anything
+  before: correct its `--dir` or its working directory, or copy
+  `database/migrations` into the image it runs in. An app that has no
+  migration yet needs the directory in the repository, for example with
+  a `.gitkeep` file in it. `makemigrations` still creates it.
+
+  Code that calls `migrations.ListMigrationFiles` or
+  `migrations.ListMigrationFilesWithSkipped` gets an error that wraps
+  `os.ErrNotExist`, where it got an empty list.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))

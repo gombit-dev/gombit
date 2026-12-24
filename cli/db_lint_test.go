@@ -127,3 +127,29 @@ func TestRepairRefusesUnrecognizedFiles(t *testing.T) {
 		t.Fatalf("atlas.sum = %q, %v, want it as it was", sum, err)
 	}
 }
+
+// TestMissingMigrationDirIsAnError is issue #705: a gate must not pass because
+// of a typo in --dir.
+func TestMissingMigrationDirIsAnError(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "migration")
+	run := func(cmd *cobra.Command, args ...string) error {
+		cmd.SetArgs(append(args, "--dir", missing))
+		return cmd.ExecuteContext(context.Background())
+	}
+	t.Setenv("GOMBIT_DATABASE_DRIVER", "sqlite")
+	for _, args := range [][]string{{"verify"}, {"verify", "--strict"}, {"verify", "--write"}, {"lint"}, {"lint", "--json"}, {"repair"}} {
+		var out bytes.Buffer
+		var cmd *cobra.Command
+		switch args[0] {
+		case "verify":
+			cmd = newVerifyCommand(&out, &out)
+		case "lint":
+			cmd = newLintCommand(&out, &out)
+		case "repair":
+			cmd = newRepairCommand(&out, &out)
+		}
+		if err := run(cmd, args[1:]...); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), missing) || out.Len() > 0 {
+			t.Errorf("gombit db %s = %v, output = %q, want the missing directory", strings.Join(args, " "), err, out.String())
+		}
+	}
+}

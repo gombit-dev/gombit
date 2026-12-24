@@ -25,6 +25,10 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 	if err != nil {
 		return err
 	}
+	files, unrecognized, err := ListMigrationFilesWithSkipped(migrationDir)
+	if err != nil {
+		return err
+	}
 	atlasURL, err := AtlasURL(opts.Database)
 	if err != nil {
 		return err
@@ -40,10 +44,6 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		return err
 	}
 
-	files, unrecognized, err := ListMigrationFilesWithSkipped(migrationDir)
-	if err != nil {
-		return err
-	}
 	if len(unrecognized) > 0 {
 		_, _ = fmt.Fprintf(opts.Stderr, "warning: %v\n", &UnrecognizedFilesError{Files: unrecognized})
 	}

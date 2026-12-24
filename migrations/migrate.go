@@ -106,6 +106,12 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 	if err != nil {
 		return err
 	}
+	// Before the database: that would create framework_migrations, and a SQLite
+	// file, for a directory that is not there.
+	files, err := ListMigrationFiles(migrationDir)
+	if err != nil {
+		return err
+	}
 	atlasURL, err := AtlasURL(opts.Database)
 	if err != nil {
 		return err
@@ -118,11 +124,6 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 	defer func() { _ = db.Close() }()
 
 	if err := ensureRevisionsTable(db.DB); err != nil {
-		return err
-	}
-
-	files, err := ListMigrationFiles(migrationDir)
-	if err != nil {
 		return err
 	}
 
