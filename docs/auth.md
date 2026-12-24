@@ -895,9 +895,8 @@ recently refreshed first:
 What a session stores about its device is exactly those three values, on
 each of its `refresh_tokens` rows (columns `user_agent`, `client_address`,
 `location`; the login writes them, each rotation copies them to the row it
-writes). They live as long as the rows do: nothing prunes revoked and
-expired rows yet, so today they outlive the session; the retention policy
-for `refresh_tokens` (#578) will bound them with the rows. Changing
+writes). They live as long as the rows do
+([Old refresh tokens](#old-refresh-tokens)). Changing
 `GOMBIT_AUTH_SESSION_CLIENT_ADDRESS` applies to sessions that sign in after
 the change; the rows already written keep what they stored. The security
 audit trail is separate: its events record the request's full client
@@ -976,7 +975,35 @@ The `auth.Service` methods `ListSessions`, `RevokeSession`, and
 action that signs a user out everywhere). They do not check the caller's own
 session; the routes check the request's, as above. Revoking "the others" is
 not exported: it needs the request's current session, which only the HTTP
-handlers know. Revoked and expired refresh rows are kept; nothing prunes them yet.
+handlers know.
+
+### Old refresh tokens
+
+Each sign-in and each refresh writes a row to `refresh_tokens`, and later ones
+delete it: a row goes 7 days after its token expired. Until the token expires,
+the row stays even if it is revoked or rotated, because presenting that token
+again is what tells of a stolen one, and a logout with it ends the session. A
+row also stays while the row it replaced does. The time is not configurable.
+
+Every sign-in and every refresh deletes the old rows of its own user, at most
+100 at a time, so an app has nothing to set up for the table to stay in
+proportion to its active users. What that leaves are the last rows of users who
+do not come back, with the device details above. To delete those too, call
+`auth.Service.PruneRefreshTokens` now and then, once a day for example, from a
+command that a scheduler runs:
+
+```go
+svc, err := auth.NewService(db.DB, cfg)
+if err != nil {
+    return err
+}
+defer svc.Close(ctx)
+deleted, err := svc.PruneRefreshTokens(ctx)
+```
+
+It covers every user, deleted ones included, and returns how many rows it
+deleted. It works in short transactions, one user at a time, so it can run
+beside the app and in several processes at once.
 
 `User.IsSuperuser` bypasses all permission checks.
 `gombit createsuperuser` is the only built-in path that sets it;

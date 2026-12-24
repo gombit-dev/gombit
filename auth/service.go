@@ -414,7 +414,11 @@ func (s *Service) startSessionWith(ctx context.Context, user User, det string) (
 				return errMFARequired
 			}
 		}
-		pair, err = s.issueTokens(tx, locked, s.now(), "", device)
+		now := s.now()
+		if pair, err = s.issueTokens(tx, locked, now, "", device); err != nil {
+			return err
+		}
+		_, err = pruneRefreshTokensTx(tx, locked.ID, now, pruneWithSession)
 		return err
 	})
 	if errors.Is(err, errLoginPasswordChanged) {
@@ -743,6 +747,9 @@ func (s *Service) rotateRefreshOnce(ctx context.Context, raw, hash string) (Toke
 			return err
 		}
 		if err := tx.Model(&RefreshToken{}).Where("id = ?", row.ID).Update("replaced_by", replacement.ID).Error; err != nil {
+			return err
+		}
+		if _, err := pruneRefreshTokensTx(tx, row.UserID, now, pruneWithSession); err != nil {
 			return err
 		}
 		pair = issued
