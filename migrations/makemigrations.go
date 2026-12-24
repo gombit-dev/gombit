@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/procgroup"
 )
 
 const (
@@ -307,11 +308,11 @@ func validateModel(model Model) error {
 
 func (execRunner) Run(ctx context.Context, dir string, name string, args []string, stdout io.Writer, stderr io.Writer) error {
 	// #nosec G204,G702 -- migrations intentionally executes the configured Atlas CLI binary.
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	return cmd.Run()
+	return procgroup.Run(ctx, cmd)
 }
 
 func atlasHCL(schemaPath string, migrationDir string, dev string) string {
