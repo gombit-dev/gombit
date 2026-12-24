@@ -303,6 +303,19 @@ describe("edit round trip (issue #454)", () => {
     expect(body).toEqual({ name: "renamed" });
   });
 
+  it("shows a JSON string with its quotes and saves it as a string", () => {
+    const doc = [f("doc", "json")];
+    for (const stored of ['"hello"', '"42"', '"{\\"a\\":1}"', '""', '"null"', "42", "true", '{"a":1}', "[1]"]) {
+      const value = JSON.parse(stored) as unknown;
+      const loaded = rowToFormValues({ doc: value }, doc);
+      expect(JSON.parse(String(loaded.doc))).toEqual(value);
+      const { body, jsonErrors } = editBody({ doc: `${String(loaded.doc)} ` }, loaded, { fields: doc });
+      expect(jsonErrors).toEqual({});
+      expect(body).toEqual({ doc: value });
+    }
+    expect(rowToFormValues({ doc: null }, doc)).toEqual({ doc: "" });
+  });
+
   it("sends nothing for an unchanged save", () => {
     const loaded = rowToFormValues(row, fields);
     const only = changedFieldNames({ ...loaded }, loaded, fields);

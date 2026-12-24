@@ -16,6 +16,30 @@ application module.
 go run ./cmd/gombit --help
 ```
 
+## Interrupting a command
+
+A command that SIGINT, SIGTERM or SIGHUP stops before it has finished prints
+that it was interrupted and exits with 128 plus the signal's number: 130 for
+SIGINT (Ctrl+C), 143 for SIGTERM, 129 for SIGHUP. So
+`gombit build --embed && ./deploy.sh` does not deploy after a canceled build.
+`gombit dev` and `gombit worker` run until a signal stops them, and exit 0 then.
+
+The programs a command runs, such as npm, Atlas and the go command, are stopped
+with everything they started. They get a few seconds to stop before they are
+killed. They run without the terminal, so git or ssh cannot ask for a password:
+a private dependency needs credentials that work without a prompt, such as an SSH
+agent, a git credential helper or a token in `.npmrc`.
+
+In an app, `cmd/gombit/main.go` takes the signals from `cli.SignalContext` and
+the exit status from `cli.ExitCode`. An app-owned command gets the canceled
+context in `cmd.Context()`. Return its error when the work was not finished, and
+`nil` from a command that runs until it is stopped.
+
+SIGHUP cancels that context too. A command that catches SIGHUP itself, to reload
+for example, takes the context it runs with from the signals that should stop
+it: `signal.NotifyContext(context.WithoutCancel(cmd.Context()), os.Interrupt,
+syscall.SIGTERM)`.
+
 ## Command families
 
 | Family | Role | Milestone |
@@ -180,7 +204,8 @@ explicitly (no reflection), and `framework.Run`. The placeholder embed has
 no `index.html`, so `go run ./cmd/server` after `gombit new` does not
 install SPA fallback. See [build.md](build.md) for `gombit build --embed`.
 `cmd/gombit/main.go` calls `cli.NewRoot`, `product.RegisterCommands(root)`,
-and `cli.ExecuteRoot`. Public product routes are Huma-typed under `/api/v1`.
+and `cli.ExecuteRoot` (see [Interrupting a command](#interrupting-a-command)
+for its signals and exit status). Public product routes are Huma-typed under `/api/v1`.
 There is no generated `service.go` or `repo.go` until
 `gombit make resource --service` / `--repo`.
 

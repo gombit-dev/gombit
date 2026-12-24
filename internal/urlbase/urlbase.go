@@ -10,6 +10,7 @@ package urlbase
 
 import (
 	"net/url"
+	"path"
 	"strings"
 	"unicode/utf8"
 )
@@ -135,8 +136,10 @@ func isPrefixSegment(segment string) bool {
 // ("https://files.example.com/_storage"), without a query, fragment,
 // credentials, or trailing '/', whose path is plain (no percent-escapes:
 // the path is matched against requests as decoded, so it must be the same
-// written either way). It returns the path, or why base is not one.
-func Base(base string) (path, problem string) {
+// written either way; no '.', '..' or empty segment, which Gin's router and
+// HTTP clients collapse, so the path served and the one in the links would
+// differ). It returns the path, or why base is not one.
+func Base(base string) (urlPath, problem string) {
 	u, problem := parse(base)
 	switch {
 	case problem != "":
@@ -145,6 +148,8 @@ func Base(base string) (path, problem string) {
 		return "", "a relative URL must be a path starting with '/'"
 	case u.Path == "" || u.EscapedPath() != u.Path:
 		return "", "needs a plain path to serve under, such as /_storage (no percent-escapes)"
+	case path.Clean(u.Path) != u.Path:
+		return "", "its path must not have a '.', '..' or empty segment"
 	}
 	return u.Path, ""
 }
