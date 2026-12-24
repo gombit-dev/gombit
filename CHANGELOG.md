@@ -10,6 +10,14 @@ version.
 
 ## [Unreleased]
 
+### Fixed
+
+- A new app's frontend reads `VITE_API_URL` from the root `.env`, where
+  `gombit new` writes it. Vite only read `frontend/.env`, so a split deploy
+  configured as the comment says still called its own origin. An existing app
+  needs a line in `frontend/vite.config.ts`: see the upgrade notes
+  ([#739](https://github.com/gombit-dev/gombit/issues/739)).
+
 ## [0.11.0] — 2026-12-24
 
 ### Changed
