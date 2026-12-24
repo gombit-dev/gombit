@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- `gombit make resource` refuses a resource whose table is another model's
+  many-to-many join table (`CarTag` next to `Car` with
+  `tags:many_to_many:Tag`), and a `many_to_many` field whose join table is
+  taken. It wrote the resource, and then its migration and every later one
+  failed ([#729](https://github.com/gombit-dev/gombit/issues/729)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,

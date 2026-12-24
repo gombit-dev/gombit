@@ -430,6 +430,9 @@ refused too: `User`, `Group`, `Permission` and `RefreshToken` (auth's
 `many_to_many` field that maps to another of the framework's tables (auth's
 join tables, `storage_claims`, the migration bookkeeping). For data about a
 user, give the resource its own name (`Profile`, `Member`). A name whose
+table is the join table of one of the app's models is refused as well
+(`CarTag` next to `Car` with `tags:many_to_many:Tag`: both are `car_tags`),
+and so is a `many_to_many` field whose join table another model has. A name whose
 package `cmd/server/main.go` or `internal/platform/database.go` cannot import
 is refused before anything is written: one the file already imports (`Log`,
 `Context`, `Auth`), one a local variable hides (`App`, `Db`), or a predeclared

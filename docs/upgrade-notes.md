@@ -598,6 +598,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
 
+- `gombit make resource` refuses a resource or a `many_to_many` field whose table is already a join table of another model, or the other way round, before it writes anything. (`make-resource-join-table-conflict`, cli, [#729](https://github.com/gombit-dev/gombit/issues/729))
+
 ## v0.10.1
 
 ### Informational
