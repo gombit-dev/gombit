@@ -16,7 +16,15 @@ import (
 //	mail := &authtest.Mailer{}
 //	app, _ := framework.New(framework.WithAuthMailer(mail), ...)
 //	// register ada@example.com, then:
-//	token := mail.Last("ada@example.com").Token
+//	msg, ok := mail.Last("ada@example.com")
+//	if !ok || msg.Kind != auth.MessageVerifyEmail {
+//		t.Fatalf("last message = %+v", msg)
+//	}
+//	// POST msg.Token to /api/v1/auth/verify-email
+//
+// Check the message's Kind: an address may have been sent another one since,
+// with a token for something else. A password reset sends its message in the
+// background, so a test may have to wait for it.
 type Mailer struct {
 	mu   sync.Mutex
 	sent []auth.Message

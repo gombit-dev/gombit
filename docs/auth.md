@@ -182,7 +182,10 @@ them:
 mail := &authtest.Mailer{}
 app, _ := framework.New(framework.WithAuthMailer(mail) /* ... */)
 // register ada@example.com, then:
-msg, _ := mail.Last("ada@example.com")
+msg, ok := mail.Last("ada@example.com")
+if !ok || msg.Kind != auth.MessageVerifyEmail {
+    t.Fatalf("last message = %+v", msg)
+}
 // POST msg.Token to /api/v1/auth/verify-email
 ```
 
