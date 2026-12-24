@@ -2,6 +2,7 @@ package resourcegen
 
 import (
 	"database/sql"
+	"encoding"
 	"fmt"
 	"reflect"
 	"sort"
@@ -240,6 +241,13 @@ var (
 	durationType  = reflect.TypeOf(types.Duration{})
 	uuidType      = reflect.TypeOf(uuid.UUID{})
 )
+
+// isUUID reports whether t is a UUID of any library: gofrs/uuid's is google's
+// under another path. Only its form in JSON counts, a string.
+func isUUID(t reflect.Type) bool {
+	return t.Name() == "UUID" && t.Kind() == reflect.Array && t.Len() == 16 && t.Elem().Kind() == reflect.Uint8 &&
+		t.Implements(reflect.TypeFor[encoding.TextMarshaler]())
+}
 
 func indirectType(t reflect.Type) reflect.Type {
 	for t.Kind() == reflect.Pointer {
@@ -580,15 +588,15 @@ func (f modelField) rejectsEmpty() bool {
 // before the nullable tag, so a tag cannot punch a null hole through that schema.
 func (f modelField) schemaAttr() string {
 	var attr string
-	switch f.Type {
-	case uuidType:
+	switch {
+	case isUUID(f.Type):
 		attr = ` format:"uuid"`
-	case dateType:
+	case f.Type == dateType:
 		attr = ` format:"date"`
-	case timeOfDayType:
+	case f.Type == timeOfDayType:
 		// format "time" rejects HH:MM. The pattern is the grammar the type parses.
 		attr = ` pattern:"` + types.TimeOfDayPattern + `"`
-	case durationType:
+	case f.Type == durationType:
 		attr = ` format:"duration"`
 	default:
 		return ""

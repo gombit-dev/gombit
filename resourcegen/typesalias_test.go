@@ -18,6 +18,7 @@ type aliasedTypes struct {
 	Opens *types.TimeOfDay `validate:"default=09:00:00"`
 	Span  types.Duration   `validate:"default=1h"`
 	Token uuid.UUID        `gombit:"read,write,filterable"`
+	Other *apptypes.UUID   `gorm:"type:char(36)"`
 }
 
 const aliasedTypesModel = `
@@ -37,6 +38,7 @@ type aliasedTypes struct {
 	Opens *types.TimeOfDay
 	Span  types.Duration
 	Token uuid.UUID
+	Other *apptypes.UUID
 }
 `
 
@@ -58,6 +60,7 @@ func TestGeneratedCodeDoesNotDependOnImportAliases(t *testing.T) {
 				`json:"opens,omitempty" pattern:"` + types.TimeOfDayPattern + `" nullable:"true" doc:"Opens"`,
 				`json:"span,omitempty" format:"duration" nullable:"true" doc:"Span"`,
 				`json:"token" format:"uuid" doc:"Token"`,
+				`json:"other" format:"uuid" nullable:"true" doc:"Other"`,
 				`json:"day" doc:"Day"`,
 			} {
 				if !strings.Contains(dto, want) {

@@ -451,7 +451,7 @@ func columnsOf(fs []modelField) []string {
 // unsigned→FilterUint, bool→FilterBool, uuid→FilterUUID, otherwise string).
 // FilterUUID parses with uuid.Parse and binds the canonical lowercase text.
 func filterKindExpr(f modelField) string {
-	if f.Type == uuidType {
+	if isUUID(f.Type) {
 		return "database.FilterUUID"
 	}
 	switch f.Kind {
