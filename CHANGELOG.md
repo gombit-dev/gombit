@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
+  Redis cache driver is applied at most once. When the connection was lost after
+  Redis ran the command and before its reply, the client sent it again, and the
+  call counted twice; the sign-in throttle's counters are among those. The call
+  now returns the error
+  ([#700](https://github.com/gombit-dev/gombit/issues/700)).
 - On the Redis cache driver, `cache.IncrementTTL` and `cache.DecrementExisting`
   return the value the counter holds over the whole `int64` range, as the memory
   driver does. Above 2^53 they returned a rounded one, and a counter at the

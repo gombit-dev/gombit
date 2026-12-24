@@ -2596,6 +2596,15 @@ releases:
           To use npm instead, delete both files and `frontend/node_modules`.
         refs: [509]
 
+      - id: redis-counter-sent-once
+        kind: informational
+        area: behavior
+        summary: "On the Redis cache driver, `Increment`, `cache.IncrementTTL` and `cache.DecrementExisting` return an error when the connection is lost before the reply; the client sent the command again, which could count twice."
+        details: |
+          The counter may or may not have the change when a call returns such an
+          error. `Get`, `Set` and `Delete` are still retried.
+        refs: [700]
+
       - id: redis-counter-exact-value
         kind: informational
         area: behavior
