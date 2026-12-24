@@ -520,6 +520,14 @@ func TestBaseRuleIsShared(t *testing.T) {
 		"/_storage?x=1":                       false,
 		"/_storage?":                          false,
 		"/_storage#top":                       false,
+		"/files/../_storage":                  false, // clients and Gin collapse these (#688)
+		"/_storage/.":                         false,
+		"/_storage/..":                        false,
+		"/a//b":                               false,
+		"https://files.example.com/a/../b":    false,
+		"https://files.example.com//b":        false,
+		"/.storage":                           true, // a name, not a dot segment
+		"/a..b/...":                           true,
 	} {
 		_, newErr := presign.New(presign.Config{Base: base, Secret: secret})
 		cfg := config.Default()

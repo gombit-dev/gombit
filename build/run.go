@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/gombit-dev/gombit/internal/procgroup"
 )
 
 const (
@@ -172,30 +173,10 @@ func runCommand(ctx context.Context, opts Options, dir, path string, args []stri
 	cmd.Dir = dir
 	cmd.Stdout = opts.Stdout
 	cmd.Stderr = opts.Stderr
-	if err := runCmdContext(ctx, cmd); err != nil {
+	if err := procgroup.Run(ctx, cmd); err != nil {
 		return err
 	}
 	return nil
-}
-
-func runCmdContext(ctx context.Context, cmd *exec.Cmd) error {
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	done := make(chan error, 1)
-	go func() {
-		done <- cmd.Wait()
-	}()
-	select {
-	case <-ctx.Done():
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		<-done
-		return ctx.Err()
-	case err := <-done:
-		return err
-	}
 }
 
 func displayRel(workDir, full string) string {

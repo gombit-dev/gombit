@@ -165,9 +165,9 @@ a signed URL carries them.
 
 **Local and memory.** `framework.New` mounts `GET` and `HEAD` at
 `GOMBIT_STORAGE_LOCAL_URL`. That is a plain path (`/_storage`, without
-percent-escapes), or an absolute http(s) URL with one, when the files are
-served from another address. `gombit config` and the driver check it with the
-same rule. Its behavior:
+percent-escapes and without `.`, `..` or empty segments), or an absolute
+http(s) URL with one, when the files are served from another address.
+`gombit config` and the driver check it with the same rule. Its behavior:
 
 - A public key is served to anyone without a signature. A request that does
   carry one (an `expires` or `signature` parameter) is checked like any signed
