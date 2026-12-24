@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- `claims.Sweep(ctx, grace)` keeps a stored file that no record has taken yet for
+  `grace` on every driver. On S3 a file from `upload.Save` or `upload.Receive`,
+  and on every driver a direct upload that was confirmed, was deleted after
+  `Policy.UploadTimeout` (an hour by default), however long `grace` was, and
+  the record that then named it was refused
+  ([#689](https://github.com/gombit-dev/gombit/issues/689)).
 - `GOMBIT_STORAGE_LOCAL_URL` with a `.`, `..` or empty segment in its path, such
   as `/files/../_storage` or `/a//b`, is refused. It was accepted, but every
   storage URL answered 404, and `/x/../api/v1/files` got past the check that

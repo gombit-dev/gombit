@@ -544,6 +544,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   before, `gombit client generate` against the right server writes it
   again.
 
+- `claims.Sweep(ctx, grace)` keeps a stored file that no record has taken for `grace` on S3 too, and keeps a confirmed direct upload as long; both were deleted after `Policy.UploadTimeout` (an hour by default). (`sweep-grace-for-promoted-uploads`, behavior, [#689](https://github.com/gombit-dev/gombit/issues/689))
+
 - `upload.Receive` works with the largest `Policy.MaxBytes` that `Policy.Validate` accepts; it panicked. (`upload-largest-max-bytes`, behavior, [#687](https://github.com/gombit-dev/gombit/issues/687))
 
 ## v0.10.1

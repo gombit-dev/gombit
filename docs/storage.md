@@ -306,9 +306,10 @@ A claim that is `pending` or `deleting` is not the record's to release:
 
 **Abandoned uploads.** Some uploads are never recorded: a direct upload
 granted but never confirmed, or a crash between storing a file and writing
-its record. Their claims stay `pending`. Run `cl.Sweep(ctx, grace)`
-periodically, as a job. It abandons every `pending` claim older than
-`grace` and finishes every `deleting` one. Set `grace` longer than an
+its record. Their claims stay `pending`, or `promoting` where the file was
+copied to its key (below). Run `cl.Sweep(ctx, grace)` periodically, as a job.
+It abandons every such claim older than `grace`, counted from when the key was
+claimed, and finishes every `deleting` one. Set `grace` longer than an
 upload can take to be recorded: more than `Policy.GrantExpiry` plus the
 confirmation, for direct uploads (the example uses twice
 `upload.DefaultGrantExpiry`).
@@ -384,8 +385,10 @@ though: a part still being processed can land after the last fence. Such a
 part is never an object (it cannot be read or published), only storage
 billed to an aborted upload; a bucket lifecycle rule aborting incomplete
 multipart uploads after a day reclaims it, and is recommended on S3. A
-fence that fails keeps the claim for the next sweep. A sweep abandons a `promoting` claim only once the
-promotion's lease (`Policy.UploadTimeout`) has ended. With the local and
+fence that fails keeps the claim for the next sweep. A claim stays `promoting`
+once its copy is done, until a record takes it. A sweep abandons it when it is
+older than `grace`, like a `pending` one, but not before the promotion's lease
+(`Policy.UploadTimeout`) has ended. With the local and
 memory drivers the copy runs in the application process and publishes
 nothing after its call returns.
 
