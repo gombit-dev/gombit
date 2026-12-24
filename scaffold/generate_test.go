@@ -1562,3 +1562,29 @@ func TestStarterProductHardDeletes(t *testing.T) {
 		}
 	}
 }
+
+// An interrupted gombit new is not a success with a hint: its app is not
+// finished (#511).
+func TestGenerateReportsAnInterruption(t *testing.T) {
+	for _, step := range []string{"tidy", "make migration", "migrate"} {
+		t.Run(step, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			at := func(name string) error {
+				if name != step {
+					return nil
+				}
+				cancel()
+				return errors.New("signal: killed")
+			}
+			stubGoModTidy(t, func(context.Context, string) ([]byte, error) { return nil, at("tidy") })
+			stubScaffoldLookPath(t, func(string) (string, error) { return "/usr/bin/atlas", nil })
+			stubScaffoldMakeMigrations(t, func(context.Context, migrations.Options) error { return at("make migration") })
+			stubScaffoldMigrate(t, func(context.Context, migrations.ApplyOptions) error { return at("migrate") })
+			err := Generate(ctx, Options{Name: "demo", WorkDir: t.TempDir(), FrameworkVersion: "v0.1.0", Tidy: true})
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Generate() = %v, want context.Canceled", err)
+			}
+		})
+	}
+}

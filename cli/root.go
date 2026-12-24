@@ -92,6 +92,11 @@ func Execute(ctx context.Context, args []string, stdout io.Writer, stderr io.Wri
 // ExecuteRoot runs an already-configured root (framework tree plus any
 // app-registered commands). Generated cmd/gombit uses this after
 // product.RegisterCommands(root).
+//
+// A command that ctx's cancellation stopped before it finished is an error, one
+// that is not context.Canceled: the main of an app generated before #511 takes
+// that for success. gombit dev and gombit worker run until they are canceled,
+// so for them it is no error. An app's own command of that kind returns nil.
 func ExecuteRoot(ctx context.Context, root *Command, args []string) error {
 	if root == nil {
 		return errors.New("cli: nil root command")
@@ -100,7 +105,17 @@ func ExecuteRoot(ctx context.Context, root *Command, args []string) error {
 		ctx = context.Background()
 	}
 	root.SetArgs(args)
-	return root.ExecuteContext(ctx)
+	cmd, err := root.ExecuteContextC(ctx)
+	if err == nil || !errors.Is(ctx.Err(), context.Canceled) {
+		return err
+	}
+	if _, ok := cmd.Annotations[stopsOnSignalKey]; ok {
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return err
+	}
+	return newInterruptedError(ctx, err)
 }
 
 func rootLongHelp() string {

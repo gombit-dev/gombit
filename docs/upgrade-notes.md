@@ -303,6 +303,26 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   them (`min: 7`). The bound in the model and the database is right
   as it is.
 
+- **Breaking.** A `gombit` command that a signal stops before it has finished fails, where it exited 0; an app's own command that runs until a signal stops it has to return `nil` then. (`interrupted-commands-fail`, cli, [#511](https://github.com/gombit-dev/gombit/issues/511))
+
+  `cli.ExecuteRoot` returns an error when the context was canceled and
+  the command returned an error. It is not `context.Canceled`, which
+  `cmd/gombit/main.go` takes for success. `gombit dev` and
+  `gombit worker` still exit 0.
+
+  Look at the commands the app registers with `cli.AddCommand`. One
+  that runs until it is stopped, such as a poller under systemd, and
+  returns `cmd.Context().Err()` now exits with a failure: return `nil`
+  from it.
+
+  An interrupted command of the app's own `cmd/gombit` exits with 1. To
+  get the signal's status (130 for SIGINT, 143 for SIGTERM), change
+  `cmd/gombit/main.go`: make the context with
+  `cli.SignalContext(context.Background())` in place of
+  `signal.NotifyContext`, delete the
+  `errors.Is(err, context.Canceled)` branch, and exit with
+  `os.Exit(cli.ExitCode(err))`.
+
 ### Informational
 
 - `gombit db` commands work when the path of the project or of the SQLite database has a space, `#`, `%` or another character that a URL cannot have. (`special-characters-in-paths`, cli, [#490](https://github.com/gombit-dev/gombit/issues/490))

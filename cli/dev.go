@@ -44,7 +44,8 @@ The generated frontend is a Vite + React + TypeScript skeleton
 default; --auth cookie is the CSRF/session preset. --ui mui is the
 opt-in MUI CRUD preset (default UI stays minimal). Split deploy is the
 default; gombit build --embed is the optional single-binary SPA path.`,
-		Args: cobra.NoArgs,
+		Args:        cobra.NoArgs,
+		Annotations: stopsOnSignal,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			apiPrefix := "/api/v1"
 			adminURL := ""
