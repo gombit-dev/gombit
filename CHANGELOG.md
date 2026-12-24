@@ -32,6 +32,38 @@ version.
   saving the value back keeps the bytes; plain text is refused. See the upgrade
   notes
   ([#697](https://github.com/gombit-dev/gombit/issues/697)).
+- `panic(http.ErrAbortHandler)` in a handler cuts the connection, as with plain
+  `net/http`. Gin's recovery swallowed it, so the client got an empty 200, or a
+  truncated body it took for complete, for example when the upstream of an
+  `httputil.ReverseProxy` failed midway. It is no longer logged as a broken pipe
+  either ([#692](https://github.com/gombit-dev/gombit/issues/692)).
+- `claims.Sweep(ctx, grace)` keeps a stored file that no record has taken yet for
+  `grace` on every driver. On S3 a file from `upload.Save` or `upload.Receive`,
+  and on every driver a direct upload that was confirmed, was deleted after
+  `Policy.UploadTimeout` (an hour by default), however long `grace` was, and
+  the record that then named it was refused
+  ([#689](https://github.com/gombit-dev/gombit/issues/689)).
+- `GOMBIT_STORAGE_LOCAL_URL` with a `.`, `..` or empty segment in its path, such
+  as `/files/../_storage` or `/a//b`, is refused. It was accepted, but every
+  storage URL answered 404, and `/x/../api/v1/files` got past the check that
+  keeps the storage route off the API and the framework's own routes.
+  `presign.New` refuses such a `Base` too
+  ([#688](https://github.com/gombit-dev/gombit/issues/688)).
+- `upload.Receive` no longer panics when `Policy.MaxBytes` is the largest value
+  `Policy.Validate` accepts, `math.MaxInt64 - upload.MaxFormBytes`
+  ([#687](https://github.com/gombit-dev/gombit/issues/687)).
+- An interrupted `gombit` command fails. `gombit build --embed`, `gombit new` and
+  the other commands that end by themselves exited 0 without a message after
+  Ctrl+C or a SIGTERM, so `gombit build --embed && ./deploy.sh` deployed after a
+  canceled build. They now say that they were interrupted and exit with 130 for
+  SIGINT, 143 for SIGTERM and 129 for SIGHUP; in an existing app, the app's own
+  `cmd/gombit` exits with 1 until its `main.go` is updated. They also stop
+  everything they started: the package manager's child processes were left
+  running. `gombit dev` and `gombit worker` still exit 0. An app's own command
+  that runs until a signal stops it now has to return `nil` then, and the
+  programs a command runs can no longer ask for a password on the terminal: see
+  the upgrade notes
+  ([#511](https://github.com/gombit-dev/gombit/issues/511)).
 - Old `refresh_tokens` rows are deleted. Every sign-in and refresh wrote a row
   that nothing removed, so the table grew without bound and kept the device
   details of sessions long over. A row now goes 7 days after its token expired:

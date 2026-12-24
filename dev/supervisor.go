@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"strconv"
 	"sync"
 	"time"
+
+	"github.com/gombit-dev/gombit/internal/procgroup"
 )
 
 // ProcSpec is one supervised child process.
@@ -59,7 +60,7 @@ func runProcesses(ctx context.Context, specs []ProcSpec, stdout, stderr io.Write
 		if onCmdReady != nil {
 			onCmdReady(cmd)
 		}
-		prepareProcessGroup(cmd)
+		procgroup.Prepare(cmd)
 		if err := cmd.Start(); err != nil {
 			cancel()
 			_ = waitAll(&wg, &mu, running, wait)
@@ -108,7 +109,7 @@ func waitAll(wg *sync.WaitGroup, mu *sync.Mutex, running []*exec.Cmd, wait time.
 	cmds := append([]*exec.Cmd(nil), running...)
 	mu.Unlock()
 	for _, cmd := range cmds {
-		_ = signalProcessGroup(cmd)
+		_ = procgroup.Signal(cmd)
 	}
 
 	done := make(chan struct{})
@@ -122,7 +123,7 @@ func waitAll(wg *sync.WaitGroup, mu *sync.Mutex, running []*exec.Cmd, wait time.
 	case <-time.After(wait):
 		mu.Lock()
 		for _, cmd := range running {
-			_ = killProcessGroup(cmd)
+			_ = procgroup.Kill(cmd)
 		}
 		mu.Unlock()
 		select {
@@ -132,16 +133,6 @@ func waitAll(wg *sync.WaitGroup, mu *sync.Mutex, running []*exec.Cmd, wait time.
 			return fmt.Errorf("dev: timed out waiting for child processes to exit")
 		}
 	}
-}
-
-// windowsTaskkillArgs builds `taskkill` flags that terminate a PID and its
-// descendants. Used by the Windows supervisor; tested on all platforms.
-func windowsTaskkillArgs(pid int, force bool) []string {
-	args := []string{"/T"}
-	if force {
-		args = append(args, "/F")
-	}
-	return append(args, "/PID", strconv.Itoa(pid))
 }
 
 func runOne(ctx context.Context, spec ProcSpec, stdout, stderr io.Writer, command CommandFunc) error {
@@ -178,7 +169,7 @@ func runProcess(ctx context.Context, spec ProcSpec, stdout, stderr io.Writer, co
 	if cmd.Stderr == nil {
 		cmd.Stderr = stderr
 	}
-	prepareProcessGroup(cmd)
+	procgroup.Prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("dev: start %s: %w", spec.Name, err)
 	}
@@ -190,12 +181,12 @@ func runProcess(ctx context.Context, spec ProcSpec, stdout, stderr io.Writer, co
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		_ = signalProcessGroup(cmd)
+		_ = procgroup.Signal(cmd)
 		var exitErr error
 		select {
 		case exitErr = <-done:
 		case <-time.After(killAfter):
-			_ = killProcessGroup(cmd)
+			_ = procgroup.Kill(cmd)
 			exitErr = fmt.Errorf("dev: %s did not stop within %s and was killed", spec.Name, killAfter)
 			select {
 			case <-done:
