@@ -142,8 +142,10 @@ file fields change the create and read shapes:
   - the key is under the field's prefix (otherwise 422);
   - the upload exists and passes the policy, detected by its bytes (otherwise
     422, and a refused file is deleted if no record holds it);
-  - the key's claim is still pending: no other record holds it, and the
-    upload has not expired and been swept (otherwise 409).
+  - the upload was not swept, or discarded by a create that failed (otherwise
+    422, `The upload has expired or was discarded; upload the file again.`);
+  - no other record holds the key (otherwise 409). An upload swept while the
+    create runs, after these checks, is a 409 too.
 - Reads return a file object: `key`, `filename`, `size`, `content_type`, and
   `url`. The URL is permanent for keys under the public prefix and signed for
   15 minutes otherwise. `missing` is `true` when the store no longer has the
