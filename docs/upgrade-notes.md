@@ -395,6 +395,22 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
   To use npm instead, delete both files and `frontend/node_modules`.
 
+- **Breaking.** A `refresh_tokens` row is deleted 7 days after its token expired; they were kept for good. (`refresh-token-retention`, behavior, [#578](https://github.com/gombit-dev/gombit/issues/578))
+
+  An app that reads old rows, for example as a history of sign-ins and
+  their devices, has to copy them to a table of its own before it
+  upgrades: from then on each sign-in and refresh deletes the old rows
+  of its user. The audit trail (`auth_audit_events`) keeps the sign-ins,
+  and is not affected.
+
+  Any other app works as before. The last rows of users who do not come
+  back stay: to delete them too, call
+  `auth.Service.PruneRefreshTokens` once a day, for example. The first
+  call deletes what the table gathered so far, in short transactions.
+  With SQLite, call it inside the app's process: from a second one it
+  fails with `database is locked`, and so do the refreshes of the
+  running app.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))

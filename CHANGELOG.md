@@ -22,6 +22,15 @@ version.
 
 ### Fixed
 
+- Old `refresh_tokens` rows are deleted. Every sign-in and refresh wrote a row
+  that nothing removed, so the table grew without bound and kept the device
+  details of sessions long over. A row now goes 7 days after its token expired:
+  each sign-in and refresh deletes the old rows of its user, and the new
+  `auth.Service.PruneRefreshTokens` those of every user, for an app to run on a
+  schedule. A revoked or rotated token's row stays until then, so a reused token
+  is still detected. An app that reads old rows, as a login history for example,
+  has to copy them before it upgrades: see the upgrade notes
+  ([#578](https://github.com/gombit-dev/gombit/issues/578)).
 - `gombit dev` no longer replaces the app's TypeScript client with the schema of
   another program. It refuses to start when another program listens on the
   backend's address; it kept running, and generated the client from whatever
