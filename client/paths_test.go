@@ -11,34 +11,66 @@ func TestRewriteSpecPathsForTypedClient(t *testing.T) {
 
 	tests := []struct {
 		name      string
+		live      string
 		paths     []string
 		wantPaths []string
 		wantSame  bool
+		notFound  bool
 	}{
 		{
-			name:      "already typed prefix",
-			paths:     []string{"/api/v1/widgets", "/api/v1/widgets/{id}"},
-			wantPaths: []string{"/api/v1/widgets", "/api/v1/widgets/{id}"},
-			wantSame:  true,
+			name:     "already typed prefix",
+			live:     "/api/v1",
+			paths:    []string{"/api/v1/widgets", "/api/v1/widgets/{id}"},
+			wantSame: true,
 		},
 		{
 			name:      "custom prefix one resource",
+			live:      "/svc/v2",
 			paths:     []string{"/svc/v2/widgets", "/svc/v2/widgets/{id}"},
 			wantPaths: []string{"/api/v1/widgets", "/api/v1/widgets/{id}"},
 		},
 		{
-			name:      "api v2 with auth and resource",
-			paths:     []string{"/api/v2/auth/login", "/api/v2/me", "/api/v2/products"},
-			wantPaths: []string{"/api/v1/auth/login", "/api/v1/me", "/api/v1/products"},
+			// Issue #506: the longest common prefix is /svc/auth.
+			name:      "every path has the same first segment",
+			live:      "/svc",
+			paths:     []string{"/svc/auth/login", "/svc/auth/refresh", "/svc/auth/logout", "/svc/auth/me"},
+			wantPaths: []string{"/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/me"},
+		},
+		{
+			name:      "the typed prefix is under the live one",
+			live:      "/api",
+			paths:     []string{"/api/v1/widgets", "/api/v1/widgets/{id}"},
+			wantPaths: []string{"/api/v1/v1/widgets", "/api/v1/v1/widgets/{id}"},
 		},
 		{
 			name:      "single detail path",
+			live:      "/svc/v2",
 			paths:     []string{"/svc/v2/widgets/{id}"},
 			wantPaths: []string{"/api/v1/widgets/{id}"},
 		},
 		{
+			name:      "a path that is the prefix, and paths outside it",
+			live:      "/svc",
+			paths:     []string{"/svc", "/svc/widgets", "/svcs/widgets", "/hooks/stripe"},
+			wantPaths: []string{"/api/v1", "/api/v1/widgets", "/svcs/widgets", "/hooks/stripe"},
+		},
+		{
+			name:     "no path under the prefix",
+			live:     "/api/v1",
+			paths:    []string{"/svc/v2/widgets", "/svc/v2/me"},
+			wantSame: true,
+			notFound: true,
+		},
+		{
+			name:     "no path under a custom prefix",
+			live:     "/svc",
+			paths:    []string{"/api/v1/widgets"},
+			wantSame: true,
+			notFound: true,
+		},
+		{
 			name:     "empty paths object",
-			paths:    nil,
+			live:     "/svc",
 			wantSame: true,
 		},
 	}
@@ -47,52 +79,65 @@ func TestRewriteSpecPathsForTypedClient(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			spec := specWithPaths(t, tt.paths)
-			got, err := rewriteSpecPathsForTypedClient(spec)
+			got, found, err := rewriteSpecPathsForTypedClient(spec, tt.live)
 			if err != nil {
 				t.Fatalf("rewriteSpecPathsForTypedClient() error = %v", err)
 			}
-			if tt.wantSame && string(got) != string(spec) {
-				t.Fatal("identity rewrite must return the original spec bytes")
+			if found == tt.notFound {
+				t.Errorf("found = %v, want %v", found, !tt.notFound)
 			}
-			gotKeys := pathKeys(t, got)
-			if tt.wantPaths == nil {
-				if len(gotKeys) != 0 {
-					t.Fatalf("path keys = %v, want empty", gotKeys)
+			if tt.wantSame {
+				if string(got) != string(spec) {
+					t.Fatalf("spec = %s, want the original bytes", got)
 				}
 				return
 			}
-			if !sameStringSet(gotKeys, tt.wantPaths) {
+			if gotKeys := pathKeys(t, got); !sameStringSet(gotKeys, tt.wantPaths) {
 				t.Fatalf("path keys = %v, want %v", gotKeys, tt.wantPaths)
-			}
-			for _, key := range gotKeys {
-				if strings.HasPrefix(key, "/svc/v2") {
-					t.Fatalf("rewritten spec still has live prefix key %q", key)
-				}
 			}
 		})
 	}
 }
 
-func TestInferLiveAPIPrefix(t *testing.T) {
+// TestRewriteSpecPathsKeepsTheLiveOperation: the client sends /api/v1/x to the
+// live prefix, so that key has to describe the operation there, not one that
+// the app has at /api/v1/x itself.
+func TestRewriteSpecPathsKeepsTheLiveOperation(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name  string
-		paths []string
-		want  string
-	}{
-		{name: "typed", paths: []string{"/api/v1/widgets", "/api/v1/me"}, want: "/api/v1"},
-		{name: "svc v2", paths: []string{"/svc/v2/widgets", "/svc/v2/widgets/{id}"}, want: "/svc/v2"},
-		{name: "single detail", paths: []string{"/svc/v2/widgets/{id}"}, want: "/svc/v2"},
-		{name: "auth only", paths: []string{"/api/v2/auth/login", "/api/v2/auth/refresh"}, want: "/api/v2/auth"},
-		{name: "auth and resource", paths: []string{"/api/v2/auth/login", "/api/v2/me", "/api/v2/products"}, want: "/api/v2"},
+	for range 20 { // map order must not decide it
+		out, _, err := rewriteSpecPathsForTypedClient([]byte(`{"paths":{"/api/v1/x":{"get":{"operationId":"old"}},"/svc/x":{"get":{"operationId":"live"}}}}`), "/svc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `{"paths":{"/api/v1/x":{"get":{"operationId":"live"}}}}`; string(out) != want {
+			t.Fatalf("spec = %s, want %s", out, want)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := inferLiveAPIPrefix(tt.paths); got != tt.want {
-				t.Fatalf("inferLiveAPIPrefix(%v) = %q, want %q", tt.paths, got, tt.want)
-			}
-		})
+}
+
+func TestRewriteSpecPathsKeepsNumbers(t *testing.T) {
+	t.Parallel()
+	const numbers = `"x-numbers":[9223372036854775807,-9223372036854775808,18446744073709551615,0.1,1e21]`
+	out, _, err := rewriteSpecPathsForTypedClient([]byte(`{"paths":{"/svc/x":{}},`+numbers+`}`), "/svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), numbers) {
+		t.Fatalf("spec = %s, want it to keep %s", out, numbers)
+	}
+}
+
+func TestLiveAPIPrefix(t *testing.T) {
+	t.Parallel()
+	for option, want := range map[string]string{"": "/api/v1", "/svc": "/svc", "/svc/v2/": "/svc/v2"} {
+		if got, err := liveAPIPrefix(option); err != nil || got != want {
+			t.Errorf("liveAPIPrefix(%q) = %q, %v, want %q", option, got, err, want)
+		}
+	}
+	for _, option := range []string{"svc", "/", "/svc//v2"} {
+		if got, err := liveAPIPrefix(option); err == nil {
+			t.Errorf("liveAPIPrefix(%q) = %q, want an error", option, got)
+		}
 	}
 }
 

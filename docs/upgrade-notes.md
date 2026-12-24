@@ -12,6 +12,22 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- **Breaking.** The commands that generate the TypeScript client take the API prefix from `GOMBIT_API_PREFIX`; set it in CI too if the app has a custom one. (`client-prefix-from-config`, cli, [#506](https://github.com/gombit-dev/gombit/issues/506))
+
+  This is about `gombit client generate`, `gombit client check`,
+  `gombit upgrade contract` and `gombit db check --openapi-url`. They
+  read the variable from the environment or the app's `.env`, and used
+  to guess the prefix from the paths of the OpenAPI document. An app
+  with the default prefix, `/api/v1`, has nothing to do.
+
+  With a custom prefix, a CI job that runs one of them without `.env`
+  reports the client as stale until the job sets the variable.
+  Regenerate the client once: an app whose routes all shared a first
+  segment, or that has routes outside the prefix, gets other path keys.
+
+  Go code that calls `client.Generate` or `client.CheckDrift` passes the
+  prefix in the new `APIPrefix` field.
+
 - **Breaking.** An app with `GOMBIT_ENV=production` does not start with a secret copied from Gombit's examples; generate a new one. (`published-secrets-in-production`, security, [#504](https://github.com/gombit-dev/gombit/issues/504))
 
   - Configuration: `GOMBIT_JWT_SECRET`: some values are now refused in production.
