@@ -472,6 +472,12 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - The admin preserves large integer primary keys and relation IDs when addressing records. (`admin-large-integer-identifiers`, behavior, [#693](https://github.com/gombit-dev/gombit/issues/693))
 
+- `gombit upgrade contract --write` works with a relative `--dir`; it failed, or reported a client as written that it had put, empty, in a directory of that name inside the app. (`upgrade-contract-relative-dir`, cli, [#698](https://github.com/gombit-dev/gombit/issues/698))
+
+  If you ran it with `--dir app --write --url ...`, run it again: the
+  app's client may still be stale. Then delete the `app/app` directory
+  it left, after checking that it has nothing of yours.
+
 ## v0.10.1
 
 ### Informational

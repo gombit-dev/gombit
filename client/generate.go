@@ -26,7 +26,9 @@ const (
 
 // Options configures TypeScript client generation.
 type Options struct {
-	WorkDir  string
+	// WorkDir is the project directory. Empty means the current one.
+	WorkDir string
+	// SpecPath and OutDir are relative to WorkDir unless absolute.
 	SpecPath string
 	OutDir   string
 	// APIPrefix is the API prefix the app that serves the document runs with
@@ -223,7 +225,19 @@ func runOpenAPITypescript(ctx context.Context, opts Options, spec []byte, specPa
 	_ = tmp.Close()
 	defer func() { _ = os.Remove(tmpName) }()
 
-	cmd := exec.CommandContext(ctx, opts.NPXBinary, "--yes", openapiTypescriptPackage, specName, "-o", tmpName) //nolint:gosec // pinned package and generator temp paths
+	// npx runs in WorkDir, so it needs the paths from there. An absolute one is
+	// left alone, and a relative one is not made absolute: openapi-typescript
+	// cannot read an absolute Windows path.
+	specArg, err := pathFrom(opts.WorkDir, specName)
+	if err != nil {
+		return nil, fmt.Errorf("client: temp spec: %w", err)
+	}
+	outArg, err := pathFrom(opts.WorkDir, tmpName)
+	if err != nil {
+		return nil, fmt.Errorf("client: temp schema: %w", err)
+	}
+
+	cmd := exec.CommandContext(ctx, opts.NPXBinary, "--yes", openapiTypescriptPackage, specArg, "-o", outArg) //nolint:gosec // pinned package and generator temp paths
 	cmd.Dir = opts.WorkDir
 	cmd.Stderr = opts.Stderr
 	cmd.Stdout = opts.Stderr
@@ -235,12 +249,23 @@ func runOpenAPITypescript(ctx context.Context, opts Options, spec []byte, specPa
 	if err != nil {
 		return nil, fmt.Errorf("client: read generated schema: %w", err)
 	}
+	if len(bytes.TrimSpace(generated)) == 0 {
+		return nil, fmt.Errorf("client: %s %s wrote no schema to %s", opts.NPXBinary, openapiTypescriptPackage, tmpName)
+	}
 	var b strings.Builder
 	b.WriteString("/**\n * ")
 	b.WriteString(generatedBanner)
 	b.WriteString("\n */\n")
 	b.Write(generated)
 	return []byte(b.String()), nil
+}
+
+// pathFrom is path, relative to the current directory or absolute, as a process running in workDir has to name it.
+func pathFrom(workDir, path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	return filepath.Rel(workDir, path)
 }
 
 func displayPath(workDir, path string) string {

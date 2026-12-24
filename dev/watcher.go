@@ -59,7 +59,8 @@ func watchOpenAPI(ctx context.Context, opts Options, specURL string) error {
 }
 
 func generateClient(ctx context.Context, opts Options, spec []byte) error {
-	dir := filepath.Join(opts.WorkDir, ".gombit")
+	const gombitDir = ".gombit"
+	dir := filepath.Join(opts.WorkDir, gombitDir)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
@@ -69,7 +70,7 @@ func generateClient(ctx context.Context, opts Options, spec []byte) error {
 	}
 	return client.Generate(ctx, client.Options{
 		WorkDir:   opts.WorkDir,
-		SpecPath:  specPath,
+		SpecPath:  filepath.Join(gombitDir, "openapi.json"),
 		OutDir:    opts.ClientOut,
 		APIPrefix: opts.APIPrefix,
 		Stdout:    opts.Stdout,

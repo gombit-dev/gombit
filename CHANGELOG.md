@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- `gombit upgrade contract --write` works with a relative `--dir`. It applied the
+  directory twice, so `--dir app` failed with "open app/app/openapi.json: no
+  such file or directory". With `--url` it reported the client as written, but
+  put an empty one in `app/app` and left the app's own stale. Generating a
+  client now also fails when `openapi-typescript` writes no schema
+  ([#698](https://github.com/gombit-dev/gombit/issues/698)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is

@@ -2539,3 +2539,13 @@ releases:
           `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
           To use npm instead, delete both files and `frontend/node_modules`.
         refs: [509]
+
+      - id: upgrade-contract-relative-dir
+        kind: informational
+        area: cli
+        summary: "`gombit upgrade contract --write` works with a relative `--dir`; it failed, or reported a client as written that it had put, empty, in a directory of that name inside the app."
+        details: |
+          If you ran it with `--dir app --write --url ...`, run it again: the
+          app's client may still be stale. Then delete the `app/app` directory
+          it left, after checking that it has nothing of yours.
+        refs: [698]
