@@ -834,9 +834,10 @@ GOMBIT_STORAGE_S3_FORCE_PATH_STYLE=false      # true for MinIO and most S3-compa
   `gombit config` and the driver check it with the same rule
   (`storage.ValidatePrefix`), so a configuration that validates is one the
   driver accepts.
-- **Metadata** values that aren't printable ASCII (or that contain `=?`) are
-  sent RFC 2047 encoded, which is S3's own encoding for non-ASCII metadata,
-  and decoded on the way back, so they round-trip exactly. The contract's
+- **Metadata** values that aren't printable ASCII are sent RFC 2047 encoded,
+  which is S3's own encoding for non-ASCII metadata, and decoded on the way
+  back, so they round-trip exactly. A value that contains `=?`, which starts
+  such an encoding, is refused, as on every driver. The contract's
   size limit counts the encoded headers, which is exactly how MinIO measures
   them.
 - **Errors.** A missing object is `ErrNotFound`. Throttling, a 5xx or a
