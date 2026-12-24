@@ -1237,8 +1237,8 @@ func runSessionsService(t *testing.T, db *database.DB) {
 		}
 	})
 
-	// Nothing prunes expired rows yet, so a list or a revocation must not
-	// read every row the user ever had: the rows that expired more than 48
+	// Expired rows stay for a while, so a list or a revocation must not read
+	// every row the user still has: the rows that expired more than 48
 	// hours ago stay in the database, unread. GORM's RowsAffected for a query
 	// is the number of rows it read.
 	t.Run("sessions that expired long ago are not read", func(t *testing.T) {

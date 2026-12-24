@@ -2,13 +2,17 @@ package dev
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/gombit-dev/gombit/internal/devinstance"
 )
 
 const (
@@ -55,6 +59,11 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
+	if err := checkBackendAddrFree(ctx, opts.HTTPAddr); err != nil {
+		return err
+	}
+	opts.instance = rand.Text()
+
 	services := Services{
 		Backend:  originFromAddr(opts.HTTPAddr),
 		Frontend: frontendOrigin(opts.FrontendHost, opts.FrontendPort),
@@ -84,6 +93,11 @@ func Run(ctx context.Context, opts Options) error {
 		if err := runOne(ctx, install, opts.Stdout, opts.Stderr, opts.Command); err != nil {
 			return fmt.Errorf("dev: %s install: %w", frontend.Manager, err)
 		}
+		// The install can take minutes, enough for another program to take the
+		// address.
+		if err := checkBackendAddrFree(ctx, opts.HTTPAddr); err != nil {
+			return err
+		}
 	}
 
 	env := childEnv(os.Environ(), opts, services.Backend)
@@ -111,7 +125,7 @@ func Run(ctx context.Context, opts Options) error {
 	watchDone := make(chan struct{})
 	go func() {
 		defer close(watchDone)
-		_ = watchOpenAPI(runCtx, opts, services.Backend+"/openapi.json")
+		_ = watchOpenAPI(runCtx, opts, services.Backend+devinstance.SpecPath)
 	}()
 
 	err = runProcesses(runCtx, procs, opts.Stdout, opts.Stderr, opts.Command, opts.ShutdownWait, opts.onCmdReady)
@@ -122,6 +136,28 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if err := ctx.Err(); err != nil && !errors.Is(err, context.Canceled) {
 		return err
+	}
+	return nil
+}
+
+// checkBackendAddrFree refuses an address the backend cannot listen on. When
+// another program has it, the backend fails, but air and watchexec keep running
+// without it, and that program would answer for the app (#510).
+func checkBackendAddrFree(ctx context.Context, addr string) error {
+	addrs := []string{addr}
+	// macOS and Windows let the backend listen on every address while another
+	// program has the loopback one, and that program then gets the requests.
+	if origin := strings.TrimPrefix(originFromAddr(addr), "http://"); origin != addr {
+		addrs = append(addrs, origin)
+	}
+	for _, a := range addrs {
+		listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", a)
+		if err != nil {
+			return fmt.Errorf("dev: the backend cannot listen on %s: %w; stop the program that uses the address, or choose another one with --http or GOMBIT_HTTP_ADDR", a, err)
+		}
+		if err := listener.Close(); err != nil {
+			return fmt.Errorf("dev: release %s: %w", a, err)
+		}
 	}
 	return nil
 }
@@ -143,6 +179,7 @@ func childEnv(parent []string, opts Options, backendOrigin string) []string {
 		"GOMBIT_HTTP_ADDR="+opts.HTTPAddr,
 		"GOMBIT_API_PREFIX="+prefix,
 		"GOMBIT_DEV_BACKEND="+backendOrigin,
+		devinstance.Env+"="+opts.instance,
 		"GOMBIT_DEV_FRONTEND_HOST="+opts.FrontendHost,
 		"GOMBIT_DEV_FRONTEND_PORT="+strconv.Itoa(opts.FrontendPort),
 		"VITE_API_URL=",
