@@ -28,6 +28,22 @@ version.
   and `go.sum` when it restored them. A `gombit.yaml` link that points to nothing
   is an error
   ([#716](https://github.com/gombit-dev/gombit/issues/716)).
+- On PostgreSQL, a list filter with a number that its `int16`, `int32` or
+  smaller column has no room for, such as `?qty=40000`, gives an empty list, as
+  on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,
+  a related id and the `version` of an update like that
+  ([#707](https://github.com/gombit-dev/gombit/issues/707)).
+- `gombit db verify` classifies an `INSERT` that can overwrite a row as data
+  loss: `INSERT OR REPLACE`, `ON CONFLICT … DO UPDATE` and `ON DUPLICATE KEY
+  UPDATE`. `gombit db lint` already did, but `gombit db verify --strict`
+  reported them as safe. See the upgrade notes
+  ([#704](https://github.com/gombit-dev/gombit/issues/704)).
+- `gombit upgrade contract --write` works with a relative `--dir`. It applied the
+  directory twice, so `--dir app` failed with "open app/app/openapi.json: no
+  such file or directory". With `--url` it reported the client as written, but
+  put an empty one in `app/app` and left the app's own stale. Generating a
+  client now also fails when `openapi-typescript` writes no schema
+  ([#698](https://github.com/gombit-dev/gombit/issues/698)).
 - One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
   Redis cache driver is applied at most once. When the connection was lost after
   Redis ran the command and before its reply, the client sent it again, and the

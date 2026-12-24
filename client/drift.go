@@ -196,8 +196,8 @@ func writeSampleFixtures(ctx context.Context, opts DriftOptions, spec []byte) er
 	}
 	return Generate(ctx, Options{
 		WorkDir:   opts.WorkDir,
-		SpecPath:  specPath,
-		OutDir:    resolvePath(opts.WorkDir, opts.OutDir),
+		SpecPath:  opts.SpecPath,
+		OutDir:    opts.OutDir,
 		APIPrefix: opts.APIPrefix,
 		NPXBinary: opts.NPXBinary,
 		Stdout:    opts.Stdout,
