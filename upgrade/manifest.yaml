@@ -2503,6 +2503,17 @@ releases:
           returns `cmd.Context().Err()` now exits with a failure: return `nil`
           from it.
 
+          SIGHUP now cancels `cmd.Context()` too, for every command. One that
+          catches SIGHUP itself, to reload for example, stops at the signal
+          where it kept running. Take the context it runs with from the signals
+          that should stop it:
+
+          ```go
+          ctx, stop := signal.NotifyContext(context.WithoutCancel(cmd.Context()),
+              os.Interrupt, syscall.SIGTERM)
+          defer stop()
+          ```
+
           An interrupted command of the app's own `cmd/gombit` exits with 1. To
           get the signal's status (130 for SIGINT, 143 for SIGTERM), change
           `cmd/gombit/main.go`: make the context with

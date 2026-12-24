@@ -35,6 +35,11 @@ the exit status from `cli.ExitCode`. An app-owned command gets the canceled
 context in `cmd.Context()`. Return its error when the work was not finished, and
 `nil` from a command that runs until it is stopped.
 
+SIGHUP cancels that context too. A command that catches SIGHUP itself, to reload
+for example, takes the context it runs with from the signals that should stop
+it: `signal.NotifyContext(context.WithoutCancel(cmd.Context()), os.Interrupt,
+syscall.SIGTERM)`.
+
 ## Command families
 
 | Family | Role | Milestone |
