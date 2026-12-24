@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- `HEAD` works on every path that has a `GET` route, with the status and headers
+  of the `GET` and no body. It was a 405 on `/livez`, `/readyz`, `/metrics`,
+  `/openapi.json`, and every API and app route, so health checks and uptime
+  monitors that probe with `HEAD` saw a healthy app as down. The `Allow` header
+  of a 405 lists `HEAD` next to `GET`
+  ([#502](https://github.com/gombit-dev/gombit/issues/502)).
 - The Redis jobs driver takes a `Unique` or `UniqueFor` time, a `LockFor` or a
   `KeepFor` below one millisecond, as the memory driver does. It sent Redis a
   `0`, and the dispatch, or every attempt of the job, failed with
