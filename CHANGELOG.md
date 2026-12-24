@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- `panic(http.ErrAbortHandler)` in a handler cuts the connection, as with plain
+  `net/http`. Gin's recovery swallowed it, so the client got an empty 200, or a
+  truncated body it took for complete, for example when the upstream of an
+  `httputil.ReverseProxy` failed midway. It is no longer logged as a broken pipe
+  either ([#692](https://github.com/gombit-dev/gombit/issues/692)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is

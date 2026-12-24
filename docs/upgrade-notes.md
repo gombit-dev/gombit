@@ -472,6 +472,11 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - The admin preserves large integer primary keys and relation IDs when addressing records. (`admin-large-integer-identifiers`, behavior, [#693](https://github.com/gombit-dev/gombit/issues/693))
 
+- `panic(http.ErrAbortHandler)` in a handler cuts the connection, as with plain `net/http`; it ended the response normally, with an empty 200 or a truncated body. (`abort-handler-cuts-connection`, behavior, [#692](https://github.com/gombit-dev/gombit/issues/692))
+
+  A test that calls `app.Router().ServeHTTP` itself, without a server,
+  now sees the panic.
+
 ## v0.10.1
 
 ### Informational
