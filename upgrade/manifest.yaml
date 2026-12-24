@@ -2730,6 +2730,7 @@ releases:
 
       - id: optional-decimal-nullable
         kind: manual
+        breaking: true
         area: api
         summary: "An optional `decimal` (`*types.Decimal`, or one with a default) accepts null in the create request, and the OpenAPI document and the TypeScript client say that it can be null; the request was refused."
         details: |
