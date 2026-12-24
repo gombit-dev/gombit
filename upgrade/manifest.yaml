@@ -1940,6 +1940,26 @@ releases:
         summary: "The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails."
         refs: [498]
 
+      - id: handed-back-job-keeps-its-attempts
+        kind: informational
+        area: behavior
+        summary: "A job that a stopping worker reserved but did not start goes back to its queue without using one of its attempts."
+        refs: [495]
+
+      - id: worker-in-the-web-process
+        kind: informational
+        area: behavior
+        summary: "A worker that `framework.RunWorker` runs next to `RunContext` shares the app with it: the start and stop hooks run once, and the app stays open when the worker returns."
+        details: |
+          The worker used to run the start hooks again, and to run the stop
+          hooks and close the job queue and the cache when it stopped, with the
+          server still serving. When the web process stops, `RunContext` now
+          stops the worker too, even if the worker's own context is not done,
+          and waits for its jobs, up to `GOMBIT_SHUTDOWN_TIMEOUT`, before the
+          stop hooks. An app that waited for its worker in a stop hook, or
+          guarded its hooks against running twice, still works.
+        refs: [492]
+
       - id: special-characters-in-paths
         kind: informational
         area: cli

@@ -156,14 +156,14 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		// Reserve on the worker's own context: shutdown stops a call that has
 		// not started, and a delivery that lands after the stop is handed back,
-		// not run. (A call already on the wire runs to its deadline; if its
+		// not run, without counting an attempt. (A call already on the wire runs to its deadline; if its
 		// reply is lost after the queue leased a job, the lease brings the job
 		// back.)
 		d, err := w.reserve(ctx)
 		if ctx.Err() != nil {
 			<-slots
 			if err == nil {
-				if relErr := w.release(d, time.Now()); relErr != nil {
+				if relErr := w.handBack(d); relErr != nil {
 					w.log.Warn("jobs worker: returning a job reserved during shutdown; it returns when its lease expires",
 						zap.String("job_id", d.Envelope.ID), zap.Error(relErr))
 				}
@@ -521,6 +521,14 @@ func (w *Worker) release(d Delivery, at time.Time) error {
 	ctx, cancel := context.WithTimeout(context.Background(), queueOpTimeout)
 	defer cancel()
 	return w.queue.Release(ctx, d, at)
+}
+
+// handBack returns a delivery that did not start to its queue, available now.
+// The attempt that Reserve counted is taken back.
+func (w *Worker) handBack(d Delivery) error {
+	ctx, cancel := context.WithTimeout(context.Background(), queueOpTimeout)
+	defer cancel()
+	return w.queue.Postpone(ctx, d, time.Now())
 }
 
 // shutdown waits for in-flight jobs up to ShutdownTimeout, then cancels them
