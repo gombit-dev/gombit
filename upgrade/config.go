@@ -545,7 +545,7 @@ func WriteConfigTemplates(workDir string, releases []Release) ([]string, error) 
 			after = string(utf8BOM) + after
 		}
 		// A symlinked template is written through: the link stays.
-		target, err := filepath.EvalSymlinks(f.abs)
+		target, err := linkTarget(f.abs)
 		if err != nil {
 			return written, fmt.Errorf("upgrade: %w", err)
 		}

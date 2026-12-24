@@ -2686,3 +2686,13 @@ releases:
           fails with `database is locked`, and so do the refreshes of the
           running app.
         refs: [578]
+
+      - id: upgrade-writes-through-symlinks
+        kind: informational
+        area: cli
+        summary: "`gombit upgrade` writes a symlinked `gombit.yaml`, `go.mod`, `go.sum` or Go file through its link."
+        details: |
+          `baseline --write`, `fix --write` and the restore after a failed
+          `--to` replaced the link with a new file, and left the file it points
+          to as it was. The link now stays, and that file changes.
+        refs: [716]

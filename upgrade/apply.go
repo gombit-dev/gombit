@@ -213,7 +213,14 @@ func snapshotFiles(paths ...string) (fileSnapshot, error) {
 // restore puts every file back as it was, removing one that did not exist.
 func (f fileSnapshot) restore() error {
 	var errs []error
-	for i, p := range f.paths {
+	for i, path := range f.paths {
+		p, err := linkTarget(path)
+		if err != nil {
+			if f.data[i] != nil || !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, err)
+			}
+			continue
+		}
 		if f.data[i] == nil {
 			if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, err)
@@ -225,6 +232,20 @@ func (f fileSnapshot) restore() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// linkTarget is the file to replace so that writing path goes through it when it
+// is a symlink, and the link stays: atomicfile renames a new file over the path
+// it gets. A path that is no symlink, or does not exist, is itself.
+func linkTarget(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && info.Mode()&os.ModeSymlink == 0) {
+		return path, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(path)
 }
 
 // lineChange is the lines of before that after lost and the lines it

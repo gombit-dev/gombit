@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- `gombit upgrade baseline --write` and `gombit upgrade fix --write` write
+  through a symlink: the link stays, and the file it points to changes. They
+  replaced the link with a new file, and so did `gombit upgrade --to` for `go.mod`
+  and `go.sum` when it restored them. A `gombit.yaml` link that points to nothing
+  is an error
+  ([#716](https://github.com/gombit-dev/gombit/issues/716)).
 - One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
   Redis cache driver is applied at most once. When the connection was lost after
   Redis ran the command and before its reply, the client sent it again, and the

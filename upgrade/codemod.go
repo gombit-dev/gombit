@@ -356,7 +356,8 @@ func (f *Fix) Patch() string {
 var ErrChangedSinceRun = errors.New("upgrade: a file changed since the codemods read it")
 
 // Write writes the rewrite, each file atomically (whole or not at all), and
-// returns the paths it wrote. It first checks that every file still holds
+// returns the paths it wrote; a symlink stays, and the file it points to is
+// written. It first checks that every file still holds
 // exactly the bytes the codemods parsed, and writes nothing otherwise
 // (ErrChangedSinceRun). That check is not a lock: Write does not
 // coordinate with other writers, so a change made between it and a file's
@@ -364,6 +365,7 @@ var ErrChangedSinceRun = errors.New("upgrade: a file changed since the codemods 
 // written: the returned paths say which.
 func (f *Fix) Write() ([]string, error) {
 	modes := make([]os.FileMode, len(f.Files))
+	targets := make([]string, len(f.Files))
 	for i, file := range f.Files {
 		info, err := os.Stat(file.abs)
 		if err != nil {
@@ -377,10 +379,13 @@ func (f *Fix) Write() ([]string, error) {
 			return nil, fmt.Errorf("%w: %s", ErrChangedSinceRun, file.Path)
 		}
 		modes[i] = info.Mode().Perm()
+		if targets[i], err = linkTarget(file.abs); err != nil {
+			return nil, fmt.Errorf("upgrade: %w", err)
+		}
 	}
 	var written []string
 	for i, file := range f.Files {
-		if err := atomicfile.Write(file.abs, file.After, modes[i]); err != nil {
+		if err := atomicfile.Write(targets[i], file.After, modes[i]); err != nil {
 			if atomicfile.Committed(err) {
 				written = append(written, file.Path)
 			}
