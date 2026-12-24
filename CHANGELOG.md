@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- The Redis jobs driver takes a `Unique` or `UniqueFor` time, a `LockFor` or a
+  `KeepFor` below one millisecond, as the memory driver does. It sent Redis a
+  `0`, and the dispatch, or every attempt of the job, failed with
+  `ERR invalid expire time`. A part of a millisecond is now rounded up
+  ([#498](https://github.com/gombit-dev/gombit/issues/498)).
 - A worker that is told to stop while it reserves a job hands it back without
   using one of its attempts. The attempt was counted although the handler never
   ran, so deploys could use up `MaxAttempts` of a waiting job

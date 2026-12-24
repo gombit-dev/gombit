@@ -1934,6 +1934,12 @@ releases:
   - version: unreleased
     changes:
 
+      - id: redis-claims-under-a-millisecond
+        kind: informational
+        area: behavior
+        summary: "The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails."
+        refs: [498]
+
       - id: handed-back-job-keeps-its-attempts
         kind: informational
         area: behavior
