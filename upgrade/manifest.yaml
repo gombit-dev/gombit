@@ -2550,6 +2550,9 @@ releases:
 
           - If the DSN or the role sets a `search_path`, reset now drops that
             schema, and `public` stays.
+          - A `search_path` in the DSN that Atlas cannot use is refused before
+            anything is dropped: a list, such as `tenant_1,public`, or a name
+            that needs quotes. Set it to the schema of the app alone.
           - If another role creates tables in `public`, give it that right
             yourself: `GRANT CREATE ON SCHEMA public TO <role>`. Reset used to
             grant everything on `public` to everybody. A database that an

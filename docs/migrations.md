@@ -523,7 +523,9 @@ history. [`gombit db reset`](#reset) resets that schema. Two limits:
 
 - The schema has to exist: `CREATE SCHEMA tenant_1` first.
 - Atlas accepts one schema in the DSN's `search_path`, not a list, and only a
-  name that needs no quotes: lowercase letters, digits and `_`.
+  name that needs no quotes: lowercase letters, digits and `_`. PostgreSQL
+  accepts the others and picks a schema, so `reset` refuses them before it drops
+  anything.
 
 ### Status
 

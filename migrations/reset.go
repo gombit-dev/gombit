@@ -58,7 +58,7 @@ func DropSchema(ctx context.Context, opts ApplyOptions) error {
 		if err != nil {
 			return err
 		}
-		if err := dropPostgresSchema(db.DB, files, opts.Stdout, opts.Stderr); err != nil {
+		if err := dropPostgresSchema(db.DB, opts.Database, files, opts.Stdout, opts.Stderr); err != nil {
 			return err
 		}
 	case config.DatabaseDriverMySQL:

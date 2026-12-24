@@ -3,6 +3,7 @@ package migrations
 import (
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -19,9 +20,12 @@ import (
 // had. It also drops the schemas that the applied migrations of files created.
 // Other schemas may hold another app's data and are left alone (issue #702). It
 // is one transaction: an error leaves everything as it was.
-func dropPostgresSchema(db *gorm.DB, files []MigrationFile, stdout, stderr io.Writer) error {
+func dropPostgresSchema(db *gorm.DB, cfg config.DatabaseConfig, files []MigrationFile, stdout, stderr io.Writer) error {
 	schema, err := ledgerSchema(db, config.DatabaseDriverPostgres)
 	if err != nil {
+		return err
+	}
+	if err := checkAtlasFinds(cfg, schema); err != nil {
 		return err
 	}
 	created, conditional, err := createdSchemas(db, schema, files)
@@ -67,6 +71,25 @@ func dropPostgresSchema(db *gorm.DB, files []MigrationFile, stdout, stderr io.Wr
 	return nil
 }
 
+// checkAtlasFinds returns an error if the search_path of the DSN is not just
+// schema. PostgreSQL takes a list and goes on to the next name when one does not
+// exist, so schema may not be the one that was meant. Atlas takes the value as
+// the name of one schema, and would only say so once the data is gone.
+func checkAtlasFinds(cfg config.DatabaseConfig, schema string) error {
+	atlasURL, err := AtlasURL(cfg)
+	if err != nil {
+		return err
+	}
+	u, err := url.Parse(atlasURL)
+	if err != nil {
+		return errPostgresDSN
+	}
+	if path := u.Query().Get("search_path"); path != "" && path != schema {
+		return fmt.Errorf("migrations: the search_path of the DSN is %q, which PostgreSQL resolves to schema %s and Atlas takes as the name of one schema: set it to the schema of the app, a single name that needs no quotes; nothing was dropped", path, schema)
+	}
+	return nil
+}
+
 // recreateSchema drops schema and creates it again with the same owner and
 // grants. CREATE SCHEMA alone would give it to the current role and let only that
 // one use it. It returns what it could not restore.
@@ -85,13 +108,15 @@ WHERE n.nspname = ?`, schema).Scan(&owner).Error; err != nil {
 		Grantee   string // empty for PUBLIC
 		Privilege string
 		Grantable bool
+		Owner     bool // whether Grantee is the owner
 	}
 	if err := tx.Raw(`
-SELECT COALESCE(r.rolname, '') AS grantee, a.privilege_type AS privilege, a.is_grantable AS grantable
+SELECT COALESCE(r.rolname, '') AS grantee, a.privilege_type AS privilege, a.is_grantable AS grantable,
+	a.grantee = n.nspowner AS owner
 FROM pg_namespace n
-CROSS JOIN LATERAL aclexplode(n.nspacl) a
+CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a
 LEFT JOIN pg_roles r ON r.oid = a.grantee
-WHERE n.nspname = ? AND a.grantee <> n.nspowner
+WHERE n.nspname = ?
 ORDER BY 1, 2`, schema).Scan(&grants).Error; err != nil {
 		return nil, fmt.Errorf("migrations: read the grants of schema %s: %w", schema, err)
 	}
@@ -103,7 +128,23 @@ ORDER BY 1, 2`, schema).Scan(&grants).Error; err != nil {
 	if err := exec("CREATE SCHEMA " + name); err != nil {
 		return nil, err
 	}
+	// The owner comes before the grants: one to the current role, while it owns
+	// the schema, would go to the new owner with the rest of what it has.
+	restored := owner.Current
+	if !restored {
+		// A role may drop a schema it could not give away: keep it then, as the
+		// tables in it will be its own too.
+		stmt := "ALTER SCHEMA " + name + " OWNER TO " + quoteIdent(owner.Name)
+		if err := tx.Transaction(func(sp *gorm.DB) error { return sp.Exec(stmt).Error }); err != nil {
+			notes = append(notes, fmt.Sprintf("schema %s now belongs to the role of the connection and not to %s, which can still use it: %v", schema, owner.Name, err))
+		} else {
+			restored = true
+		}
+	}
 	for _, g := range grants {
+		if g.Owner && restored {
+			continue // CREATE SCHEMA gave it these
+		}
 		stmt := "GRANT " + g.Privilege + " ON SCHEMA " + name + " TO "
 		if g.Grantee == "" {
 			stmt += "PUBLIC"
@@ -116,15 +157,6 @@ ORDER BY 1, 2`, schema).Scan(&grants).Error; err != nil {
 		if err := exec(stmt); err != nil {
 			return nil, err
 		}
-	}
-	if owner.Current {
-		return nil, nil
-	}
-	// A role may drop a schema it could not give away: keep it then, as the
-	// tables in it will be its own too.
-	stmt := "ALTER SCHEMA " + name + " OWNER TO " + quoteIdent(owner.Name)
-	if err := tx.Transaction(func(sp *gorm.DB) error { return sp.Exec(stmt).Error }); err != nil {
-		notes = append(notes, fmt.Sprintf("schema %s now belongs to the role of the connection and not to %s: %v", schema, owner.Name, err))
 	}
 	return notes, nil
 }

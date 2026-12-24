@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/database"
 )
@@ -200,6 +202,83 @@ func TestResetPostgresKeepsOwnerAndGrants(t *testing.T) {
 	}
 	if f.stderr.Len() != 0 {
 		t.Errorf("stderr = %q, want nothing", f.stderr.String())
+	}
+}
+
+// TestResetPostgresOwnerThroughAMember: the role of the connection keeps its own
+// grant when the schema belongs to a role it is a member of, and the owner keeps
+// its access when the schema cannot be given back to it.
+func TestResetPostgresOwnerThroughAMember(t *testing.T) {
+	const state = "SELECT nspowner::regrole::text || ' ' || (SELECT string_agg(a::text, ' ' ORDER BY a::text) FROM unnest(nspacl) a) FROM pg_namespace WHERE nspname = 'tenant1'"
+	for name, tc := range map[string]struct {
+		membership, want string
+		notes            int
+	}{
+		"may give it back": {"", "gombit_702_owner gombit_702_app=UC/gombit_702_owner gombit_702_owner=UC/gombit_702_owner", 0},
+		"may not":          {" WITH INHERIT TRUE, SET FALSE", "gombit_702_app gombit_702_app=UC/gombit_702_app gombit_702_owner=UC/gombit_702_app", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newResetFixture(t, "", "tenant1")
+			if tc.membership != "" && f.text("SELECT (current_setting('server_version_num')::int >= 160000)::text") != "true" {
+				t.Skip("a member that may not set the role needs PostgreSQL 16")
+			}
+			dropRoles := func() {
+				for _, role := range []string{"gombit_702_app", "gombit_702_owner"} {
+					if f.text("SELECT count(*)::text FROM pg_roles WHERE rolname = '"+role+"'") == "1" {
+						f.exec("DROP OWNED BY " + role + " CASCADE")
+						f.exec("DROP ROLE " + role)
+					}
+				}
+			}
+			dropRoles()
+			t.Cleanup(dropRoles)
+			f.exec("CREATE ROLE gombit_702_owner")
+			f.exec("CREATE ROLE gombit_702_app")
+			f.exec("GRANT gombit_702_owner TO gombit_702_app" + tc.membership)
+			f.exec("GRANT CREATE ON DATABASE " + quoteIdent(f.text("SELECT current_database()")) + " TO gombit_702_app")
+			f.exec("ALTER SCHEMA tenant1 OWNER TO gombit_702_owner")
+			f.exec("GRANT ALL ON SCHEMA tenant1 TO gombit_702_app")
+
+			var notes []string
+			err := f.admin.Transaction(func(tx *gorm.DB) (err error) {
+				exec := func(stmt string) error { return tx.Exec(stmt).Error }
+				if err := exec("SET LOCAL ROLE gombit_702_app"); err != nil {
+					return err
+				}
+				notes, err = recreateSchema(tx, "tenant1", exec)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.text(state); got != tc.want {
+				t.Errorf("owner and grants = %s, want %s", got, tc.want)
+			}
+			if len(notes) != tc.notes {
+				t.Errorf("notes = %q, want %d", notes, tc.notes)
+			}
+		})
+	}
+}
+
+// TestResetPostgresRefusesASearchPathAtlasDoesNotFind: PostgreSQL picks a schema
+// from these, but Atlas would not find it after the drop.
+func TestResetPostgresRefusesASearchPathAtlasDoesNotFind(t *testing.T) {
+	for _, path := range []string{"missing,public", "tenant1,public", "%22Tenant2%22", "TENANT1"} {
+		t.Run(path, func(t *testing.T) {
+			f := newResetFixture(t, path, "tenant1", `"Tenant2"`)
+			for _, schema := range []string{"public", "tenant1", `"Tenant2"`} {
+				f.exec("CREATE TABLE " + schema + ".kept (id int)")
+			}
+			f.migration("20260101000000_init.sql", "CREATE TABLE widgets (id bigserial PRIMARY KEY);")
+			err := Reset(context.Background(), f.opts)
+			if err == nil || !strings.Contains(err.Error(), "nothing was dropped") {
+				t.Errorf("Reset() = %v, want it refused", err)
+			}
+			if n := f.text("SELECT count(*)::text FROM pg_tables WHERE tablename = 'kept'"); n != "3" {
+				t.Errorf("%s of the 3 tables are left", n)
+			}
+		})
 	}
 }
 

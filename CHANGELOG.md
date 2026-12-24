@@ -27,8 +27,9 @@ version.
   tables of whatever lives there and left the app's own schema as it was. It now
   also drops the schemas that the applied migrations created, on which the
   migrations failed after a reset, and recreates the schema with the owner and
-  grants it had, where it used to let every role create tables in `public`. See
-  the upgrade notes ([#702](https://github.com/gombit-dev/gombit/issues/702)).
+  grants it had, where it used to let every role create tables in `public`. A
+  `search_path` that Atlas cannot use, such as a list, is refused before anything
+  is dropped. See the upgrade notes ([#702](https://github.com/gombit-dev/gombit/issues/702)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is
