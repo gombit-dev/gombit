@@ -22,6 +22,17 @@ version.
 
 ### Fixed
 
+- `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
+  `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
+  install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is
+  approved. They now run `npm` unless `frontend/pnpm-lock.yaml` exists, and
+  `pnpm` without that file only when `npm` is absent. A new app also has a
+  `frontend/pnpm-workspace.yaml` that approves the script, so `pnpm install`
+  works in it too. An existing app that uses pnpm 11 needs that file, or a fix
+  to the one a failed install left there, and an app that uses pnpm without a
+  lockfile in `frontend/`, as in a larger pnpm workspace, needs to have one
+  there: see the upgrade notes
+  ([#509](https://github.com/gombit-dev/gombit/issues/509)).
 - The TypeScript client of an app with a custom `GOMBIT_API_PREFIX` has the
   right paths when all routes share a first segment. The prefix was guessed
   from the paths: with only `/svc/auth/...` routes it became `/svc/auth`, and
