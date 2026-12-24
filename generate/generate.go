@@ -461,7 +461,7 @@ func renderPending(ctx context.Context, opts Options, importPath, typeName strin
 // resource has no persisted model registered) or several (ambiguous target) both
 // fail closed with a diagnostic rather than guess.
 func discoverResources(absWorkDir, module string) ([]migrations.Model, error) {
-	marked, err := markedResourcePackages(absWorkDir)
+	marked, err := ResourcePackages(absWorkDir)
 	if err != nil {
 		return nil, err
 	}
@@ -512,10 +512,11 @@ func discoverResources(absWorkDir, module string) ([]migrations.Model, error) {
 	return out, nil
 }
 
-// markedResourcePackages returns the names of feature packages under internal/
-// that carry the resource marker, sorted.
-func markedResourcePackages(absWorkDir string) ([]string, error) {
-	internalDir := filepath.Join(absWorkDir, "internal")
+// ResourcePackages returns the names of the feature packages under internal/ in
+// the application at workDir that carry the resource marker, sorted. It needs
+// none of the rest of the layout that generation does.
+func ResourcePackages(workDir string) ([]string, error) {
+	internalDir := filepath.Join(workDir, "internal")
 	entries, err := os.ReadDir(internalDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {

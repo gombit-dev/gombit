@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- `gombit upgrade contract` reports the resources of an app as `unchecked`, with
+  the reason, when the app does not have the layout that `gombit generate` needs,
+  such as `cmd/server/main.go`. It said `absent`, so `--strict` passed with stale
+  `*.gen.go` files
+  ([#715](https://github.com/gombit-dev/gombit/issues/715)).
 - One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
   Redis cache driver is applied at most once. When the connection was lost after
   Redis ran the command and before its reply, the client sent it again, and the

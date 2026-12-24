@@ -473,6 +473,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   fails with `database is locked`, and so do the refreshes of the
   running app.
 
+- `gombit upgrade contract` reports resources it cannot check because of the app's layout as `unchecked`, not `absent`. (`upgrade-contract-other-layout`, cli, [#715](https://github.com/gombit-dev/gombit/issues/715))
+
+  This is for an app with resources from `gombit make resource` that
+  moved or renamed `cmd/server/main.go` or
+  `internal/platform/database.go`. There, a CI job that runs the command
+  with `--strict` now fails, as `gombit generate --check` does, and the
+  document and the client are not compared with the `--url` one. Move the
+  file back, or run the command without `--strict`.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))
