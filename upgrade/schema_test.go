@@ -785,6 +785,35 @@ func TestAnalyzeSchemaStepsAgree(t *testing.T) {
 	}
 }
 
+// TestAnalyzeSchemaStepsQuoteTheDirectory: the steps can be copied into a shell
+// also when the migration directory has a space (#714).
+func TestAnalyzeSchemaStepsQuoteTheDirectory(t *testing.T) {
+	dir := t.TempDir()
+	migrationDir := filepath.Join("db migs", "app")
+	if err := os.MkdirAll(filepath.Join(dir, migrationDir), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.SaveRegistry(filepath.Join(dir, migrationDir), []migrations.Model{{ImportPath: "github.com/gombit-dev/gombit/auth", TypeName: "RefreshToken"}}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := upgrade.AnalyzeSchema(dir, migrationDir, []upgrade.Release{schemaRelease("v0.9.0", "manual",
+		upgrade.SchemaChange{Model: "auth.RefreshToken", Table: "refresh_tokens", Change: upgrade.SchemaAltered},
+	)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := strings.Join(r.Steps, "\n")
+	for _, want := range []string{
+		`gombit db plan --dir "db migs/app".`,
+		`gombit db makemigrations upgrade_framework_schema --dir "db migs/app".`,
+		`gombit db migrate --dir "db migs/app",`,
+	} {
+		if !strings.Contains(steps, want) {
+			t.Errorf("steps lack %q:\n%s", want, steps)
+		}
+	}
+}
+
 // TestInformationalSchemaChangesOnlyAdd: an informational change may only
 // add an optional feature's table; altering or removing one an application
 // may have needs a migration, so the change must be manual.

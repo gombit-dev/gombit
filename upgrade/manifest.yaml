@@ -2686,3 +2686,13 @@ releases:
           fails with `database is locked`, and so do the refreshes of the
           running app.
         refs: [578]
+
+      - id: upgrade-steps-quote-paths
+        kind: informational
+        area: cli
+        summary: "The commands `gombit upgrade` and `gombit upgrade contract` print quote a path that a shell would split."
+        details: |
+          With `--migrations "db migs"`, the steps read
+          `gombit db plan --dir "db migs"`. Without the quotes, they failed when
+          copied into a shell. Commands with a plain path are as before.
+        refs: [714]

@@ -575,6 +575,12 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - `upload.Receive` works with the largest `Policy.MaxBytes` that `Policy.Validate` accepts; it panicked. (`upload-largest-max-bytes`, behavior, [#687](https://github.com/gombit-dev/gombit/issues/687))
 
+- The commands `gombit upgrade` and `gombit upgrade contract` print quote a path that a shell would split. (`upgrade-steps-quote-paths`, cli, [#714](https://github.com/gombit-dev/gombit/issues/714))
+
+  With `--migrations "db migs"`, the steps read
+  `gombit db plan --dir "db migs"`. Without the quotes, they failed when
+  copied into a shell. Commands with a plain path are as before.
+
 ## v0.10.1
 
 ### Informational

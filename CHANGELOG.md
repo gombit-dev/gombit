@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- The commands that `gombit upgrade` prints for the required migration steps, and
+  that `gombit upgrade contract` prints to regenerate the artifacts, quote a path
+  with a space or another character that a shell acts on. Copied as printed, they
+  failed with `unexpected argument`
+  ([#714](https://github.com/gombit-dev/gombit/issues/714)).
 - One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
   Redis cache driver is applied at most once. When the connection was lost after
   Redis ran the command and before its reply, the client sent it again, and the
