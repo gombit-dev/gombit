@@ -195,6 +195,7 @@ func TestResetPostgresKeepsOwnerAndGrants(t *testing.T) {
 	f.exec("GRANT USAGE ON SCHEMA tenant1 TO PUBLIC")
 	const state = "SELECT nspowner::regrole::text || (SELECT string_agg(a::text, ' ' ORDER BY a::text) FROM unnest(nspacl) a) FROM pg_namespace WHERE nspname = 'tenant1'"
 	before := f.text(state)
+	f.migration("20260101000000_init.sql", "CREATE TABLE widgets (id bigserial PRIMARY KEY);")
 	f.opts.Stdout = io.Discard
 	f.reset()
 	if after := f.text(state); after != before {
@@ -287,9 +288,21 @@ func TestResetPostgresRefusesASearchPathAtlasDoesNotFind(t *testing.T) {
 func TestResetPostgresWithoutASchema(t *testing.T) {
 	f := newResetFixture(t, "missing_tenant")
 	f.exec("CREATE TABLE public.kept (id int)")
+	f.migration("20260101000000_init.sql", "CREATE TABLE widgets (id bigserial PRIMARY KEY);")
 	err := Reset(context.Background(), f.opts)
-	if err == nil || !strings.Contains(err.Error(), "does not exist") {
+	if err == nil || !strings.Contains(err.Error(), "no schema to work in") {
 		t.Errorf("Reset() = %v, want an error about the missing schema", err)
 	}
 	f.want("public.kept", true)
+}
+
+// TestDropSchemaPostgresWithoutAMigrationDir: a test helper of an app may call
+// it with a DSN only.
+func TestDropSchemaPostgresWithoutAMigrationDir(t *testing.T) {
+	f := newResetFixture(t, "")
+	f.exec("CREATE TABLE public.stale (id int)")
+	if err := DropSchema(context.Background(), f.opts.ApplyOptions); err != nil {
+		t.Fatalf("DropSchema() = %v", err)
+	}
+	f.want("public.stale", false)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/gombit-dev/gombit/config"
@@ -55,7 +56,7 @@ func DropSchema(ctx context.Context, opts ApplyOptions) error {
 			return err
 		}
 		files, _, err := ListMigrationFilesWithSkipped(migrationDir)
-		if err != nil {
+		if err != nil && !errors.Is(err, os.ErrNotExist) { // without one, no migration created a schema
 			return err
 		}
 		if err := dropPostgresSchema(db.DB, opts.Database, files, opts.Stdout, opts.Stderr); err != nil {
