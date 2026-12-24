@@ -503,6 +503,13 @@ batch, and the command exits non-zero. The failing migration is not recorded:
 If nothing is pending relative to `framework_migrations`, migrate prints
 `No pending migrations.` and does not invoke Atlas apply.
 
+Several `gombit db migrate` may start at once on PostgreSQL and MySQL, as when a
+deploy starts two replicas that both migrate, also on an empty database. One
+applies the migrations. The others wait for Atlas's lock, find nothing left to
+do and exit 0. Atlas waits 10 seconds for the lock, so while a migration takes
+longer than that, the others fail with `acquiring database lock`: run such a
+migration once, before the replicas start. On SQLite, Atlas does not wait at all.
+
 Atlas runs every `*.sql` file directly in the migration directory, whatever its
 name, so `migrate` refuses the directory while it has one that Gombit could not
 record: a name other than `<version>_<name>.sql` (digits, then letters, digits,

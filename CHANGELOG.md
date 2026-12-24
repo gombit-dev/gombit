@@ -22,6 +22,12 @@ version.
 
 ### Fixed
 
+- Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL
+  database, as when a deploy starts two replicas that both migrate. All but one
+  failed to create `framework_migrations`, with `duplicate key value violates
+  unique constraint "pg_type_typname_nsp_index"` or `Table
+  'framework_migrations' already exists`
+  ([#703](https://github.com/gombit-dev/gombit/issues/703)).
 - Old `refresh_tokens` rows are deleted. Every sign-in and refresh wrote a row
   that nothing removed, so the table grew without bound and kept the device
   details of sessions long over. A row now goes 7 days after its token expired:

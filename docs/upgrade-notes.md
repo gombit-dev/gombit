@@ -497,6 +497,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   before, `gombit client generate` against the right server writes it
   again.
 
+- Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`. (`concurrent-migrate-on-an-empty-database`, cli, [#703](https://github.com/gombit-dev/gombit/issues/703))
+
 ## v0.10.1
 
 ### Informational
