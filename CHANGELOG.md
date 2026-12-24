@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- `gombit make resource` in a MySQL app refuses `unique` and `index` on `text`
+  and `json` fields and on strings of more than 768 characters, which MySQL
+  cannot index. It wrote the resource, and then its migration, every later one
+  and the server's start failed
+  ([#730](https://github.com/gombit-dev/gombit/issues/730)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,

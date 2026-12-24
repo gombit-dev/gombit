@@ -598,6 +598,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
 
+- `gombit make resource` in a MySQL app refuses `unique` or `index` on a `text` or `json` field, or on a string of more than 768 characters, which MySQL cannot index, before it writes anything. (`make-resource-mysql-indexes`, cli, [#730](https://github.com/gombit-dev/gombit/issues/730))
+
 ## v0.10.1
 
 ### Informational

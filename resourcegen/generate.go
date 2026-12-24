@@ -148,6 +148,13 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	if err := checkReservedTables(name, fields); err != nil {
 		return nil, err
 	}
+	appDriver, err := configuredDriver(opts.WorkDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkMySQLIndexes(appDriver, fields); err != nil {
+		return nil, err
+	}
 	module, err := readModulePath(opts.WorkDir)
 	if err != nil {
 		return nil, err
@@ -939,6 +946,22 @@ func databaseDriver(workDir string) (config.DatabaseDriver, error) {
 			envDatabaseDriver, recorded, driver)
 	}
 	return driver, nil
+}
+
+// configuredDriver is the driver the app names, in the environment or .env, or
+// else in gombit.yaml, and "" when it names none. Unlike databaseDriver it does
+// not need the rest of the configuration to be valid, so it also serves a run
+// that writes no SQL.
+func configuredDriver(workDir string) (config.DatabaseDriver, error) {
+	lookup, err := config.LookupFromDir(workDir)
+	if err != nil {
+		return "", fmt.Errorf("resourcegen: read the database driver: %w", err)
+	}
+	if driver, set := lookup(envDatabaseDriver); set {
+		return config.DatabaseDriver(strings.TrimSpace(driver)), nil
+	}
+	recorded, err := recordedDatabase(workDir)
+	return config.DatabaseDriver(recorded), err
 }
 
 // recordedDatabase is the database: line of gombit.yaml, or "" without one.
