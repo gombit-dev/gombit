@@ -10,6 +10,14 @@ version.
 
 ## [Unreleased]
 
+### Fixed
+
+- `gombit db verify` and the deployment manifest report `ALTER COLUMN "email"
+  DROP NOT NULL` and `DROP DEFAULT` as a change of `email` that loses no data.
+  They reported that a column named `NOT` or `DEFAULT` is dropped, and asked to
+  confirm the data loss
+  ([#736](https://github.com/gombit-dev/gombit/issues/736)).
+
 ## [0.11.0] — 2026-12-24
 
 ### Changed

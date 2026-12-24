@@ -173,16 +173,20 @@ func classifyAlter(d sqlscan.Dialect, stmt string) Operation {
 	if m := reAlterTable.FindStringSubmatch(masked); m != nil {
 		actions = m[2]
 	}
-	if _, ok := droppedColumn(actions); ok {
-		col, _ := droppedColumn(body)
+	// DROP NOT NULL after ALTER COLUMN drops no column.
+	if _, ok := droppedColumn(withoutAttributeDrops(actions)); ok {
+		col, _ := droppedColumn(withoutAttributeDrops(body))
 		return Operation{Kind: OpDropColumn, Resource: table, Column: col, Safety: SafetyDataLoss}
 	}
-	if _, ok := alteredColumn(actions); ok {
-		col, _ := alteredColumn(body)
+	if _, ok := alteredColumn(reRelaxColumn.ReplaceAllString(actions, "")); ok {
+		col, _ := alteredColumn(reRelaxColumn.ReplaceAllString(body, ""))
 		return Operation{Kind: OpAlterColumn, Resource: table, Column: col, Safety: SafetyDataLoss}
 	}
 	if !safeAlter(d, masked) {
 		return Operation{Kind: OpOther, Resource: table, Safety: SafetyDataLoss}
+	}
+	if reRelaxColumn.MatchString(actions) {
+		return Operation{Kind: OpAlterColumn, Resource: table, Column: ident(reRelaxColumn, body), Safety: SafetyNonDestructive}
 	}
 	if reRenameColumn.MatchString(body) {
 		return Operation{Kind: OpRenameColumn, Resource: table, Column: ident(reRenameColumn, body), Safety: SafetyNonDestructive}
@@ -201,7 +205,16 @@ func classifyAlter(d sqlscan.Dialect, stmt string) Operation {
 	return Operation{Kind: OpOther, Resource: table, Safety: SafetyNonDestructive}
 }
 
+// alterColumnDrop is an ALTER [COLUMN] <column> DROP, up to what it drops: an
+// attribute of the column, never the column.
+const alterColumnDrop = `(?is)\bALTER\s+(?:COLUMN\s+)?("[^"]*"|` + "`[^`]*`" + `|[^\s,]+)\s+DROP\s+`
+
 var (
+	reDropAttribute = regexp.MustCompile(alterColumnDrop + `(?:NOT\s+NULL|DEFAULT|IDENTITY|EXPRESSION)\b`)
+	// The ones that change no value: the column takes more than it did, or
+	// later rows get no default.
+	reRelaxColumn = regexp.MustCompile(alterColumnDrop + `(?:NOT\s+NULL|DEFAULT)\b`)
+
 	reAlterActions = regexp.MustCompile(`(?is)^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+(.*)$`)
 	reAlterBare    = regexp.MustCompile(`(?is)\bALTER\s+(\S+)`)
 
@@ -218,6 +231,7 @@ var (
 	// stores nothing.
 	safeAlterAction = regexp.MustCompile(`(?is)^(?:` + strings.Join([]string{
 		`(?:ADD|RENAME)\b.*`,
+		`ALTER\s+(?:COLUMN\s+)?\S+\s+DROP\s+(?:NOT\s+NULL|DEFAULT)`,
 		// PostgreSQL
 		`(?:OWNER\s+TO|CLUSTER\s+ON|VALIDATE\s+CONSTRAINT|REPLICA\s+IDENTITY|(?:NO\s+)?INHERIT|(?:NOT\s+)?OF|(?:ATTACH|DETACH)\s+PARTITION)\b.*`,
 		`(?:RE)?SET\s*\(.*\)`,
@@ -273,6 +287,13 @@ func droppedColumn(body string) (string, bool) {
 		return clean(m[1]), true
 	}
 	return bareColumn(reDropBare, body)
+}
+
+// withoutAttributeDrops leaves the DROP out of each ALTER COLUMN … DROP NOT
+// NULL and the like, so that no DROP is left but those of a column, a
+// constraint or an index.
+func withoutAttributeDrops(body string) string {
+	return reDropAttribute.ReplaceAllString(body, "ALTER COLUMN ${1}")
 }
 
 // alteredColumn returns the name of a column changed by the ALTER body, if any.

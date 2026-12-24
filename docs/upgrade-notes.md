@@ -8,6 +8,17 @@ What each release asks of an application moving to it, newest first. This
 page, the release notes, and the upgrade tooling all come from the same
 compatibility manifest (see [upgrade.md](upgrade.md)).
 
+## Unreleased
+
+### Manual: action required
+
+- `gombit db verify` and the deployment manifest classify `ALTER COLUMN ... DROP NOT NULL` and `DROP DEFAULT` as a non-destructive `alter_column`; they reported a dropped column named `NOT` or `DEFAULT`, and asked for a confirmation. (`manifest-drop-not-null`, cli, [#736](https://github.com/gombit-dev/gombit/issues/736))
+
+  Only for an app with such a statement in a migration that has a
+  committed `.manifest.json`: `gombit db verify` fails with `declared
+  operations do not match the SQL` until you write the manifest again
+  with `gombit db verify --write`.
+
 ## v0.11.0
 
 ### Manual: action required
