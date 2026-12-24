@@ -172,6 +172,7 @@ func TestEmbeddedAssetsCarryNoCSRFCookie(t *testing.T) {
 			}
 		})
 		mountEmbeddedFrontend(router, embeddedFrontend{fsys: fsys, spaFallback: []string{"/"}})
+		mountAdminSPA(router, fsys, "/api/v1")
 
 		for path, want := range map[string][]string{
 			"/":                               {auth.CSRFCookieName},
@@ -180,6 +181,9 @@ func TestEmbeddedAssetsCarryNoCSRFCookie(t *testing.T) {
 			"/assets/app-KkLO3uL1.js":         nil,
 			"/empty/logo.svg":                 nil,
 			"/assets/app-KkLO3uL1.js?lang=en": {"lang"},
+			"/admin":                          {auth.CSRFCookieName},
+			"/admin/products":                 {auth.CSRFCookieName},
+			"/admin/assets/app-KkLO3uL1.js":   nil,
 		} {
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
