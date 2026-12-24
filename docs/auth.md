@@ -1088,8 +1088,10 @@ lifetime is the session's, and an access token must not outlive its session
 ([Sessions](#sessions)).
 
 Production rejects a **non-empty** JWT secret shorter than 32 characters, and
-the generated-app development placeholder, at `config.Load` / `Validate` and
-`gombit doctor` (Appendix C). The secret is redacted by `Config.Redacted()`
+every secret that Gombit's own docs, examples and templates publish (the
+generated-app development placeholder, the secrets in `examples/`), at
+`config.Load` / `Validate` and `gombit doctor` (Appendix C). It refuses those
+published secrets as `GOMBIT_AUTH_MFA_KEY` and `GOMBIT_STORAGE_URL_SECRET` too. The secret is redacted by `Config.Redacted()`
 and `gombit config show`. Empty in production leaves Bearer auth off; set a
 long random secret to enable it.
 

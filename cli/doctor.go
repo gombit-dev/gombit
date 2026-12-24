@@ -336,7 +336,7 @@ func checkInsecure(cfg config.Config) doctorCheck {
 	if cfg.Environment == config.EnvironmentProduction && cfg.Auth.JWTSecret != "" {
 		switch {
 		case config.IsInsecureJWTSecret(cfg.Auth.JWTSecret):
-			issues = append(issues, "production JWT secret is the generated-app development placeholder")
+			issues = append(issues, "production JWT secret is a development placeholder or example secret that Gombit's repository publishes")
 		case len(cfg.Auth.JWTSecret) < config.MinProductionJWTSecretLength:
 			issues = append(issues, fmt.Sprintf("production JWT secret is shorter than %d characters", config.MinProductionJWTSecretLength))
 		}

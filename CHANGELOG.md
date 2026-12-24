@@ -22,6 +22,13 @@ version.
 
 ### Fixed
 
+- Production refuses the secrets that this repository's examples publish, as it
+  already did the generated-app placeholders. The JWT secret in the examples'
+  READMEs is 40 characters long, so an app deployed with it signed its access
+  tokens with a key anyone can read, and `gombit doctor` did not report it. The
+  published secrets are refused for `GOMBIT_JWT_SECRET`, `GOMBIT_AUTH_MFA_KEY`
+  and `GOMBIT_STORAGE_URL_SECRET`
+  ([#504](https://github.com/gombit-dev/gombit/issues/504)).
 - `HEAD` works on every path that has a `GET` route, with the status and headers
   of the `GET` and no body. It was a 405 on `/livez`, `/readyz`, `/metrics`,
   `/openapi.json`, and every API and app route, so health checks and uptime

@@ -12,6 +12,25 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- **Breaking.** An app with `GOMBIT_ENV=production` does not start with a secret copied from Gombit's examples; generate a new one. (`published-secrets-in-production`, security, [#504](https://github.com/gombit-dev/gombit/issues/504))
+
+  - Configuration: `GOMBIT_JWT_SECRET`: some values are now refused in production.
+  - Configuration: `GOMBIT_AUTH_MFA_KEY`: some values are now refused in production.
+  - Configuration: `GOMBIT_STORAGE_URL_SECRET`: some values are now refused in production.
+
+  This is about `dev-only-example-jwt-secret-not-for-prod` and
+  `dev-only-storage-example-url-signing-secret`, as
+  `GOMBIT_JWT_SECRET`, `GOMBIT_AUTH_MFA_KEY` or
+  `GOMBIT_STORAGE_URL_SECRET`. Anyone can read them, so anyone could
+  sign an access token for any user of such an app. Set a random value
+  (`openssl rand -hex 32`) before you upgrade.
+
+  With a new JWT secret, access tokens and storage URLs signed before
+  are refused. Enrolled authenticators and recovery codes stop working
+  too when `GOMBIT_AUTH_MFA_KEY` was one of these values, or is not set
+  (its keys then come from the JWT secret): reset the MFA of those users
+  so that they enroll again.
+
 - `HEAD` on a path with a `GET` route answers with the status and headers of the `GET`, not a 405. (`head-on-get-routes`, behavior, [#502](https://github.com/gombit-dev/gombit/issues/502))
 
   The `GET` route's middleware and handler run for the `HEAD`, and see
