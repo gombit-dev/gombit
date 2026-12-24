@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -133,6 +134,21 @@ func pruneRefreshTokensTx(tx *gorm.DB, userID uint, now time.Time, limit int) (i
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	result := tx.Where("id IN ?", ids).Delete(&RefreshToken{})
-	return result.RowsAffected, result.Error
+	// MySQL scans the whole table for the list when its ids are a large part of
+	// the rows, index hint or not, and locks every row it passes: other users'
+	// refreshes would wait for this transaction or deadlock with it. A lookup of
+	// one id locks one row.
+	step := len(ids)
+	if tx.Name() == "mysql" { // the dialector's name
+		step = 1
+	}
+	var deleted int64
+	for chunk := range slices.Chunk(ids, step) {
+		result := tx.Where("id IN ?", chunk).Delete(&RefreshToken{})
+		if result.Error != nil {
+			return 0, result.Error
+		}
+		deleted += result.RowsAffected
+	}
+	return deleted, nil
 }
