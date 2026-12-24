@@ -2734,7 +2734,7 @@ releases:
           `?title=` and `?ordering=legacy_title` becomes `?ordering=title`.
 
           A Go name with an initialism can be one too, whether you wrote it or
-          `make resource` did before this release: `URLID` is `urlid` in the
+          `make resource` did before v0.11.0: `URLID` is `urlid` in the
           body and `url_id` in the database. The foreign key of
           `plan_b:belongs_to:Plan`, which is filterable by default, is
           `plan_bid` and `plan_b_id`.
