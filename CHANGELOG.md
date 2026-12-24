@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- On PostgreSQL, a list filter with a number that its `int16`, `int32` or
+  smaller column has no room for, such as `?qty=40000`, gives an empty list, as
+  on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,
+  a related id and the `version` of an update like that
+  ([#707](https://github.com/gombit-dev/gombit/issues/707)).
 - `gombit db verify` classifies an `INSERT` that can overwrite a row as data
   loss: `INSERT OR REPLACE`, `ON CONFLICT … DO UPDATE` and `ON DUPLICATE KEY
   UPDATE`. `gombit db lint` already did, but `gombit db verify --strict`
