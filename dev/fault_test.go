@@ -39,7 +39,7 @@ func TestFault_HTTP_DevSpecFetch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dep := faulttest.NewHTTPDependency(t, tc.step)
 			tracker := trackSpecClient(t, dep)
-			body, err := defaultHTTPGet(context.Background(), dep.URL())
+			body, _, err := defaultHTTPGet(context.Background(), dep.URL())
 			if err == nil || !mentionsAny(err.Error(), tc.want) {
 				t.Fatalf("fetch = %q, %v; want an error mentioning one of %q", body, err, tc.want)
 			}
@@ -59,7 +59,7 @@ func TestFault_HTTP_DevSpecFetchTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := defaultHTTPGet(ctx, dep.URL()); !errors.Is(err, context.DeadlineExceeded) {
+	if _, _, err := defaultHTTPGet(ctx, dep.URL()); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("fetch = %v, want context.DeadlineExceeded", err)
 	}
 	// Under a second: well past the 100ms deadline, and well short of the
