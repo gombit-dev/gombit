@@ -2539,3 +2539,15 @@ releases:
           `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
           To use npm instead, delete both files and `frontend/node_modules`.
         refs: [509]
+
+      - id: admin-json-string-stays-string
+        kind: manual
+        breaking: true
+        area: behavior
+        summary: "The admin API stores a string sent for a `json.RawMessage` field as a JSON string; it stored the characters as the document when they were valid JSON."
+        details: |
+          Only a script or client of your own that writes such a field through
+          the admin API has to change, and only if it sends the document as
+          text in a string, as in `{"payload": "{\"a\":1}"}`. Send the document
+          itself: `{"payload": {"a":1}}`. The admin UI already does.
+        refs: [697]

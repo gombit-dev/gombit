@@ -102,6 +102,9 @@ form PATCHes only the fields the operator changed (compared with the values
 it loaded): an untouched field is not written back through the form, which
 shows a datetime to the minute and reads an integer past 2^53 rounded. An
 integer typed past 2^53 is sent as a string, which the server reads exactly.
+A `json` field shows and takes the document's JSON text, so a string document
+has its quotes (`"42"` is a string, `42` a number). The API stores a string as
+a string too: it does not parse JSON text inside one.
 Empty optional (non-boolean) inputs — string, text, date, datetime, json,
 number, relation — are sent as JSON `null` (on an edit, a field changed to
 empty), so a partial PATCH can clear them. On create, booleans and numeric `0` are always included; an edit sends

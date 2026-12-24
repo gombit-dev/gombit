@@ -395,6 +395,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
   To use npm instead, delete both files and `frontend/node_modules`.
 
+- **Breaking.** The admin API stores a string sent for a `json.RawMessage` field as a JSON string; it stored the characters as the document when they were valid JSON. (`admin-json-string-stays-string`, behavior, [#697](https://github.com/gombit-dev/gombit/issues/697))
+
+  Only a script or client of your own that writes such a field through
+  the admin API has to change, and only if it sends the document as
+  text in a string, as in `{"payload": "{\"a\":1}"}`. Send the document
+  itself: `{"payload": {"a":1}}`. The admin UI already does.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))

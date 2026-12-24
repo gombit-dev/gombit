@@ -630,7 +630,7 @@ func unmarshalDocument(val any, src reflect.Value, dest reflect.Type) (reflect.V
 	if !ok {
 		return reflect.Value{}, nil, false
 	}
-	payload, err := documentPayload(val, dest)
+	payload, err := documentPayload(val)
 	if err != nil {
 		return reflect.Value{}, fmt.Errorf("cannot assign %T to %s", val, dest), true
 	}
@@ -640,13 +640,13 @@ func unmarshalDocument(val any, src reflect.Value, dest reflect.Type) (reflect.V
 	return out.Elem(), nil, true
 }
 
-// documentPayload is the JSON text UnmarshalJSON should see. types.JSON
-// must see the encoding of the Go value: a string whose characters are
-// already JSON is still a JSON string, and asJSONBytes would hand those
-// characters over as raw text. json.RawMessage keeps that raw-text shortcut.
-func documentPayload(val any, dest reflect.Type) ([]byte, error) {
-	if dest.PkgPath() == "github.com/gombit-dev/gombit/types" && (dest.Name() == "JSON" || dest.Name() == "NullJSON") {
-		return json.Marshal(val)
+// documentPayload is the JSON text UnmarshalJSON should see: the encoding of
+// the Go value. A string is a JSON string, also when its characters are JSON
+// themselves ("42" is not the number 42, issue #697); asJSONBytes would hand
+// those characters over as they are.
+func documentPayload(val any) ([]byte, error) {
+	if s, ok := val.(string); ok {
+		return json.Marshal(s)
 	}
 	return asJSONBytes(val)
 }

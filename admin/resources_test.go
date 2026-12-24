@@ -631,6 +631,21 @@ func TestResourceJSONAndUUIDWrites(t *testing.T) {
 	if string(stored.Payload) != `{"b":2}` {
 		t.Fatalf("patched payload = %s, want {\"b\":2}", stored.Payload)
 	}
+
+	// A document of any JSON type is stored as sent and comes back as such: a
+	// string stays one when its characters are JSON themselves (#697).
+	for _, doc := range []string{`"hello"`, `"42"`, `"{\"a\":1}"`, `"null"`, `""`, `42`, `true`, `[1]`} {
+		patch := doRequest(app, jar, http.MethodPatch, "/api/v1/admin/resources/tokens/"+id, `{"payload":`+doc+`}`)
+		if patch.Code != http.StatusOK || !strings.Contains(patch.Body.String(), `"payload":`+doc) {
+			t.Errorf("patch %s = %d %s", doc, patch.Code, patch.Body)
+		}
+		if err := app.DB().First(&stored, created.Data["id"]).Error; err != nil {
+			t.Fatal(err)
+		}
+		if string(stored.Payload) != doc {
+			t.Errorf("patched payload = %s, want %s", stored.Payload, doc)
+		}
+	}
 }
 
 func TestResourceAnonymousUnauthorized(t *testing.T) {

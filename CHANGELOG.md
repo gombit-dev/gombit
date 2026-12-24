@@ -22,6 +22,13 @@ version.
 
 ### Fixed
 
+- The admin keeps a JSON string in a `json` field a string. The edit form showed
+  it without its quotes, so saving `"hello"` failed with "must be valid JSON",
+  and `"42"` became the number 42. The admin API did the same to a
+  `json.RawMessage` field: it stored the string `"{\"a\":1}"` as the object
+  `{"a":1}`. A client that sends a document as JSON text in a string has to send
+  the document itself: see the upgrade notes
+  ([#697](https://github.com/gombit-dev/gombit/issues/697)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is
