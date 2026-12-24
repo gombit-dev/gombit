@@ -2573,3 +2573,9 @@ releases:
           fails with `database is locked`, and so do the refreshes of the
           running app.
         refs: [578]
+
+      - id: filter-beyond-the-column
+        kind: informational
+        area: behavior
+        summary: "On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin."
+        refs: [707]

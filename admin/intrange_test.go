@@ -204,3 +204,70 @@ func TestAdminRelationIntegerKeyKeepsItsRoundedStoredValue(t *testing.T) {
 	res := doRequest(app, jar, http.MethodPatch, path, `{"owner_id":9007199254740996}`)
 	assertError(t, res, http.StatusUnprocessableEntity, contract.CodeValidationError)
 }
+
+type narrowTag struct {
+	ID   int16  `gorm:"primaryKey" json:"id"`
+	Name string `json:"name"`
+}
+
+type narrowShelf struct {
+	ID   int32       `gorm:"primaryKey" json:"id"`
+	Name string      `json:"name"`
+	Qty  int16       `json:"qty"`
+	Tags []narrowTag `gorm:"many2many:narrow_shelf_tags;" json:"tags"`
+}
+
+// A number that a compared column has no room for matches no row. PostgreSQL
+// failed the query, a 500 for a filter, an id and a related id (issue #707).
+func TestAdminComparesIntegersBeyondTheColumn(t *testing.T) {
+	runNarrowIntAdmin(t, openSQLite(t))
+}
+
+func runNarrowIntAdmin(t *testing.T, db *database.DB) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	drop := func() { _ = db.Migrator().DropTable("narrow_shelf_tags", &narrowShelf{}, &narrowTag{}) }
+	drop()
+	t.Cleanup(drop)
+	if err := db.AutoMigrate(&narrowTag{}, &narrowShelf{}); err != nil {
+		t.Fatal(err)
+	}
+	app := newCookieAppWithDB(t, db)
+	if err := admin.Register(app, narrowTag{}, admin.Options{Slug: "narrow-tags"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.Register(app, narrowShelf{}, admin.Options{Slug: "narrow-shelves", Filter: []string{"qty"}, Fields: []admin.Field{
+		{Name: "id", Type: admin.TypeInteger, ReadOnly: true},
+		{Name: "name", Type: admin.TypeString},
+		{Name: "qty", Type: admin.TypeInteger},
+		{Name: "tags", Type: admin.TypeRelation, Related: &admin.Relation{Kind: admin.RelManyToMany, Slug: "narrow-tags", LabelField: "name"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&narrowTag{ID: 7, Name: "red"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&narrowShelf{ID: 1, Name: "a", Qty: 5}).Error; err != nil {
+		t.Fatal(err)
+	}
+	jar := loginSuperuser(t, app)
+	const base = "/api/v1/admin/resources/narrow-shelves"
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+		contains           string
+	}{
+		{http.MethodGet, base + "?qty=5", "", http.StatusOK, `"total":1`},
+		{http.MethodGet, base + "?qty=40000", "", http.StatusOK, `"total":0`},
+		{http.MethodGet, base + "?qty=-9000000000", "", http.StatusOK, `"total":0`},
+		{http.MethodGet, base + "/1", "", http.StatusOK, `"name":"a"`},
+		{http.MethodGet, base + "/3000000000", "", http.StatusNotFound, "unknown resource"},
+		{http.MethodPatch, base + "/1", `{"tags":[7]}`, http.StatusOK, `"tags":[7]`},
+		{http.MethodPatch, base + "/1", `{"tags":[7,40000]}`, http.StatusUnprocessableEntity, "does not exist"},
+	} {
+		res := doRequest(app, jar, tc.method, tc.path, tc.body)
+		if res.Code != tc.status || !strings.Contains(res.Body.String(), tc.contains) {
+			t.Errorf("%s %s %s = %d %s, want %d with %s", tc.method, tc.path, tc.body, res.Code, res.Body.String(), tc.status, tc.contains)
+		}
+	}
+}

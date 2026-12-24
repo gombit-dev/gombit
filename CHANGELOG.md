@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- On PostgreSQL, a list filter with a number that its `int16`, `int32` or
+  smaller column has no room for, such as `?qty=40000`, gives an empty list, as
+  on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id
+  and a related id like that
+  ([#707](https://github.com/gombit-dev/gombit/issues/707)).
 - Old `refresh_tokens` rows are deleted. Every sign-in and refresh wrote a row
   that nothing removed, so the table grew without bound and kept the device
   details of sessions long over. A row now goes 7 days after its token expired:

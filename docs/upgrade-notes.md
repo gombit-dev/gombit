@@ -497,6 +497,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   before, `gombit client generate` against the right server writes it
   again.
 
+- On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
+
 ## v0.10.1
 
 ### Informational

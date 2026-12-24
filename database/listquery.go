@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gombit-dev/gombit/contract"
+	"github.com/gombit-dev/gombit/internal/wideint"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -46,6 +47,9 @@ const (
 // trailing, or whitespace-only values are bound as sent without trimming
 // (issue #694); equality itself is up to the column's collation (MySQL's
 // default ignores case and accents).
+//
+// A number that the column has no room for, such as 40000 for an int16, matches
+// no row (issue #707). On PostgreSQL that takes a q with a Model.
 //
 // A raw value that does not parse as kind, or a string one no text column can
 // hold (a NUL byte, invalid UTF-8: TextProblem), returns a D10 validation error
@@ -96,7 +100,7 @@ func FilterEq(ctx context.Context, q *gorm.DB, column string, kind FilterKind, r
 			map[string][]string{column: {"invalid filter value"}},
 		))
 	}
-	return q.Where(clause.Eq{Column: clause.Column{Name: column}, Value: value}), nil
+	return q.Where(clause.Eq{Column: clause.Column{Name: column}, Value: wideint.Arg(q, q.Statement.Model, column, value)}), nil
 }
 
 var errInvalidFilter = errors.New("invalid filter value")
