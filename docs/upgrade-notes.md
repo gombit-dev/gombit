@@ -472,6 +472,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - The admin preserves large integer primary keys and relation IDs when addressing records. (`admin-large-integer-identifiers`, behavior, [#693](https://github.com/gombit-dev/gombit/issues/693))
 
+- `gombit dev` refuses to start when another program listens on the backend's address, and generates the TypeScript client only from the backend it started. (`dev-refuses-address-in-use`, cli, [#510](https://github.com/gombit-dev/gombit/issues/510))
+
+  It kept running with its backend stopped, used the other program's
+  `/openapi.json` for the client and sent the frontend's requests to
+  it. To run two apps at a time, give one another address with `--http`
+  and another `--frontend-port`. If the client of an app was replaced
+  before, `gombit client generate` against the right server writes it
+  again.
+
 ## v0.10.1
 
 ### Informational
