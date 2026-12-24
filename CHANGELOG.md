@@ -22,6 +22,15 @@ version.
 
 ### Fixed
 
+- A job on its last attempt is no longer filed as failed when Redis was away for
+  a moment as it finished, or when it outlived the worker's shutdown. The worker
+  now repeats a failing ack, release or move to the failed jobs for up to 30
+  seconds, and a stopping worker hands back a last attempt that ignores the
+  cancellation, so it runs again. Both were moved to the failed jobs as
+  `attempts exhausted` when their lease expired, even if the job had succeeded.
+  A worker that is killed still counts as a failed attempt, and the message now
+  says that the job may have finished
+  ([#701](https://github.com/gombit-dev/gombit/issues/701)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is

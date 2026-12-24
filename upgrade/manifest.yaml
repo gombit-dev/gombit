@@ -2539,3 +2539,18 @@ releases:
           `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
           To use npm instead, delete both files and `frontend/node_modules`.
         refs: [509]
+
+      - id: jobs-unsettled-last-attempt
+        kind: informational
+        area: behavior
+        summary: "A job on its last attempt is no longer filed as failed because its ack was lost, or because it outlived the worker's shutdown."
+        details: |
+          The worker repeats a failing ack, release or move to the failed jobs
+          for up to 30 seconds, and the job keeps its concurrency slot
+          meanwhile. A last attempt that ignores the cancellation at shutdown
+          runs again.
+
+          A failed job from before the upgrade with the error "previous worker
+          did not settle the job before its lease expired" may have succeeded:
+          check that before you run `gombit jobs retry` on it.
+        refs: [701]
