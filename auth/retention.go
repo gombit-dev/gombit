@@ -37,9 +37,14 @@ const (
 // Signing in and refreshing do this for the user in question, so the table does
 // not grow without it. It is for the users who do not come back: run it
 // periodically (once a day, say) for their rows, with the device details they
-// hold, to go too. It works user by user in short transactions, so it can run
-// beside the application and in several processes, and one that is interrupted
-// keeps what it has deleted.
+// hold, to go too. It works user by user in short transactions, and one that is
+// interrupted keeps what it has deleted.
+//
+// On PostgreSQL and MySQL it can run beside the application and in several
+// processes. On SQLite run it in the application's process, on its database
+// handle: beside it, in a second process, both this and the application's
+// refreshes fail with "database is locked", unless both open the database with
+// _journal_mode=WAL and _txlock=immediate.
 func (s *Service) PruneRefreshTokens(ctx context.Context) (int64, error) {
 	db := s.db.WithContext(ctx)
 	now := s.now()

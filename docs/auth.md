@@ -977,6 +977,12 @@ session; the routes check the request's, as above. Revoking "the others" is
 not exported: it needs the request's current session, which only the HTTP
 handlers know.
 
+`User.IsSuperuser` bypasses all permission checks.
+`gombit createsuperuser` is the only built-in path that sets it;
+`/auth/register` never does. Regular users receive `Permission` keys
+directly or through `Group` membership. See [admin.md](admin.md) for the
+ADMIN-3 assignment helpers and admin enforcement rules.
+
 ### Old refresh tokens
 
 Each sign-in and each refresh writes a row to `refresh_tokens`, and later ones
@@ -1002,14 +1008,15 @@ deleted, err := svc.PruneRefreshTokens(ctx)
 ```
 
 It covers every user, deleted ones included, and returns how many rows it
-deleted. It works in short transactions, one user at a time, so it can run
-beside the app and in several processes at once.
+deleted. It works in short transactions, one user at a time. On PostgreSQL and
+MySQL it can run beside the app and in several processes at once.
 
-`User.IsSuperuser` bypasses all permission checks.
-`gombit createsuperuser` is the only built-in path that sets it;
-`/auth/register` never does. Regular users receive `Permission` keys
-directly or through `Group` membership. See [admin.md](admin.md) for the
-ADMIN-3 assignment helpers and admin enforcement rules.
+On SQLite, call it inside the app's process, with the app's own database handle
+(`app.DB()`): from a goroutine that an [`OnStart`](lifecycle.md) hook starts,
+for example. From a second process it fails with `database is locked`, and so
+do the refreshes of the app that is running. If it has to be a second process,
+put both `_journal_mode=WAL` and `_txlock=immediate` in the
+`GOMBIT_DATABASE_DSN` of both, and leave out `cache=shared`.
 
 ## Audit trail
 

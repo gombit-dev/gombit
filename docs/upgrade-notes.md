@@ -407,6 +407,9 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   back stay: to delete them too, call
   `auth.Service.PruneRefreshTokens` once a day, for example. The first
   call deletes what the table gathered so far, in short transactions.
+  With SQLite, call it inside the app's process: from a second one it
+  fails with `database is locked`, and so do the refreshes of the
+  running app.
 
 ### Informational
 
