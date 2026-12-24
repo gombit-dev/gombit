@@ -27,6 +27,12 @@ version.
   UPDATE`. `gombit db lint` already did, but `gombit db verify --strict`
   reported them as safe. See the upgrade notes
   ([#704](https://github.com/gombit-dev/gombit/issues/704)).
+- `gombit upgrade contract --write` works with a relative `--dir`. It applied the
+  directory twice, so `--dir app` failed with "open app/app/openapi.json: no
+  such file or directory". With `--url` it reported the client as written, but
+  put an empty one in `app/app` and left the app's own stale. Generating a
+  client now also fails when `openapi-typescript` writes no schema
+  ([#698](https://github.com/gombit-dev/gombit/issues/698)).
 - One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
   Redis cache driver is applied at most once. When the connection was lost after
   Redis ran the command and before its reply, the client sent it again, and the
