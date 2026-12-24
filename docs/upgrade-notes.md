@@ -8,6 +8,31 @@ What each release asks of an application moving to it, newest first. This
 page, the release notes, and the upgrade tooling all come from the same
 compatibility manifest (see [upgrade.md](upgrade.md)).
 
+## Unreleased
+
+### Manual: action required
+
+- **Breaking.** `gombit createsuperuser` no longer creates the auth tables while a migration in `database/migrations` is not applied, and a new app's server no longer runs AutoMigrate then: the migration failed with `already exists` if it ran after them. (`automigrate-waits-for-migrations`, cli, [#738](https://github.com/gombit-dev/gombit/issues/738))
+
+  A script that runs `gombit createsuperuser` on a new database now
+  has to run `gombit db migrate` before it.
+
+  `cmd/server/main.go` is yours, so an existing server still creates
+  the tables ahead of a migration that is not applied. To have it wait,
+  import `github.com/gombit-dev/gombit/migrations` and put this before
+  `platform.AutoMigrate(db)` in the `app.OnStart` hook:
+
+  ```go
+  pending, err := migrations.Pending(ctx, db, migrations.DefaultDir)
+  if err != nil {
+      return err
+  }
+  if len(pending) > 0 {
+      app.Logger().Sugar().Warnf("%d migration(s) not applied: run gombit db migrate", len(pending))
+      return nil
+  }
+  ```
+
 ## v0.11.0
 
 ### Manual: action required

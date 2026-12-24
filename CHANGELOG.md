@@ -10,6 +10,17 @@ version.
 
 ## [Unreleased]
 
+### Fixed
+
+- In a new PostgreSQL or MySQL app, starting the server or running
+  `gombit createsuperuser` before `gombit db migrate` no longer makes the
+  bootstrap migration fail with "already exists". Both leave the tables alone
+  while a migration in `database/migrations` is not applied: the server logs a
+  warning, and `createsuperuser` stops if there is no users table. The generated
+  README and `gombit new` say to migrate first. An existing app needs a change
+  in `cmd/server/main.go`: see the upgrade notes
+  ([#738](https://github.com/gombit-dev/gombit/issues/738)).
+
 ## [0.11.0] — 2026-12-24
 
 ### Changed

@@ -95,9 +95,10 @@ gombit db migrate
 gombit db status
 ```
 
-Example product handlers use GORM AutoMigrate on startup so the list/create
-API works before the first Atlas migration exists. Prefer `gombit db` for
-schema you intend to keep.
+The server creates the tables itself (GORM AutoMigrate on startup) only while
+no migration in `database/migrations` is waiting to be applied. If one is, it
+logs a warning and leaves the tables to `gombit db migrate`; so does `gombit
+createsuperuser`. Prefer `gombit db` for schema you intend to keep.
 
 ## Add a resource
 

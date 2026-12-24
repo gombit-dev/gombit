@@ -107,14 +107,22 @@ func runDriverRoundTrip(t *testing.T, cfg config.DatabaseConfig, upSQL string, d
 		now:          func() time.Time { return time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC) },
 	}
 
-	if err := Migrate(context.Background(), opts); err != nil {
-		t.Fatalf("Migrate() error = %v", err)
-	}
 	db, err := database.Open(cfg)
 	if err != nil {
 		t.Fatalf("database.Open() error = %v", err)
 	}
 	defer func() { _ = db.Close() }()
+	wantPending := func(when string, want int) {
+		t.Helper()
+		if files, err := Pending(context.Background(), db, migrationDir); err != nil || len(files) != want {
+			t.Errorf("Pending() %s = %v, %v; want %d", when, files, err, want)
+		}
+	}
+	wantPending("before migrate", 1)
+	if err := Migrate(context.Background(), opts); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+	wantPending("after migrate", 0)
 	if !db.Migrator().HasTable("widgets") {
 		t.Fatal("expected widgets table after migrate")
 	}
@@ -134,6 +142,7 @@ func runDriverRoundTrip(t *testing.T, cfg config.DatabaseConfig, upSQL string, d
 	if db.Migrator().HasTable("widgets") {
 		t.Fatal("widgets table should be gone after rollback")
 	}
+	wantPending("after rollback", 1)
 }
 
 func runSeedResetRoundTrip(t *testing.T, cfg config.DatabaseConfig, upSQL string, seedSQL string) {

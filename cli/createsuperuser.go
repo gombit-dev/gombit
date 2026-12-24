@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"github.com/gombit-dev/gombit/auth"
 	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/database"
+	"github.com/gombit-dev/gombit/migrations"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -40,8 +42,9 @@ The password is hashed with the same bcrypt hasher as /auth/register
 (auth.Service), and duplicate emails are refused with the same unique
 constraint.
 
-Development and test AutoMigrate the auth tables so a fresh local DB
-works. Production never AutoMigrates: run gombit db migrate first.`,
+The users table comes from gombit db migrate. Development and test create
+the auth tables themselves where there is no migration to run, so a fresh
+local DB works.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := LoadConfig()
@@ -71,7 +74,7 @@ works. Production never AutoMigrates: run gombit db migrate first.`,
 			}
 			defer func() { _ = db.Close() }()
 
-			if err := prepareAuthSchema(cfg.Environment, db); err != nil {
+			if err := prepareAuthSchema(cmd.Context(), cfg.Environment, db); err != nil {
 				return fmt.Errorf("gombit createsuperuser: %w", err)
 			}
 
@@ -111,17 +114,28 @@ func superuserCredentialError(email string, err error) error {
 	return fmt.Errorf("gombit createsuperuser: %q is not a bare email address of at most 255 characters (such as admin@example.com)", email)
 }
 
-func prepareAuthSchema(env config.Environment, db *database.DB) error {
-	if env == config.EnvironmentProduction {
-		if db.Migrator().HasTable(&auth.User{}) {
+// prepareAuthSchema makes sure there is a users table. Outside production it
+// creates the auth tables itself, unless a migration is still to run: that
+// one may create them, and would then fail with "already exists" (#738).
+func prepareAuthSchema(ctx context.Context, env config.Environment, db *database.DB) error {
+	reason := "production never AutoMigrates"
+	if env != config.EnvironmentProduction {
+		pending, err := migrations.Pending(ctx, db, migrations.DefaultDir)
+		if err != nil {
+			return err
+		}
+		if len(pending) == 0 {
+			if err := auth.Migrate(db.DB); err != nil {
+				return fmt.Errorf("migrate auth tables: %w", err)
+			}
 			return nil
 		}
-		return errors.New("users table is missing; run gombit db migrate first (production never AutoMigrates)")
+		reason = fmt.Sprintf("%d migration(s) in %s not applied", len(pending), migrations.DefaultDir)
 	}
-	if err := auth.Migrate(db.DB); err != nil {
-		return fmt.Errorf("migrate auth tables: %w", err)
+	if db.Migrator().HasTable(&auth.User{}) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("users table is missing; run gombit db migrate first (%s)", reason)
 }
 
 func resolveSuperuserCredentials(cmd *cobra.Command, email, password string, noInput bool) (string, string, error) {

@@ -888,9 +888,13 @@ in. It loads config with `config.Load`, opens the database with
 `database.Open`, then calls `auth.Service.CreateSuperuser`.
 
 In development and test, the command runs `auth.Migrate` (GORM AutoMigrate)
-so a fresh local DB works before Atlas migrations exist. In production it
+so a fresh local DB works before Atlas migrations exist. It does not while a
+migration in `database/migrations` is not applied, since that migration could
+then no longer create the tables (see
+[migrations.md](migrations.md#the-bootstrap-migration)). In production it
 never AutoMigrates: schema changes belong to `gombit db migrate`. If the
-users table is missing, the command fails and tells you to migrate first.
+users table is missing in either case, the command fails and tells you to
+migrate first.
 `CreateSuperuser` shares `Register`'s unique-email path — duplicate emails
 are refused with the same error as `/auth/register` — and its rules
 (`auth.CheckNewAccount`), checked before the database is opened: the email

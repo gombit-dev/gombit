@@ -2781,3 +2781,32 @@ releases:
           Go's minimal version selection moves an app's build to them with the
           framework upgrade.
         refs: [787, 807, 809]
+
+  - version: unreleased
+    changes:
+
+      - id: automigrate-waits-for-migrations
+        kind: manual
+        breaking: true
+        area: cli
+        summary: "`gombit createsuperuser` no longer creates the auth tables while a migration in `database/migrations` is not applied, and a new app's server no longer runs AutoMigrate then: the migration failed with `already exists` if it ran after them."
+        details: |
+          A script that runs `gombit createsuperuser` on a new database now
+          has to run `gombit db migrate` before it.
+
+          `cmd/server/main.go` is yours, so an existing server still creates
+          the tables ahead of a migration that is not applied. To have it wait,
+          import `github.com/gombit-dev/gombit/migrations` and put this before
+          `platform.AutoMigrate(db)` in the `app.OnStart` hook:
+
+          ```go
+          pending, err := migrations.Pending(ctx, db, migrations.DefaultDir)
+          if err != nil {
+              return err
+          }
+          if len(pending) > 0 {
+              app.Logger().Sugar().Warnf("%d migration(s) not applied: run gombit db migrate", len(pending))
+              return nil
+          }
+          ```
+        refs: [738]

@@ -20,19 +20,25 @@ default), `gombit new` also **applies** it immediately, so
 `gombit db status` shows it already applied before you've run `db migrate`
 yourself. `--database postgres`/`mysql` get a placeholder DSN until you edit
 `.env` with real credentials, so those are seeded but left for you to apply
-with `gombit db migrate` once configured — same as always. If Atlas isn't
+with `gombit db migrate` once configured, before you start the app: until then
+it has no tables. If Atlas isn't
 installed at all, `gombit new` prints the equivalent
 `gombit db makemigrations bootstrap --model ...` command to run once it is.
 
-This exists because `AutoMigrate` also runs at every app startup
-(`app.OnStart`), creating those tables directly through GORM — including the
-very first `gombit dev`, which the tutorial has you start before you ever
-touch migrations yourself. Without the bootstrap migration **applied** before
-that first run, `AutoMigrate` creates the tables live first, and applying the
-migration afterward fails with `table users already exists`. Seeding it
-without applying it isn't enough on its own: Atlas's tracked history has to
-actually match the live database, not just have a migration file on disk
-describing what it should eventually look like.
+This exists because `AutoMigrate` also runs at app startup (`app.OnStart`),
+creating those tables directly through GORM. A migration applied after that
+fails with `table users already exists`: Atlas's tracked history has to match
+the live database.
+
+So the server leaves the tables alone while a migration in
+`database/migrations` is not applied (`migrations.Pending`, the ones
+`gombit db status` lists as pending). It logs a warning and starts;
+`gombit db migrate` then applies cleanly, whatever you ran first.
+`gombit createsuperuser` does the same, and stops if there is no users table
+yet. `AutoMigrate` still runs when nothing is pending, and when there is no
+`database/migrations` directory where the server runs, as with a binary
+deployed on its own. An in-memory SQLite database, which `gombit db migrate`
+can't reach, never has a pending migration.
 
 ## Generate A Migration
 

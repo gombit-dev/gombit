@@ -54,15 +54,13 @@ func bootstrapModels(module string) []migrations.Model {
 // this runs unprompted, not because the user explicitly asked to generate a
 // migration.
 //
-// Applying it matters as much as writing it: AutoMigrate runs unconditionally
-// at every app startup (app.OnStart), including the very first `gombit dev`
-// — before the reader ever reaches chapter 3's own `gombit db migrate`.
-// Leaving the migration merely written (not applied) means AutoMigrate
-// creates these tables live the moment `gombit dev` first runs, and applying
-// the migration afterward fails with "table already exists" (#102) — the
-// same symptom #96 described, just surfacing one step earlier. Applying it
-// now means AutoMigrate's later run is a safe no-op against tables that
-// already have the correct shape.
+// Applying it matters as much as writing it: the first `gombit dev` comes
+// before the reader ever reaches chapter 3's own `gombit db migrate`. While
+// the migration is written but not applied, the server and createsuperuser
+// leave the tables to it (migrations.Pending), or it would fail with "table
+// already exists" (#102, #738), so the app has no tables until it runs.
+// Applying it now means the first run has them, and AutoMigrate's is a safe
+// no-op against tables that already have the correct shape.
 //
 // Only SQLite is applied automatically: postgres/mysql get a placeholder DSN
 // (USER:PASSWORD@...) from gombit new until the reader edits .env with real
@@ -95,7 +93,7 @@ func seedBootstrapMigration(ctx context.Context, opts Options) error {
 	}
 
 	if driver != config.DatabaseDriverSQLite {
-		return printMigrateHint(opts, "it needs "+string(driver)+" credentials in .env before it can be applied")
+		return printMigrateHint(opts, "it needs "+string(driver)+" credentials in .env")
 	}
 
 	err = scaffoldMigrate(ctx, migrations.ApplyOptions{
@@ -115,7 +113,7 @@ func seedBootstrapMigration(ctx context.Context, opts Options) error {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		return printMigrateHint(opts, fmt.Sprintf("seeded it but could not apply it (%v)", err))
+		return printMigrateHint(opts, err.Error())
 	}
 	return nil
 }
@@ -127,15 +125,16 @@ func printMakeMigrationsHint(opts Options, models []migrations.Model, reason str
 	}
 	_, err := fmt.Fprintf(
 		opts.Stdout,
-		"note: %s; run this once before gombit db migrate so Atlas's history matches "+
-			"what AutoMigrate creates at startup:\n  gombit db makemigrations bootstrap%s\n",
+		"note: %s; run this once, and then gombit db migrate, before you start the app: "+
+			"without a migration the server creates the tables itself, and a later one would fail on them:\n"+
+			"  gombit db makemigrations bootstrap%s\n",
 		reason, args,
 	)
 	return err
 }
 
 func printMigrateHint(opts Options, reason string) error {
-	_, err := fmt.Fprintf(opts.Stdout, "note: %s; run gombit db migrate once it does\n", reason)
+	_, err := fmt.Fprintf(opts.Stdout, "note: the bootstrap migration is not applied: %s; the app has no tables until you run gombit db migrate\n", reason)
 	return err
 }
 

@@ -232,3 +232,36 @@ func TestRunCreateSuperuserProductionRequiresMigratedSchema(t *testing.T) {
 		t.Fatal("production createsuperuser AutoMigrated the users table, want no schema change")
 	}
 }
+
+// TestRunCreateSuperuserLeavesTablesToPendingMigrations is issue #738: the
+// auth tables were created ahead of the bootstrap migration, which then failed
+// with "already exists" and stayed pending.
+func TestRunCreateSuperuserLeavesTablesToPendingMigrations(t *testing.T) {
+	app := t.TempDir()
+	t.Chdir(app)
+	cfg := testCreateSuperuserConfig(t, filepath.Join(app, "app.db"))
+	stubConfig(t, cfg)
+	writeFile(t, filepath.Join("database", "migrations", "20260101000000_bootstrap.sql"), "CREATE TABLE users (id integer);")
+	args := []string{"createsuperuser", "--no-input", "--email", "admin@example.com", "--password", "correct-horse"}
+
+	err := run(context.Background(), args, new(bytes.Buffer), new(bytes.Buffer))
+	if err == nil || !strings.Contains(err.Error(), "run gombit db migrate first") || !strings.Contains(err.Error(), "database/migrations") {
+		t.Fatalf("with a migration pending: %v, want to be told to migrate first", err)
+	}
+	db, err := database.Open(cfg.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if tables, err := db.Migrator().GetTables(); err != nil || len(tables) != 0 {
+		t.Fatalf("tables = %v, %v; want none, so the migration can create them", tables, err)
+	}
+
+	// With the users table there, a later pending migration is no obstacle.
+	if err := auth.Migrate(db.DB); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), args, new(bytes.Buffer), new(bytes.Buffer)); err != nil {
+		t.Fatalf("with a users table: %v", err)
+	}
+}
