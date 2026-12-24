@@ -498,11 +498,31 @@ func TestRebuildWindowMustBeContiguous(t *testing.T) {
 	}
 }
 
+// TestLintUpserts: lint reports the inserts that verify calls data loss, by the
+// name of their table.
+func TestLintUpserts(t *testing.T) {
+	const schema = "table \"items\" {\n  schema = schema.main\n  column \"id\" {\n    null = false\n    type = integer\n  }\n" +
+		"  column \"name\" {\n    null = false\n    type = text\n  }\n  primary_key {\n    columns = [column.id]\n  }\n}\nschema \"main\" {}\n"
+	for sql, want := range map[string]bool{
+		"INSERT OR IGNORE INTO items (name) VALUES ('x') ON CONFLICT (id) DO UPDATE SET name = 'x';": true,
+		"INSERT INTO items (name) VALUES ('x') ON CONFLICT (id) DO UPDATE SET name = 'x';":           true,
+		"INSERT INTO items (name) VALUES ('on conflict (id) do update');":                            false,
+	} {
+		steps := lintSteps(t, config.DatabaseDriverSQLite, schema, schema, sql)
+		s, found := steps["data_change:items.statement_1"]
+		if found != want || found && !s.NeedsAcknowledgement() || !want && len(steps) > 0 {
+			t.Errorf("lint of %q: steps = %v, want data_change:items = %v", sql, keysOf(steps), want)
+		}
+	}
+}
+
 func TestUpsertIsADataChange(t *testing.T) {
 	for _, stmt := range []string{
 		"INSERT OR REPLACE INTO items (id, name) VALUES (1, 'x')",
 		"INSERT INTO items (id, name) VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET name = excluded.name",
 		"INSERT INTO `items` (`id`, `name`) VALUES (1, 'x') ON DUPLICATE KEY UPDATE `name` = VALUES(`name`)",
+		"INSERT OR IGNORE INTO items (id, name) VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET name = 'x'",
+		"INSERT LOW_PRIORITY IGNORE items VALUES (1, 'x') ON DUPLICATE KEY UPDATE name = 'x'",
 	} {
 		if table, ok := upsertTable(stmt); !ok || table != "items" {
 			t.Errorf("upsertTable(%q) = %q, %v; want items", stmt, table, ok)
