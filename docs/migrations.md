@@ -557,9 +557,31 @@ a mid-batch failure aborts the transaction and leaves revision rows unchanged.
 A down file must not have a transaction of its own there: its `COMMIT` would make
 a part of the rollback permanent. If one has `BEGIN`, `START TRANSACTION`,
 `COMMIT`, `END`, `ABORT`, `ROLLBACK` or `PREPARE TRANSACTION`, the rollback is
-refused before any SQL runs. Savepoints are fine. What cannot run in a
-transaction, such as PostgreSQL's `DROP INDEX CONCURRENTLY`, cannot be in a down
-file; run it by hand.
+refused before any SQL runs. Savepoints are fine.
+
+What cannot run in a transaction, such as PostgreSQL's
+`DROP INDEX CONCURRENTLY`, needs the line that Atlas has for the up migration,
+above the first statement of the down file:
+
+```sql
+-- atlas:txmode none
+
+DROP INDEX CONCURRENTLY widgets_name_idx;
+```
+
+Every file of a batch with such a file is then rolled back by itself, the others
+each in a transaction, and is no longer recorded once it is done. When one
+fails, the files before it stay rolled back, and so do the statements before the
+failing one in a file with the line: take those out of the file, fix the rest,
+and run `gombit db rollback` again. Keep such a file short, with a batch of its
+own where you can.
+
+SQLite ignores `PRAGMA foreign_keys` in a transaction, so a down file with
+`PRAGMA foreign_keys = off`, as in the usual rebuild of a table (create the new
+one, copy, drop, rename), has it off for the whole rollback. `ON DELETE` actions
+do not run then. Before the commit, the rollback checks the foreign keys as Atlas
+does for the up migration, and is aborted if it leaves more rows with a broken
+one than there were.
 
 MySQL DDL often auto-commits, so a mid-batch failure can leave the schema
 partially rolled back while revision rows remain; the error lists completed

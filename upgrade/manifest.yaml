@@ -2686,3 +2686,9 @@ releases:
           fails with `database is locked`, and so do the refreshes of the
           running app.
         refs: [578]
+
+      - id: rollback-without-transaction
+        kind: informational
+        area: cli
+        summary: "`gombit db rollback` runs a down file with `-- atlas:txmode none` outside a transaction, and `PRAGMA foreign_keys = off` in a SQLite down file takes effect: rebuilding a table no longer deletes the rows that reference it with `ON DELETE CASCADE`."
+        refs: [709]
