@@ -102,10 +102,11 @@ the tables itself on startup (GORM AutoMigrate).
 
 ```sh
 gombit make resource Book title:string:required
+gombit db migrate
 ```
 
-That writes `internal/book/` (model, thin Huma handler, routes), React
-list/form pages, and registers `book.Register(app)` in
+`make resource` writes `internal/book/` (model, thin Huma handler, routes),
+React list/form pages and the migration for the table, and registers `book.Register(app)` in
 `cmd/server/main.go` via `go/ast`. Re-running is idempotent and will not
 clobber edits unless you pass `--force`. `--service` / `--repo` are opt-in.
 
@@ -113,10 +114,11 @@ Frontend pages import types from `frontend/src/api/generated` and map D10
 `error.fields` into React Hook Form. Run `gombit client generate` or
 `gombit dev` after the API is up.
 
-If Atlas is not installed, the GORM model is still ready for:
+Without Atlas, add `--skip-migrations`. The GORM model is then ready for:
 
 ```sh
 gombit db makemigrations create_books --model github.com/example/demo/internal/book.Book
+gombit db migrate
 ```
 
 ## Add a management command
