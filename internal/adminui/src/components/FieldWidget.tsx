@@ -584,7 +584,7 @@ function inputTypeFor(field: FieldMeta): string {
 
 function helperText(field: FieldMeta): string | undefined {
   if (field.type === "json") {
-    return "JSON, for example an object or array; a string needs its quotes";
+    return "JSON; a string, where the field accepts one, needs its quotes";
   }
   if (field.type === "duration") {
     return "Go duration, for example 1h30m";

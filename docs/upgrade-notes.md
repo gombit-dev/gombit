@@ -395,12 +395,19 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
   To use npm instead, delete both files and `frontend/node_modules`.
 
-- **Breaking.** The admin API stores a string sent for a `json.RawMessage` field as a JSON string; it stored the characters as the document when they were valid JSON. (`admin-json-string-stays-string`, behavior, [#697](https://github.com/gombit-dev/gombit/issues/697))
+- **Breaking.** The admin API stores a string sent for a `json.RawMessage` field as a JSON string, where it stored valid JSON text as the document, and reads a string sent for a `[]byte` field as base64, where it stored the characters. (`admin-json-string-stays-string`, behavior, [#697](https://github.com/gombit-dev/gombit/issues/697))
 
   Only a script or client of your own that writes such a field through
-  the admin API has to change, and only if it sends the document as
-  text in a string, as in `{"payload": "{\"a\":1}"}`. Send the document
-  itself: `{"payload": {"a":1}}`. The admin UI already does.
+  the admin API has to change; the admin UI needs nothing.
+
+  For a `json.RawMessage`, change it if it sends the document as text in
+  a string, as in `{"payload": "{\"a\":1}"}`. Send the document itself:
+  `{"payload": {"a":1}}`.
+
+  For a `[]byte`, change it if it sends plain text, as in
+  `{"data": "hello"}`. Send the bytes as base64, as the API returns
+  them: `{"data": "aGVsbG8="}`. Text that is not base64 gets a 422, but
+  text that happens to be base64, such as `"abcd"`, is decoded.
 
 ### Informational
 

@@ -3,7 +3,9 @@ package admin
 import (
 	"database/sql"
 	"encoding"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -556,6 +558,11 @@ func convertTo(val any, dest reflect.Type) (reflect.Value, error) {
 	if out, err, ok := unmarshalDocument(val, src, dest); ok {
 		return out, err
 	}
+	// A row carries a []byte as encoding/json writes it, base64, and the edit
+	// form sends that string back. Converting it would store the base64 text.
+	if text, ok := val.(string); ok && dest.Kind() == reflect.Slice && dest.Elem().Kind() == reflect.Uint8 {
+		return byteSliceFromJSON(text, dest)
+	}
 	// Go converts an integer to a string as the rune with that code point
 	// (123 becomes "{"); a number written to a string column is its digits.
 	if dest.Kind() == reflect.String {
@@ -615,6 +622,24 @@ func convertTo(val any, dest reflect.Type) (reflect.Value, error) {
 		return out.Elem(), nil
 	}
 	return reflect.Value{}, fmt.Errorf("cannot assign %T to %s", val, dest)
+}
+
+// byteSliceFromJSON reads text, a JSON string, into the byte slice type dest as
+// encoding/json does: base64, or UnmarshalText where dest has one (net.IP).
+func byteSliceFromJSON(text string, dest reflect.Type) (reflect.Value, error) {
+	encoded, err := json.Marshal(text)
+	if err != nil {
+		return reflect.Value{}, err
+	}
+	out := reflect.New(dest)
+	if err := json.Unmarshal(encoded, out.Interface()); err != nil {
+		var corrupt base64.CorruptInputError
+		if errors.As(err, &corrupt) {
+			return reflect.Value{}, errors.New("must be base64")
+		}
+		return reflect.Value{}, err
+	}
+	return out.Elem(), nil
 }
 
 // unmarshalDocument applies json.Unmarshaler when the destination would

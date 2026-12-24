@@ -27,7 +27,9 @@ version.
   and `"42"` became the number 42. The admin API did the same to a
   `json.RawMessage` field: it stored the string `"{\"a\":1}"` as the object
   `{"a":1}`. A client that sends a document as JSON text in a string has to send
-  the document itself: see the upgrade notes
+  the document itself. A `[]byte` field is written as base64, as it is read, so
+  saving the value back keeps the bytes; plain text is refused. See the upgrade
+  notes
   ([#697](https://github.com/gombit-dev/gombit/issues/697)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the

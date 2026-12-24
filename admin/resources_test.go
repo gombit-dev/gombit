@@ -648,6 +648,59 @@ func TestResourceJSONAndUUIDWrites(t *testing.T) {
 	}
 }
 
+// A plain []byte is a json field too, and a row carries it as base64. Saving
+// that string back must keep the bytes, not store the base64 text.
+func TestResourceByteSliceRoundTrips(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	type Blob struct {
+		ID   uint   `gorm:"primaryKey" json:"id"`
+		Data []byte `json:"data"`
+	}
+	app := newCookieApp(t)
+	if err := app.DB().AutoMigrate(&Blob{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.Register(app, Blob{}, admin.Options{Slug: "blobs", Fields: []admin.Field{
+		{Name: "id", Type: admin.TypeInteger, ReadOnly: true},
+		{Name: "data", Type: admin.TypeJSON},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	blob := Blob{Data: []byte(`{"a":1}`)}
+	if err := app.DB().Create(&blob).Error; err != nil {
+		t.Fatal(err)
+	}
+	jar := loginSuperuser(t, app)
+	path := fmt.Sprintf("/api/v1/admin/resources/blobs/%d", blob.ID)
+	stored := func() string {
+		t.Helper()
+		var row Blob
+		if err := app.DB().First(&row, blob.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		return string(row.Data)
+	}
+
+	var got rowEnvelope
+	if err := json.Unmarshal(doRequest(app, jar, http.MethodGet, path, "").Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{"data": got.Data["data"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := doRequest(app, jar, http.MethodPatch, path, string(body)); rec.Code != http.StatusOK || stored() != `{"a":1}` {
+		t.Fatalf("saving %s back = %d, stored %q; want the bytes unchanged", body, rec.Code, stored())
+	}
+	if rec := doRequest(app, jar, http.MethodPatch, path, `{"data":"eyJhIjoyfQ=="}`); rec.Code != http.StatusOK || stored() != `{"a":2}` {
+		t.Fatalf("patch = %d %s, stored %q", rec.Code, rec.Body, stored())
+	}
+	rec := doRequest(app, jar, http.MethodPatch, path, `{"data":"not base64"}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "must be base64") || stored() != `{"a":2}` {
+		t.Fatalf("plain text = %d %s, stored %q; want 422 and the bytes unchanged", rec.Code, rec.Body, stored())
+	}
+}
+
 func TestResourceAnonymousUnauthorized(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	app := newCookieApp(t)
