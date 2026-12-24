@@ -30,6 +30,21 @@ version.
   grants it had, where it used to let every role create tables in `public`. A
   `search_path` that Atlas cannot use, such as a list, is refused before anything
   is dropped. See the upgrade notes ([#702](https://github.com/gombit-dev/gombit/issues/702)).
+- Old `refresh_tokens` rows are deleted. Every sign-in and refresh wrote a row
+  that nothing removed, so the table grew without bound and kept the device
+  details of sessions long over. A row now goes 7 days after its token expired:
+  each sign-in and refresh deletes the old rows of its user, and the new
+  `auth.Service.PruneRefreshTokens` those of every user, for an app to run on a
+  schedule. A revoked or rotated token's row stays until then, so a reused token
+  is still detected. An app that reads old rows, as a login history for example,
+  has to copy them before it upgrades: see the upgrade notes
+  ([#578](https://github.com/gombit-dev/gombit/issues/578)).
+- `gombit dev` no longer replaces the app's TypeScript client with the schema of
+  another program. It refuses to start when another program listens on the
+  backend's address; it kept running, and generated the client from whatever
+  answered there. When another server takes the address later, it prints a
+  warning and leaves the client as it is
+  ([#510](https://github.com/gombit-dev/gombit/issues/510)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is

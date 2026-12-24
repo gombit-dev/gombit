@@ -259,6 +259,16 @@ value came from. An address that
 cannot be listened on is refused before anything starts, named by where it was
 read: `--http` when the flag is set, `GOMBIT_HTTP_ADDR` when configuration
 supplied it.
+
+An address another program already listens on is refused as well, before
+anything starts: stop that program, or choose another address. If another
+server takes the address later, for example while `air` rebuilds the backend,
+`gombit dev` prints a warning and does not regenerate the TypeScript client from
+it. It knows its own backend by an id that it passes in `GOMBIT_DEV_INSTANCE`
+and that the app returns in the `Gombit-Dev-Instance` header of
+`/openapi.json`. An app on a framework release without this id sends none, and
+its document is used as it is.
+
 `--http` and the Vite proxy
 origin are written into the child environment
 (`GOMBIT_HTTP_ADDR`, `GOMBIT_DEV_BACKEND`, `GOMBIT_API_PREFIX`,
