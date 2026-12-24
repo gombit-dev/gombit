@@ -473,6 +473,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   fails with `database is locked`, and so do the refreshes of the
   running app.
 
+- `gombit upgrade check` also exits 1 for a file that build constraints exclude and that names a deprecated framework API. (`upgrade-check-excluded-files`, cli, [#712](https://github.com/gombit-dev/gombit/issues/712))
+
+  A CI job that runs it can fail where it passed. Run it with the tags,
+  `GOOS` or `GOARCH` of the files it lists, for example
+  `GOFLAGS=-tags=integration gombit upgrade check`, and replace the uses
+  it then reports.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))

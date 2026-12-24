@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- `gombit upgrade check` lists the files that build constraints exclude, such as
+  one with `//go:build integration`, when they name a deprecated framework API,
+  and exits 1. It said that no deprecated API is used. `upgrade.CheckDeprecated`
+  returns those files next to the uses
+  ([#712](https://github.com/gombit-dev/gombit/issues/712)).
 - One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
   Redis cache driver is applied at most once. When the connection was lost after
   Redis ran the command and before its reply, the client sent it again, and the

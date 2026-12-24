@@ -660,19 +660,53 @@ func (af appFile) uses(targets map[types.Object]*target) []*ast.Ident {
 	return ids
 }
 
-// unchecked are the application's Go files the load did not type-check
-// (excluded by build constraints) that mention a codemod's API by name:
-// they may use it, unseen. They are found by walking the directory tree as
-// the go command matches ./... (skipping testdata, vendor, names starting
-// with "." or "_", and nested modules the load does not cover), not from
-// the loaded packages: a directory whose every file is excluded yields no
-// package at all, and its files would go unseen.
+// unchecked are the excluded files (excludedFiles) that mention a codemod's
+// API by name: they may use it, unseen.
 func unchecked(root string, pkgs []*packages.Package, mods []Codemod) ([]string, error) {
 	names := map[string]bool{}
 	for _, c := range mods {
 		parts := strings.Split(c.Symbol, ".")
 		names[parts[len(parts)-1]] = true
 	}
+	files, err := excludedFiles(root, pkgs)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, f := range files {
+		// One that does not parse cannot be told: say so.
+		if f.syntax == nil || mentions(f.syntax, names) {
+			out = append(out, f.rel)
+		}
+	}
+	return out, nil
+}
+
+// mentions reports whether an identifier of f is one of names.
+func mentions(f *ast.File, names map[string]bool) bool {
+	found := false
+	ast.Inspect(f, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && names[id.Name] {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// excludedFile is a Go file of the application that the build excludes.
+type excludedFile struct {
+	rel    string    // relative to the application directory
+	syntax *ast.File // nil when it does not parse
+}
+
+// excludedFiles are the application's Go files the load did not type-check
+// (excluded by build constraints), by path. They are found by walking the
+// directory tree as the go command matches ./... (skipping testdata, vendor,
+// names starting with "." or "_", and nested modules the load does not cover),
+// not from the loaded packages: a directory whose every file is excluded yields
+// no package at all, and its files would go unseen.
+func excludedFiles(root string, pkgs []*packages.Package) ([]excludedFile, error) {
 	checked := map[string]bool{}
 	modules := map[string]bool{} // module roots the load covers
 	for _, p := range pkgs {
@@ -686,7 +720,7 @@ func unchecked(root string, pkgs []*packages.Package, mods []Codemod) ([]string,
 			modules[filepath.Clean(p.Module.Dir)] = true
 		}
 	}
-	out := []string{}
+	var out []excludedFile
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -710,25 +744,15 @@ func unchecked(root string, pkgs []*packages.Package, mods []Codemod) ([]string,
 		rel, _ := relTo(root, path)
 		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 		if err != nil {
-			out = append(out, rel) // cannot tell: say so
-			return nil
+			f = nil
 		}
-		mentions := false
-		ast.Inspect(f, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok && names[id.Name] {
-				mentions = true
-			}
-			return !mentions
-		})
-		if mentions {
-			out = append(out, rel)
-		}
+		out = append(out, excludedFile{rel: rel, syntax: f})
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("upgrade: list the application's files: %w", err)
 	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool { return out[i].rel < out[j].rel })
 	return out, nil
 }
 

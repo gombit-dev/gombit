@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"io"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,6 +45,25 @@ type DeprecatedUse struct {
 	Since              string `json:"since,omitempty"`
 	RemovableFrom      string `json:"removable_from,omitempty"`
 	RemovableFromMajor string `json:"removable_from_major,omitempty"`
+}
+
+// DeprecatedReport is what CheckDeprecated finds.
+type DeprecatedReport struct {
+	Uses []DeprecatedUse `json:"uses"`
+	// Unchecked are the files that may have more.
+	Unchecked []UncheckedFile `json:"unchecked"`
+}
+
+// UncheckedFile is a Go file of the application that the current build excludes
+// (build constraints), so that its uses cannot be resolved, and that names a
+// deprecated framework API. A load with its GOOS, GOARCH or tags (GOFLAGS)
+// checks it.
+type UncheckedFile struct {
+	// File is relative to the application directory.
+	File string `json:"file"`
+	// Symbols are the deprecated APIs it names, as DeprecatedUse.Symbol. None
+	// for a file that does not parse, or whose framework import does not load.
+	Symbols []string `json:"symbols"`
 }
 
 // ErrDoesNotLoad: a package of the scanned graph (the application's
@@ -83,8 +105,19 @@ const loadMode = packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
 // It never returns a clean result it cannot vouch for: a package anywhere
 // in the graph that does not load or type-check is ErrDoesNotLoad, and a
 // used framework object from a package outside the indexed graph is an
-// error.
+// error. Files that the current build excludes are not scanned:
+// CheckDeprecated lists those that may have uses.
 func ScanDeprecated(ctx context.Context, workDir string) ([]DeprecatedUse, error) {
+	report, err := CheckDeprecated(ctx, workDir)
+	if err != nil {
+		return nil, err
+	}
+	return report.Uses, nil
+}
+
+// CheckDeprecated is ScanDeprecated, plus the files it could not scan because
+// the current build excludes them, where they name a deprecated framework API.
+func CheckDeprecated(ctx context.Context, workDir string) (*DeprecatedReport, error) {
 	cfg, err := scanConfig(ctx, workDir)
 	if err != nil {
 		return nil, err
@@ -132,7 +165,171 @@ func ScanDeprecated(ctx context.Context, workDir string) ([]DeprecatedUse, error
 		}
 		return a.Symbol < b.Symbol
 	})
-	return s.uses, nil
+	unchecked, err := uncheckedDeprecated(cfg, root, pkgs)
+	if err != nil {
+		return nil, err
+	}
+	return &DeprecatedReport{Uses: s.uses, Unchecked: unchecked}, nil
+}
+
+// uncheckedDeprecated are the excluded files (excludedFiles) that name a
+// deprecated framework API: a package's own by its import, a method or a field
+// by its name alone, which can come from any value.
+//
+// The packages that only those files import are not in pkgs, and may not even
+// type-check in this build, so the declarations are read from their syntax.
+func uncheckedDeprecated(cfg *packages.Config, root string, pkgs []*packages.Package) ([]UncheckedFile, error) {
+	for _, p := range pkgs {
+		if p.Module != nil && p.Module.Path == FrameworkModulePath && p.Module.Dir == root {
+			return nil, nil // the framework's own files
+		}
+	}
+	files, err := excludedFiles(root, pkgs)
+	if err != nil || len(files) == 0 {
+		return nil, err
+	}
+	paths := map[string]bool{}
+	for _, f := range files {
+		for path := range importsOf(f.syntax) {
+			paths[path] = true
+		}
+	}
+	delete(paths, "C")
+	framework := map[string]*frameworkDecls{}
+	add := func(p *packages.Package) {
+		if isFrameworkPath(p.PkgPath) && framework[p.PkgPath] == nil && len(p.GoFiles) > 0 {
+			framework[p.PkgPath] = readFrameworkDecls(p)
+		}
+	}
+	packages.Visit(pkgs, nil, add)
+	if len(paths) > 0 {
+		imported, err := packages.Load(&packages.Config{
+			Context: cfg.Context, Dir: cfg.Dir,
+			Mode: packages.NeedName | packages.NeedFiles | packages.NeedImports | packages.NeedDeps,
+		}, slices.Sorted(maps.Keys(paths))...)
+		if err != nil {
+			return nil, fmt.Errorf("upgrade: load the imports of the files this build excludes: %w", err)
+		}
+		packages.Visit(imported, nil, add)
+	}
+	var out []UncheckedFile
+	for _, f := range files {
+		if symbols, ok := deprecatedNames(f.syntax, framework); !ok || len(symbols) > 0 {
+			out = append(out, UncheckedFile{File: f.rel, Symbols: append([]string{}, symbols...)})
+		}
+	}
+	return out, nil
+}
+
+// frameworkDecls are the deprecated declarations of a framework package.
+type frameworkDecls struct {
+	name       string // the package's
+	deprecated bool   // the package itself
+	top        map[string]string
+	members    map[string][]string // symbols by the name of the method or field
+}
+
+// readFrameworkDecls reads all the files of p, also those this build excludes.
+func readFrameworkDecls(p *packages.Package) *frameworkDecls {
+	decls := &frameworkDecls{name: p.Name, top: map[string]string{}, members: map[string][]string{}}
+	for _, path := range slices.Concat(p.GoFiles, p.IgnoredFiles) {
+		if !strings.HasSuffix(path, ".go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			continue // this build does not use it, or the scan has failed
+		}
+		walkDocs(p.Name, f, func(name *ast.Ident, symbol string, docs []*ast.CommentGroup) {
+			switch {
+			case firstDeprecation(docs) == "":
+			case name == nil:
+				decls.deprecated = true
+			case strings.Count(symbol, ".") == 1:
+				decls.top[name.Name] = symbol
+			default:
+				decls.members[name.Name] = append(decls.members[name.Name], symbol)
+			}
+		})
+	}
+	return decls
+}
+
+// deprecatedNames are the deprecated framework APIs that f names, sorted, and
+// false when that cannot be told.
+func deprecatedNames(f *ast.File, framework map[string]*frameworkDecls) ([]string, bool) {
+	if f == nil {
+		return nil, false
+	}
+	found := map[string]bool{}
+	named := map[string]*frameworkDecls{} // by the name f gives the import
+	var dotted []*frameworkDecls
+	for path, names := range importsOf(f) {
+		if !isFrameworkPath(path) {
+			continue
+		}
+		decls := framework[path]
+		if decls == nil {
+			return nil, false
+		}
+		if decls.deprecated {
+			found[path] = true
+		}
+		for _, name := range names {
+			switch name {
+			case "":
+				named[decls.name] = decls
+			case ".":
+				dotted = append(dotted, decls)
+			default:
+				named[name] = decls
+			}
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			if x, ok := n.X.(*ast.Ident); ok && named[x.Name] != nil {
+				if symbol, ok := named[x.Name].top[n.Sel.Name]; ok {
+					found[symbol] = true
+				}
+			}
+		case *ast.Ident:
+			for _, decls := range dotted {
+				if symbol, ok := decls.top[n.Name]; ok {
+					found[symbol] = true
+				}
+			}
+			for _, decls := range framework {
+				for _, symbol := range decls.members[n.Name] {
+					found[symbol] = true
+				}
+			}
+		}
+		return true
+	})
+	return slices.Sorted(maps.Keys(found)), true
+}
+
+// importsOf are the import paths of f, with the names it gives each ("" for
+// none).
+func importsOf(f *ast.File) map[string][]string {
+	out := map[string][]string{}
+	if f == nil {
+		return out
+	}
+	for _, spec := range f.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			continue
+		}
+		name := ""
+		if spec.Name != nil {
+			name = spec.Name.Name
+		}
+		out[path] = append(out[path], name)
+	}
+	return out
 }
 
 // scanConfig is the load configuration for the app in workDir. Every
@@ -476,6 +673,28 @@ func deprecatedParagraph(doc *ast.CommentGroup) string {
 		}
 	}
 	return ""
+}
+
+// Render writes the uses, each with what to use instead, and the files that
+// could not be checked.
+func (r *DeprecatedReport) Render(w io.Writer) error {
+	if len(r.Uses) > 0 || len(r.Unchecked) == 0 {
+		if err := RenderDeprecated(w, r.Uses); err != nil || len(r.Unchecked) == 0 {
+			return err
+		}
+	}
+	var b strings.Builder
+	b.WriteString("Not checked (excluded by build constraints; rerun with their GOOS, GOARCH or tags): ")
+	fmt.Fprintf(&b, "%d file(s) that may use deprecated framework APIs\n", len(r.Unchecked))
+	for _, f := range r.Unchecked {
+		symbols := "cannot tell which"
+		if len(f.Symbols) > 0 {
+			symbols = strings.Join(f.Symbols, ", ")
+		}
+		fmt.Fprintf(&b, "  %s: %s\n", f.File, symbols)
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
 }
 
 // RenderDeprecated writes the uses, each with what to use instead.

@@ -2686,3 +2686,14 @@ releases:
           fails with `database is locked`, and so do the refreshes of the
           running app.
         refs: [578]
+
+      - id: upgrade-check-excluded-files
+        kind: manual
+        area: cli
+        summary: "`gombit upgrade check` also exits 1 for a file that build constraints exclude and that names a deprecated framework API."
+        details: |
+          A CI job that runs it can fail where it passed. Run it with the tags,
+          `GOOS` or `GOARCH` of the files it lists, for example
+          `GOFLAGS=-tags=integration gombit upgrade check`, and replace the uses
+          it then reports.
+        refs: [712]
