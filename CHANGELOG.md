@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- `gombit make resource` refuses a name whose HTTP path is already served, also
+  when the other resource has no frontend pages, or is the `product` package of
+  a new app (`gombit make resource Products`). It wrote the resource, and the
+  app then panicked at startup with `duplicate operation ID`
+  ([#725](https://github.com/gombit-dev/gombit/issues/725)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,

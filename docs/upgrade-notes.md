@@ -598,6 +598,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
 
+- `gombit make resource` refuses a name whose HTTP path another resource already serves, also one without frontend pages and the scaffolded `product`. The app panicked at startup before. (`make-resource-path-conflict`, cli, [#725](https://github.com/gombit-dev/gombit/issues/725))
+
 ## v0.10.1
 
 ### Informational
