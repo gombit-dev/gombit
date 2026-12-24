@@ -65,7 +65,9 @@ app — including feature routes added later via `app.Router()` — not just
 [`framework/app.go`](../framework/app.go)'s `runtimeMiddlewareStack`.
 
 - **Safe methods** (`GET`, `HEAD`, `OPTIONS`): the middleware ensures a
-  signed `gombit_csrf` cookie exists, minting one if missing. It never
+  signed `gombit_csrf` cookie exists, minting one if missing (the embedded
+  frontend's static files are the exception: they set no cookie, so a CDN can
+  store them). It never
   rejects a safe request.
 - **Unsafe methods** (`POST`, `PUT`, `PATCH`, `DELETE`): the request must
   carry a `gombit_csrf` cookie **and** an identical `X-CSRF-Token` header,

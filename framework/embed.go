@@ -2,20 +2,33 @@ package framework
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/gombit-dev/gombit/auth"
 )
+
+// immutableCacheControl is what a file under WithImmutableAssets is served
+// with: a year, and no revalidation, because its name changes with its content.
+const immutableCacheControl = "public, max-age=31536000, immutable"
 
 // WithEmbeddedFrontend stores fsys and, when it contains index.html at its
 // root, installs a Gin NoRoute handler after framework routes so unmatched
 // GET paths serve the SPA. Huma /api/*, /openapi.json, /docs, and the
 // probe routes still win because they are registered before NoRoute runs.
+//
+// A path that names a directory with its own index.html serves that document
+// (/about serves about/index.html), so a prerendered or multi-page build has a
+// page per URL. Every other path serves the root index.html, for the client's
+// router to handle; WithSPAFallback limits that to the paths it owns.
 //
 // If fsys has no index.html (the gombit new placeholder embed), NoRoute is
 // not installed and unknown paths keep their current 404. Split deploy is
@@ -30,14 +43,87 @@ func WithEmbeddedFrontend(fsys fs.FS) Option {
 	}
 }
 
-func mountEmbeddedFrontend(router *gin.Engine, fsys fs.FS, apiPrefix string, storageOrigins ...string) {
-	if router == nil || fsys == nil {
+// WithSPAFallback limits which unmatched paths the embedded frontend answers
+// with the root index.html: those at or under one of paths. Any other path the
+// build has no file or page for is a 404, with the build's 404.html as its body
+// when there is one and the D10 not-found envelope when not.
+//
+// Without this option every unmatched path is a 200 with index.html, because
+// the server cannot tell a client-side route from a mistyped URL. That is right
+// for an SPA whose client owns every route, and wrong for a site with real pages
+// (see WithEmbeddedFrontend), where search engines read it as a soft 404.
+//
+//	framework.WithSPAFallback("/login", "/app") // /app, /app/users/7, not /apple
+//
+// Each path must be absolute. With none, no path falls back. No effect without
+// an embedded frontend.
+func WithSPAFallback(paths ...string) Option {
+	return func(app *App) error {
+		cleaned, err := cleanFrontendPaths("SPA fallback", paths)
+		if err != nil {
+			return err
+		}
+		app.spaFallback = append(app.spaFallback, cleaned...)
+		app.spaFallbackSet = true
+		return nil
+	}
+}
+
+// WithImmutableAssets serves the embedded frontend's files at or under paths
+// with a one-year immutable Cache-Control, so browsers and CDNs never ask for
+// them again. Only name directories where a file's name changes with its
+// content, such as Vite's /assets: a file replaced under the same name stays
+// stale in every cache that has it. Files a Vite app keeps in public/assets are
+// copied there without a hash. HTML documents are never marked immutable.
+//
+// Each path must be absolute. No effect without an embedded frontend.
+func WithImmutableAssets(paths ...string) Option {
+	return func(app *App) error {
+		cleaned, err := cleanFrontendPaths("immutable assets", paths)
+		if err != nil {
+			return err
+		}
+		app.immutableAssets = append(app.immutableAssets, cleaned...)
+		return nil
+	}
+}
+
+func cleanFrontendPaths(what string, paths []string) ([]string, error) {
+	cleaned := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if !strings.HasPrefix(p, "/") {
+			return nil, fmt.Errorf("framework: %s path %q must start with /", what, p)
+		}
+		cleaned = append(cleaned, path.Clean(p))
+	}
+	return cleaned, nil
+}
+
+// underAny reports whether urlPath is one of paths or below one of them, on
+// segment boundaries: /app covers /app/x and not /apple.
+func underAny(urlPath string, paths []string) bool {
+	return slices.ContainsFunc(paths, func(p string) bool {
+		return p == "/" || urlPath == p || strings.HasPrefix(urlPath, p+"/")
+	})
+}
+
+// embeddedFrontend is what mountEmbeddedFrontend serves, and how.
+type embeddedFrontend struct {
+	fsys            fs.FS
+	apiPrefix       string
+	csp             []string
+	spaFallback     []string // paths that fall back to index.html
+	immutableAssets []string // see WithImmutableAssets
+}
+
+func mountEmbeddedFrontend(router *gin.Engine, frontend embeddedFrontend) {
+	if router == nil || frontend.fsys == nil {
 		return
 	}
-	if !hasIndexHTML(fsys) {
+	if !hasIndexHTML(frontend.fsys) {
 		return
 	}
-	router.NoRoute(embeddedFrontendHandler(fsys, apiPrefix, spaCSP(storageOrigins)))
+	router.NoRoute(frontend.serve)
 }
 
 func hasIndexHTML(fsys fs.FS) bool {
@@ -45,35 +131,50 @@ func hasIndexHTML(fsys fs.FS) bool {
 	return err == nil && info != nil && !info.IsDir()
 }
 
-func embeddedFrontendHandler(fsys fs.FS, apiPrefix string, csp []string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
-			abortNotFound(c)
-			return
-		}
-
-		urlPath := path.Clean("/" + c.Request.URL.Path)
-		if isReservedFrontendPath(urlPath, apiPrefix) {
-			abortNotFound(c)
-			return
-		}
-
-		name := strings.TrimPrefix(urlPath, "/")
-		if name == "index.html" {
-			serveIndexHTML(c, fsys, apiPrefix, csp)
-			return
-		}
-		if name != "" && name != "." && fs.ValidPath(name) {
-			if serveEmbeddedFile(c, fsys, name, csp) {
-				return
-			}
-		}
-
-		// SPA fallback: only GET and HEAD reach this handler at all (the
-		// guard above), and serveIndexHTML writes via writeBytes, which
-		// already skips the body for HEAD — so no method check belongs here.
-		serveIndexHTML(c, fsys, apiPrefix, csp)
+func (f embeddedFrontend) serve(c *gin.Context) {
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		abortNotFound(c)
+		return
 	}
+
+	urlPath := path.Clean("/" + c.Request.URL.Path)
+	if isReservedFrontendPath(urlPath, f.apiPrefix) {
+		abortNotFound(c)
+		return
+	}
+
+	name := strings.TrimPrefix(urlPath, "/")
+	if name == "" {
+		name = "index.html"
+	}
+	if fs.ValidPath(name) {
+		// index.html documents go through serveHTMLDocument, wherever they
+		// are, for the API prefix.
+		if path.Base(name) == "index.html" && serveHTMLDocument(c, f.fsys, name, f.apiPrefix, f.csp, http.StatusOK) {
+			return
+		}
+		cacheControl := ""
+		if underAny(urlPath, f.immutableAssets) {
+			cacheControl = immutableCacheControl
+		}
+		if serveEmbeddedFile(c, f.fsys, name, f.csp, cacheControl) {
+			return
+		}
+		if serveHTMLDocument(c, f.fsys, path.Join(name, "index.html"), f.apiPrefix, f.csp, http.StatusOK) {
+			return
+		}
+	}
+
+	// Only GET and HEAD reach this point (the guard above), and
+	// serveHTMLDocument skips the body for HEAD, so no method check belongs here.
+	if underAny(urlPath, f.spaFallback) &&
+		serveHTMLDocument(c, f.fsys, "index.html", f.apiPrefix, f.csp, http.StatusOK) {
+		return
+	}
+	if serveHTMLDocument(c, f.fsys, "404.html", f.apiPrefix, f.csp, http.StatusNotFound) {
+		return
+	}
+	abortNotFound(c)
 }
 
 func isReservedFrontendPath(urlPath, apiPrefix string) bool {
@@ -147,7 +248,9 @@ func applyBrowserSecurityHeaders(c *gin.Context, csp []string) {
 	header["X-Frame-Options"] = frameOptionsValue
 }
 
-func serveEmbeddedFile(c *gin.Context, fsys fs.FS, name string, csp []string) bool {
+// serveEmbeddedFile serves the file called name and reports whether there is
+// one. cacheControl, when set, is the Cache-Control of a file that is not HTML.
+func serveEmbeddedFile(c *gin.Context, fsys fs.FS, name string, csp []string, cacheControl string) bool {
 	f, err := fsys.Open(name)
 	if err != nil {
 		return false
@@ -176,9 +279,7 @@ func serveEmbeddedFile(c *gin.Context, fsys fs.FS, name string, csp []string) bo
 			}
 			ctype = sniffed
 		}
-		if isHTMLContentType(ctype) {
-			applyBrowserSecurityHeaders(c, csp)
-		}
+		applyEmbeddedFileHeaders(c, ctype, csp, cacheControl)
 		c.Writer.Header().Set("Content-Type", ctype)
 		http.ServeContent(c.Writer, c.Request, info.Name(), info.ModTime(), rs)
 		return true
@@ -191,11 +292,37 @@ func serveEmbeddedFile(c *gin.Context, fsys fs.FS, name string, csp []string) bo
 	if ctype == "" {
 		ctype = "application/octet-stream"
 	}
+	applyEmbeddedFileHeaders(c, ctype, csp, cacheControl)
+	writeBytes(c, http.StatusOK, ctype, data)
+	return true
+}
+
+// applyEmbeddedFileHeaders gives an HTML document the browser security policy,
+// and makes any other file one a shared cache may store.
+func applyEmbeddedFileHeaders(c *gin.Context, ctype string, csp []string, cacheControl string) {
 	if isHTMLContentType(ctype) {
 		applyBrowserSecurityHeaders(c, csp)
+		return
 	}
-	writeBytes(c, ctype, data)
-	return true
+	dropCSRFCookie(c.Writer.Header())
+	if cacheControl != "" {
+		c.Writer.Header().Set("Cache-Control", cacheControl)
+	}
+}
+
+// dropCSRFCookie takes back the CSRF cookie the middleware adds to every safe
+// request without one. A script, stylesheet or image is the same for every
+// visitor, and a CDN does not store a response that sets a cookie. The page
+// that loads the file sets the cookie, and GET /auth/csrf does.
+func dropCSRFCookie(header http.Header) {
+	cookies := slices.DeleteFunc(slices.Clone(header["Set-Cookie"]), func(cookie string) bool {
+		return strings.HasPrefix(cookie, auth.CSRFCookieName+"=")
+	})
+	if len(cookies) == 0 {
+		header.Del("Set-Cookie")
+		return
+	}
+	header["Set-Cookie"] = cookies
 }
 
 // sniffContentType detects the type of a file with no recognised extension
@@ -219,13 +346,14 @@ func isHTMLContentType(ctype string) bool {
 	return mediaType == "text/html" || mediaType == "application/xhtml+xml"
 }
 
-func serveIndexHTML(c *gin.Context, fsys fs.FS, apiPrefix string, csp []string) {
-	data, err := fs.ReadFile(fsys, "index.html")
+// serveHTMLDocument serves the build's document called name with the API prefix
+// filled in, and reports whether there is one.
+func serveHTMLDocument(c *gin.Context, fsys fs.FS, name, apiPrefix string, csp []string, status int) bool {
+	data, err := fs.ReadFile(fsys, name)
 	if err != nil {
-		abortNotFound(c)
-		return
+		return false
 	}
-	data = injectAPIPrefixHTML(data, apiPrefix)
 	applyBrowserSecurityHeaders(c, csp)
-	writeBytes(c, "text/html; charset=utf-8", data)
+	writeBytes(c, status, "text/html; charset=utf-8", injectAPIPrefixHTML(data, apiPrefix))
+	return true
 }
