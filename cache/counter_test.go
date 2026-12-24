@@ -3,6 +3,7 @@ package cache
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -142,19 +143,83 @@ func TestNoopIncrementTTL(t *testing.T) {
 	}
 }
 
-// TestRedisIncrementTTL runs against a real server when
-// GOMBIT_TEST_REDIS_ADDR is set (CI's "Jobs (redis)" job sets it).
-func TestRedisIncrementTTL(t *testing.T) {
+// TestMemoryCounterIsExact and TestRedisCounterIsExact: both drivers return the
+// value the counter holds over the whole int64 range (issue #699).
+func TestMemoryCounterIsExact(t *testing.T) {
+	testCounterIsExact(t, NewMemory(), "exact")
+}
+
+// The Redis one runs when GOMBIT_TEST_REDIS_ADDR is set, as
+// TestRedisIncrementTTL does.
+func TestRedisCounterIsExact(t *testing.T) {
+	client := testRedis(t)
+	key := fmt.Sprintf("gombit-test-exact-%d", time.Now().UnixNano())
+	testCounterIsExact(t, NewRedis(client), key)
+}
+
+func testCounterIsExact(t *testing.T, c interface {
+	Cache
+	Counter
+}, key string) {
+	t.Helper()
+	ctx := context.Background()
+	t.Cleanup(func() { _ = c.Delete(context.Background(), key) })
+	holds := func(call string, got int64, err error, want int64) {
+		t.Helper()
+		var stored int64
+		if _, getErr := c.Get(ctx, key, &stored); getErr != nil {
+			t.Fatal(getErr)
+		}
+		if err != nil || got != want || stored != want {
+			t.Errorf("%s = %d, %v, stored %d; want %d", call, got, err, stored, want)
+		}
+	}
+	for _, want := range []int64{1<<53 + 1, -(1<<53 + 1), math.MaxInt64, math.MinInt64} {
+		if err := c.Delete(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+		got, err := c.IncrementTTL(ctx, key, want, time.Minute)
+		holds("IncrementTTL", got, err, want)
+		if want < 0 {
+			continue
+		}
+		got, found, err := c.DecrementExisting(ctx, key, 0)
+		if !found {
+			t.Error("DecrementExisting() did not find the counter")
+		}
+		holds("DecrementExisting", got, err, want)
+	}
+	// Past the range is an error, and the counter keeps its value.
+	if _, err := c.IncrementTTL(ctx, key, -1, time.Minute); err == nil {
+		t.Error("IncrementTTL() below MinInt64 = nil error")
+	}
+	if _, _, err := c.DecrementExisting(ctx, key, 1); err == nil {
+		t.Error("DecrementExisting() below MinInt64 = nil error")
+	}
+	holds("the counter after them", math.MinInt64, nil, math.MinInt64)
+}
+
+// testRedis is a client of the server GOMBIT_TEST_REDIS_ADDR names (CI's "Jobs
+// (redis)" job sets it); without one the test is skipped.
+func testRedis(t *testing.T) *redis.Client {
+	t.Helper()
 	addr := strings.TrimSpace(os.Getenv("GOMBIT_TEST_REDIS_ADDR"))
 	if addr == "" {
 		t.Skip("GOMBIT_TEST_REDIS_ADDR not set; skipping the Redis counter test")
 	}
-	ctx := context.Background()
 	client := redis.NewClient(&redis.Options{Addr: addr})
 	t.Cleanup(func() { _ = client.Close() })
-	if err := client.Ping(ctx).Err(); err != nil {
+	if err := client.Ping(context.Background()).Err(); err != nil {
 		t.Fatalf("ping Redis at %s: %v", addr, err)
 	}
+	return client
+}
+
+// TestRedisIncrementTTL runs against a real server when
+// GOMBIT_TEST_REDIS_ADDR is set (CI's "Jobs (redis)" job sets it).
+func TestRedisIncrementTTL(t *testing.T) {
+	client := testRedis(t)
+	ctx := context.Background()
 	c := NewRedis(client)
 	key := fmt.Sprintf("gombit-test-counter-%d", time.Now().UnixNano())
 	t.Cleanup(func() { client.Del(context.Background(), key, key+"-plain") })

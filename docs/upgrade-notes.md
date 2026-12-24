@@ -559,6 +559,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   before, `gombit client generate` against the right server writes it
   again.
 
+- On the Redis cache driver, `cache.IncrementTTL` and `cache.DecrementExisting` return the exact value of a counter above 2^53; they returned a rounded one. (`redis-counter-exact-value`, behavior, [#699](https://github.com/gombit-dev/gombit/issues/699))
+
 - `panic(http.ErrAbortHandler)` in a handler cuts the connection, as with plain `net/http`; it ended the response normally, with an empty 200 or a truncated body. (`abort-handler-cuts-connection`, behavior, [#692](https://github.com/gombit-dev/gombit/issues/692))
 
   A test that calls `app.Router().ServeHTTP` itself, without a server,

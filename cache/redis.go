@@ -77,8 +77,13 @@ func (r *Redis) Increment(ctx context.Context, key string, delta int64) (int64, 
 // incrementTTLScript increments KEYS[1] by ARGV[1] and, when the key has no
 // expiry (PTTL -1: just created, or written without one), gives it ARGV[2]
 // milliseconds: one atomic step on the server.
+//
+// Both scripts return the counter as GET has it, a string. Lua turns the
+// integer INCRBY and DECRBY reply into a double, which rounds a counter above
+// 2^53 and makes MaxInt64 come back as MinInt64 (issue #699).
 var incrementTTLScript = redis.NewScript(`
-local value = redis.call('INCRBY', KEYS[1], ARGV[1])
+redis.call('INCRBY', KEYS[1], ARGV[1])
+local value = redis.call('GET', KEYS[1])
 if redis.call('PTTL', KEYS[1]) == -1 then
 	redis.call('PEXPIRE', KEYS[1], ARGV[2])
 end
@@ -92,7 +97,8 @@ var decrementExistingScript = redis.NewScript(`
 if redis.call('EXISTS', KEYS[1]) == 0 then
 	return {0, 0}
 end
-return {redis.call('DECRBY', KEYS[1], ARGV[1]), 1}
+redis.call('DECRBY', KEYS[1], ARGV[1])
+return {redis.call('GET', KEYS[1]), 1}
 `)
 
 // DecrementExisting implements Counter.

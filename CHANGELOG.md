@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- On the Redis cache driver, `cache.IncrementTTL` and `cache.DecrementExisting`
+  return the value the counter holds over the whole `int64` range, as the memory
+  driver does. Above 2^53 they returned a rounded one, and a counter at the
+  maximum came back as the minimum. The value in Redis was always right
+  ([#699](https://github.com/gombit-dev/gombit/issues/699)).
 - The admin keeps a JSON string in a `json` field a string. The edit form showed
   it without its quotes, so saving `"hello"` failed with "must be valid JSON",
   and `"42"` became the number 42. The admin API did the same to a
