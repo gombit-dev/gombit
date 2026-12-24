@@ -278,7 +278,7 @@ func (h *handlers) updateVersioned(ctx context.Context, m *registered, inst any,
 	if err := h.writeFiles(ctx, cl, db, m, before, inst, func(tx *gorm.DB) error {
 		res := database.ScopeEdit(tx, inst, stored).WithContext(ctx).
 			Model(inst).
-			Where(clause.Eq{Column: clause.Column{Name: m.version.column}, Value: expected}).
+			Where(clause.Eq{Column: clause.Column{Name: m.version.column}, Value: wideint.Arg(tx, inst, m.version.column, expected)}).
 			Clauses(clause.Where{Exprs: m.fileFence(before)}).
 			Select("*").
 			Omit(withAssociations(m.updateOmits(before, inst))...).

@@ -217,8 +217,16 @@ type narrowShelf struct {
 	Tags []narrowTag `gorm:"many2many:narrow_shelf_tags;" json:"tags"`
 }
 
+// Register refuses a version next to the many-to-many field of narrowShelf.
+type narrowVersioned struct {
+	ID      uint   `gorm:"primaryKey" json:"id"`
+	Name    string `json:"name"`
+	Version int32  `json:"version"`
+}
+
 // A number that a compared column has no room for matches no row. PostgreSQL
-// failed the query, a 500 for a filter, an id and a related id (issue #707).
+// failed the query, a 500 for a filter, an id, a related id and the version
+// check of a PATCH (issue #707).
 func TestAdminComparesIntegersBeyondTheColumn(t *testing.T) {
 	runNarrowIntAdmin(t, openSQLite(t))
 }
@@ -226,10 +234,10 @@ func TestAdminComparesIntegersBeyondTheColumn(t *testing.T) {
 func runNarrowIntAdmin(t *testing.T, db *database.DB) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	drop := func() { _ = db.Migrator().DropTable("narrow_shelf_tags", &narrowShelf{}, &narrowTag{}) }
+	drop := func() { _ = db.Migrator().DropTable("narrow_shelf_tags", &narrowShelf{}, &narrowTag{}, &narrowVersioned{}) }
 	drop()
 	t.Cleanup(drop)
-	if err := db.AutoMigrate(&narrowTag{}, &narrowShelf{}); err != nil {
+	if err := db.AutoMigrate(&narrowTag{}, &narrowShelf{}, &narrowVersioned{}); err != nil {
 		t.Fatal(err)
 	}
 	app := newCookieAppWithDB(t, db)
@@ -244,6 +252,12 @@ func runNarrowIntAdmin(t *testing.T, db *database.DB) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := admin.Register(app, narrowVersioned{}, admin.Options{Slug: "narrow-versioned"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&narrowVersioned{ID: 1, Name: "a", Version: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Create(&narrowTag{ID: 7, Name: "red"}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -252,6 +266,7 @@ func runNarrowIntAdmin(t *testing.T, db *database.DB) {
 	}
 	jar := loginSuperuser(t, app)
 	const base = "/api/v1/admin/resources/narrow-shelves"
+	const versioned = "/api/v1/admin/resources/narrow-versioned"
 	for _, tc := range []struct {
 		method, path, body string
 		status             int
@@ -264,6 +279,8 @@ func runNarrowIntAdmin(t *testing.T, db *database.DB) {
 		{http.MethodGet, base + "/3000000000", "", http.StatusNotFound, "unknown resource"},
 		{http.MethodPatch, base + "/1", `{"tags":[7]}`, http.StatusOK, `"tags":[7]`},
 		{http.MethodPatch, base + "/1", `{"tags":[7,40000]}`, http.StatusUnprocessableEntity, "does not exist"},
+		{http.MethodPatch, versioned + "/1", `{"name":"b","version":3000000000}`, http.StatusConflict, "modified by another request"},
+		{http.MethodPatch, versioned + "/1", `{"name":"b","version":1}`, http.StatusOK, `"version":2`},
 	} {
 		res := doRequest(app, jar, tc.method, tc.path, tc.body)
 		if res.Code != tc.status || !strings.Contains(res.Body.String(), tc.contains) {
