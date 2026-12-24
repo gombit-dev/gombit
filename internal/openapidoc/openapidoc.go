@@ -10,6 +10,7 @@ import (
 
 	"github.com/pb33f/libopenapi"
 	openapivalidator "github.com/pb33f/libopenapi-validator"
+	validatorerrors "github.com/pb33f/libopenapi-validator/errors"
 )
 
 // Validate returns an error unless data is a valid OpenAPI 3.1 document.
@@ -34,9 +35,23 @@ func Validate(data []byte) error {
 	if len(validatorErrs) > 0 {
 		return fmt.Errorf("create OpenAPI validator: %v", validatorErrs)
 	}
-	valid, documentErrs := validator.ValidateDocument()
-	if !valid || len(documentErrs) > 0 {
-		return fmt.Errorf("invalid OpenAPI 3.1 document: %v", documentErrs)
+	return documentError(validator.ValidateDocument())
+}
+
+// documentError turns the validator's result into an error.
+//
+// A "compilation" error means that the validator could not load its own schema
+// of OpenAPI 3.1. That says nothing about the document, so it isn't reported as
+// an invalid one. It was seen once, on Windows, for a document that the same
+// process had accepted before.
+func documentError(valid bool, errs []*validatorerrors.ValidationError) error {
+	for _, err := range errs {
+		if err.ValidationSubType == "compilation" {
+			return fmt.Errorf("the OpenAPI validator failed, so the document was not checked (try again): %s", err.Reason)
+		}
+	}
+	if !valid || len(errs) > 0 {
+		return fmt.Errorf("invalid OpenAPI 3.1 document: %v", errs)
 	}
 	return nil
 }
