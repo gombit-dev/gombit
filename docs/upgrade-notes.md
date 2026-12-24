@@ -598,6 +598,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
 
+- `gombit generate` writes code that builds for a `file` or `image` field with a read-only (`read`, `read,server`) or write-only (`write`) policy. (`file-field-policies-compile`, scaffold, [#727](https://github.com/gombit-dev/gombit/issues/727))
+
 ## v0.10.1
 
 ### Informational

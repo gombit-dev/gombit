@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- `gombit generate` writes code that builds for a `file` or `image` field that
+  only the response has (`gombit:"read"`, `gombit:"read,server"`: a file that a
+  hook sets) or only the request has (`gombit:"write"`). Only a field the client
+  sets gets an upload endpoint
+  ([#727](https://github.com/gombit-dev/gombit/issues/727)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,
