@@ -32,6 +32,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/gombit-dev/gombit/internal/procgroup"
 	"github.com/gombit-dev/gombit/migrations"
 	"github.com/gombit-dev/gombit/resourcegen"
 )
@@ -61,11 +62,11 @@ type execRunner struct{}
 
 func (execRunner) Run(ctx context.Context, dir, name string, args []string, stdout, stderr io.Writer) error {
 	// #nosec G204 -- generate intentionally runs `go run` on a loader it wrote.
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	return cmd.Run()
+	return procgroup.Run(ctx, cmd)
 }
 
 func (opts *Options) withDefaults() {

@@ -15,6 +15,7 @@ import (
 	"github.com/gombit-dev/gombit/framework"
 	"github.com/gombit-dev/gombit/storage"
 	"github.com/gombit-dev/gombit/storage/claims"
+	"github.com/gombit-dev/gombit/storage/filefield"
 )
 
 // TestFileFieldFlow: the example's Document resource, end to end through
@@ -122,6 +123,15 @@ func TestFileFieldFlow(t *testing.T) {
 	}
 	if ok, _ := storage.Exists(t.Context(), app.Storage(), html); ok {
 		t.Fatal("the refused cover was kept")
+	}
+	// An upload that was swept has to be sent again: a 422, as docs/fields.md
+	// says, and not the 409 of a file another record holds.
+	swept := upload("attachment", pdf, "application/pdf")
+	if res, err := filefield.Claims(db.DB, app.Storage(), app.Logger()).Sweep(t.Context(), 0); err != nil || res.Abandoned == 0 {
+		t.Fatalf("Sweep = %+v, %v; want the upload abandoned", res, err)
+	}
+	if code, out := call(http.MethodPost, api, map[string]any{"title": "f", "attachment": swept, "cover": nil}); code != http.StatusUnprocessableEntity {
+		t.Fatalf("a swept upload = %d %v, want 422", code, out)
 	}
 	// A grant over the field's limits is refused before any upload.
 	if code, _ := call(http.MethodPost, api+"/uploads/cover", map[string]any{"size": 1, "content_type": "text/html"}); code != http.StatusUnprocessableEntity {
