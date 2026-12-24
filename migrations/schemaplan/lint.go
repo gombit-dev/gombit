@@ -148,7 +148,7 @@ var (
 	// An INSERT that overwrites rows: INSERT OR REPLACE / OR UPDATE, or an
 	// upsert clause (ON CONFLICT ... DO UPDATE, ON DUPLICATE KEY UPDATE).
 	reInsertOrReplace = regexp.MustCompile(`(?is)^\s*INSERT\s+OR\s+(?:REPLACE|UPDATE)\s+INTO\s+` + ident)
-	reUpsertClause    = regexp.MustCompile(`(?is)^\s*INSERT\s+(?:(?:LOW_PRIORITY|HIGH_PRIORITY|DELAYED|IGNORE)\s+)*(?:INTO\s+)?` + ident + `.*\b(?:ON\s+CONFLICT\b.*\bDO\s+UPDATE|ON\s+DUPLICATE\s+KEY\s+UPDATE)\b`)
+	reUpsertClause    = regexp.MustCompile(`(?is)^\s*INSERT\s+(?:OR\s+\w+\s+|(?:LOW_PRIORITY|HIGH_PRIORITY|DELAYED|IGNORE)\s+)*(?:INTO\s+)?` + ident + `.*\b(?:ON\s+CONFLICT\b.*\bDO\s+UPDATE|ON\s+DUPLICATE\s+KEY\s+UPDATE)\b`)
 )
 
 // rebuildCopySource returns X when stmt is an Atlas-style rebuild copy into
@@ -378,8 +378,9 @@ func withStatementFindings(driver config.DatabaseDriver, steps []PlanStep, sql s
 			copies[src] = i
 		}
 		// An upsert overwrites rows that already exist. The HOST-3 classifier
-		// says so too, but not which table it writes.
-		if table, ok := upsertTable(stmt); ok {
+		// says which do, but not the table, and upsertTable also matches an
+		// upsert clause in a string.
+		if table, ok := upsertTable(stmt); ok && i < len(ops) && ops[i].Safety == manifest.SafetyDataLoss {
 			add(newStep(StepDataChange, SeverityDestructive, table, fmt.Sprintf("statement_%d", i+1), fmt.Sprintf("Statement %d overwrites existing rows in %s (%s).", i+1, table, firstWords(stmt))))
 			continue
 		}

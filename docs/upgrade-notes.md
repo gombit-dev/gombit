@@ -418,8 +418,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   - `gombit db verify --strict`, and a host that reads
     `requires_confirmation`, now ask for a confirmation of that
     migration. Review it.
-  - `gombit db lint` flags it as before, and now also a MySQL one without
-    `INTO` or with a modifier such as `LOW_PRIORITY`.
+  - `gombit db lint` flags it as before, and now also an `INSERT OR
+    IGNORE ... DO UPDATE` and a MySQL one without `INTO` or with a
+    modifier such as `LOW_PRIORITY`. It no longer flags an `INSERT` that
+    has such a clause only in a string.
   - If the migration has a committed `.manifest.json`, `gombit db verify`
     fails until you write the manifest again with
     `gombit db verify --write`.
