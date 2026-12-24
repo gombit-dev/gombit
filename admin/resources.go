@@ -10,6 +10,7 @@ import (
 	"github.com/gombit-dev/gombit/contract"
 	"github.com/gombit-dev/gombit/database"
 	"github.com/gombit-dev/gombit/field"
+	"github.com/gombit-dev/gombit/internal/wideint"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -277,7 +278,7 @@ func (h *handlers) updateVersioned(ctx context.Context, m *registered, inst any,
 	if err := h.writeFiles(ctx, cl, db, m, before, inst, func(tx *gorm.DB) error {
 		res := database.ScopeEdit(tx, inst, stored).WithContext(ctx).
 			Model(inst).
-			Where(clause.Eq{Column: clause.Column{Name: m.version.column}, Value: expected}).
+			Where(clause.Eq{Column: clause.Column{Name: m.version.column}, Value: wideint.Arg(tx, inst, m.version.column, expected)}).
 			Clauses(clause.Where{Exprs: m.fileFence(before)}).
 			Select("*").
 			Omit(withAssociations(m.updateOmits(before, inst))...).
@@ -412,7 +413,7 @@ func (h *handlers) loadByID(ctx context.Context, m *registered, id string) (any,
 	}
 	inst := m.newInstance()
 	q := withM2MPreloads(db.WithContext(ctx), m)
-	err = q.Where(clause.Eq{Column: clause.Column{Name: m.pkColumn}, Value: pk}).First(inst).Error
+	err = q.Where(clause.Eq{Column: clause.Column{Name: m.pkColumn}, Value: wideint.Arg(q, inst, m.pkColumn, pk)}).First(inst).Error
 	if err != nil {
 		return nil, database.MapLoadError(ctx, err, "unknown resource", "load resource")
 	}
@@ -819,7 +820,7 @@ func applyFilters(ctx context.Context, q *gorm.DB, m *registered, values interfa
 		if val == nil {
 			continue
 		}
-		q = q.Where(clause.Eq{Column: clause.Column{Name: f.column}, Value: val})
+		q = q.Where(clause.Eq{Column: clause.Column{Name: f.column}, Value: wideint.Arg(q, q.Statement.Model, f.column, val)})
 	}
 	return q, nil
 }
