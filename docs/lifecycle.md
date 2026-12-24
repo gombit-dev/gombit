@@ -46,7 +46,11 @@ listener cannot bind, the context is nil, the worker options, flags or driver
 are refused) or when worker mode only prints `-h`. Stop hooks must therefore
 tolerate partial application startup and be safe to call when the resource
 they clean up was never initialized. An `App` runs once: it cannot be run
-again after any of them returns, for whatever reason. A `framework.New` that
+again after any of them returns, for whatever reason. The exception is a
+`RunWorker` that shares the app with others: [in the web
+process](jobs.md#in-the-web-process), `RunContext` stops the workers and then
+does this once, and without a web process, the last worker does. A
+`framework.New` that
 fails closes what it had already opened itself before returning the error.
 
 `RunContext` binds the listener before start hooks run, which lets hooks read

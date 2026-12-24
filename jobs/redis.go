@@ -297,6 +297,16 @@ func (q *RedisQueue) Push(ctx context.Context, queue string, env Envelope, at ti
 	return nil
 }
 
+// redisMillis is d for a PX argument, which takes whole milliseconds and
+// refuses 0: rounded up, so a key lasts at least as long as asked (#498).
+func redisMillis(d time.Duration) int64 {
+	ms := d.Milliseconds()
+	if d%time.Millisecond > 0 {
+		ms++
+	}
+	return ms
+}
+
 // PushUnique implements Queue.
 func (q *RedisQueue) PushUnique(ctx context.Context, queue string, env Envelope, at time.Time, unique UniqueKey) error {
 	if q.closed.Load() {
@@ -326,7 +336,7 @@ func (q *RedisQueue) PushUnique(ctx context.Context, queue string, env Envelope,
 	}
 	k := q.keys(queue)
 	res, err := pushUniqueScript.Run(ctx, q.client, []string{k.jobPrefix + env.ID, k.pending, k.seq, k.unique + unique.Key},
-		data, at.UnixMilli(), env.ID, unique.TTL.Milliseconds(), untilDone).Slice()
+		data, at.UnixMilli(), env.ID, redisMillis(unique.TTL), untilDone).Slice()
 	if err != nil {
 		return fmt.Errorf("jobs: push %q to %s: %w", env.Name, queue, err)
 	}
@@ -791,7 +801,7 @@ func (q *RedisQueue) BeginOnce(ctx context.Context, key, token string, lock time
 	if q.closed.Load() {
 		return 0, ErrClosed
 	}
-	n, err := onceBeginScript.Run(ctx, q.client, []string{q.onceKey(key)}, token, lock.Milliseconds()).Int()
+	n, err := onceBeginScript.Run(ctx, q.client, []string{q.onceKey(key)}, token, redisMillis(lock)).Int()
 	if err != nil {
 		return 0, err
 	}
@@ -810,7 +820,7 @@ func (q *RedisQueue) FinishOnce(ctx context.Context, key, token string, keep tim
 	if q.closed.Load() {
 		return ErrClosed
 	}
-	n, err := onceFinishScript.Run(ctx, q.client, []string{q.onceKey(key)}, token, keep.Milliseconds()).Int()
+	n, err := onceFinishScript.Run(ctx, q.client, []string{q.onceKey(key)}, token, redisMillis(keep)).Int()
 	if err != nil {
 		return err
 	}
