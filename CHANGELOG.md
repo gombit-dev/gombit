@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- `gombit make resource` refuses `min=` / `max=` on every column name that
+  SQLite, PostgreSQL or MySQL does not accept in the CHECK constraint (`rank`,
+  `rows`, `interval`, `placing` and some 220 more). It wrote the resource, and
+  then its migration failed with a syntax error
+  ([#731](https://github.com/gombit-dev/gombit/issues/731)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,
