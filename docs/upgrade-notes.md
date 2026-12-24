@@ -303,6 +303,37 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   them (`min: 7`). The bound in the model and the database is right
   as it is.
 
+- **Breaking.** `gombit dev` and `gombit build --embed` run `npm` unless `frontend/pnpm-lock.yaml` exists; an app that uses pnpm without that lockfile is now run with `npm`. (`frontend-npm-without-pnpm-lockfile`, cli, [#509](https://github.com/gombit-dev/gombit/issues/509))
+
+  They ran `pnpm` whenever it was on `PATH`. To keep pnpm, run
+  `pnpm install` in `frontend/` and commit the `pnpm-lock.yaml` it
+  writes. An app whose `package.json` has something only pnpm reads,
+  such as a `workspace:` or `catalog:` version or `pnpm.overrides`,
+  fails to install with npm or gets other versions until then. An app
+  with the lockfile still runs `pnpm`, and `pnpm` still runs without it
+  where `npm` is absent.
+
+- A new app approves esbuild's build script for pnpm in `frontend/pnpm-workspace.yaml`; in an app scaffolded before, `pnpm install` fails with pnpm 11 until it does too. (`frontend-pnpm-esbuild-approval`, scaffold, [#509](https://github.com/gombit-dev/gombit/issues/509))
+
+  Only an app that uses pnpm has to act. pnpm 11 fails with
+  `ERR_PNPM_IGNORED_BUILDS` until the script is approved. If
+  `frontend/pnpm-workspace.yaml` is not there, create it:
+
+  ```yaml
+  packages:
+    - .
+
+  allowBuilds:
+    esbuild: true
+  ```
+
+  If a failed install already wrote the file, with
+  `esbuild: set this to true or false`, change that value to `true`,
+  and add `packages` as above if anyone uses pnpm 9, which refuses the
+  file without it. That failed install also wrote a
+  `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
+  To use npm instead, delete both files and `frontend/node_modules`.
+
 ### Informational
 
 - `gombit db` commands work when the path of the project or of the SQLite database has a space, `#`, `%` or another character that a URL cannot have. (`special-characters-in-paths`, cli, [#490](https://github.com/gombit-dev/gombit/issues/490))

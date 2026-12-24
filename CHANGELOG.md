@@ -22,6 +22,16 @@ version.
 
 ### Fixed
 
+- `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
+  `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
+  install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is
+  approved. They now run `npm` unless `frontend/pnpm-lock.yaml` exists, and
+  `pnpm` without that file only when `npm` is absent. A new app also has a
+  `frontend/pnpm-workspace.yaml` that approves the script, so `pnpm install`
+  works in it too. An existing app that uses pnpm 11 needs that file, or a fix
+  to the one a failed install left there, and an app that uses pnpm without a
+  lockfile needs to add one: see the upgrade notes
+  ([#509](https://github.com/gombit-dev/gombit/issues/509)).
 - `gombit db` commands work when the path of the project or of the SQLite
   database has a space, `#`, `%` or any other character that a URL cannot
   have. Atlas got the path as it was, and failed or used another one: `/apps/c`
