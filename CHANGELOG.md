@@ -22,6 +22,9 @@ version.
 
 ### Fixed
 
+- `upload.Receive` no longer panics when `Policy.MaxBytes` is the largest value
+  `Policy.Validate` accepts, `math.MaxInt64 - upload.MaxFormBytes`
+  ([#687](https://github.com/gombit-dev/gombit/issues/687)).
 - An interrupted `gombit` command fails. `gombit build --embed`, `gombit new` and
   the other commands that end by themselves exited 0 without a message after
   Ctrl+C or a SIGTERM, so `gombit build --embed && ./deploy.sh` deployed after a

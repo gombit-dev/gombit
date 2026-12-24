@@ -756,8 +756,10 @@ func (l *limitReader) Read(p []byte) (int, error) {
 	if l.read > l.max {
 		return 0, l.tooLarge()
 	}
-	if left := l.max - l.read + 1; int64(len(p)) > left {
-		p = p[:left] // one byte past max is enough to know
+	// One byte past max is enough to know. left+1 could overflow, so it is
+	// only computed where it is less than len(p).
+	if left := l.max - l.read; int64(len(p))-1 > left {
+		p = p[:left+1]
 	}
 	n, err := l.r.Read(p)
 	l.read += int64(n)
