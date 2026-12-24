@@ -473,6 +473,17 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   fails with `database is locked`, and so do the refreshes of the
   running app.
 
+- When `.env` has a variable twice, its last value counts, not its first. (`dotenv-last-value`, config, [#711](https://github.com/gombit-dev/gombit/issues/711))
+
+  Look for variables that a `.env` file of yours has more than once:
+
+  ```sh
+  sed -nE 's/^[[:space:]]*([^#=[:space:]]+)[[:space:]]*=.*/\1/p' .env | sort | uniq -d
+  ```
+
+  The app used the first value of each, and now uses the last. Keep the
+  line with the value you want, and remove the others.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))

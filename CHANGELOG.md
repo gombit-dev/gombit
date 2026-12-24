@@ -22,6 +22,10 @@ version.
 
 ### Fixed
 
+- When `.env` has a variable twice, its last value counts, as when a shell loads
+  the file with `set -a; . ./.env`. The first one did, so a line added at the end
+  to override one above it had no effect
+  ([#711](https://github.com/gombit-dev/gombit/issues/711)).
 - One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
   Redis cache driver is applied at most once. When the connection was lost after
   Redis ran the command and before its reply, the client sent it again, and the
