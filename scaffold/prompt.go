@@ -53,6 +53,7 @@ func (opts *Options) resolveInteractive() error {
 		return err
 	}
 	opts.UI = ui
+	opts.normalizeChoices()
 
 	if opts.Module == "" {
 		module, err := promptLine(opts.Stdout, in, "Go module path", DefaultModulePrefix+"/"+opts.Name)

@@ -10,6 +10,12 @@ version.
 
 ## [Unreleased]
 
+### Fixed
+
+- `gombit new` accepts a prompt's answer in any case (`Postgres`, `Cookie`,
+  `MUI`), as it does for the flags; it failed after the last question
+  ([#744](https://github.com/gombit-dev/gombit/issues/744)).
+
 ## [0.11.0] — 2026-12-24
 
 ### Changed

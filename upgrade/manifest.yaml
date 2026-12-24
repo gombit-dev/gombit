@@ -2781,3 +2781,12 @@ releases:
           Go's minimal version selection moves an app's build to them with the
           framework upgrade.
         refs: [787, 807, 809]
+
+  - version: unreleased
+    changes:
+
+      - id: new-prompt-answers-any-case
+        kind: informational
+        area: cli
+        summary: "`gombit new` accepts a prompt's answer in any case, as it does for the flags."
+        refs: [744]
