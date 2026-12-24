@@ -2573,3 +2573,9 @@ releases:
           fails with `database is locked`, and so do the refreshes of the
           running app.
         refs: [578]
+
+      - id: atlas-with-pgx-dsns
+        kind: informational
+        area: cli
+        summary: "The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`."
+        refs: [706]

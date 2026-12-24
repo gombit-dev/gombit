@@ -497,6 +497,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   before, `gombit client generate` against the right server writes it
   again.
 
+- The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`. (`atlas-with-pgx-dsns`, cli, [#706](https://github.com/gombit-dev/gombit/issues/706))
+
 ## v0.10.1
 
 ### Informational

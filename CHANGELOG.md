@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- `gombit db migrate`, `status`, `reset` and `check` work with a `postgres://`
+  DSN that has several hosts, and with the parameters only the app's driver
+  knows, such as `default_query_exec_mode=simple_protocol` for PgBouncer. Atlas
+  got them as they were and could not connect
+  ([#706](https://github.com/gombit-dev/gombit/issues/706)).
 - Old `refresh_tokens` rows are deleted. Every sign-in and refresh wrote a row
   that nothing removed, so the table grew without bound and kept the device
   details of sessions long over. A row now goes 7 days after its token expired:

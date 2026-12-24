@@ -156,12 +156,15 @@ func parsePostgresURL(dsn string) (string, error) {
 	if target, _, _ := strings.Cut(rest, "?"); strings.Contains(target, "@") {
 		return "", errPostgresDSN
 	}
-	if _, err := pgconn.ParseConfig(dsn); err != nil {
+	cfg, err := pgconn.ParseConfig(dsn)
+	if err != nil {
 		return "", postgresDSNError(err)
+	}
+	if rest, err = postgresAtlasTarget(rest, cfg); err != nil {
+		return "", err
 	}
 	if credentials != "" {
 		user, password, _ := strings.Cut(credentials, ":")
-		var err error
 		if user, err = url.PathUnescape(user); err != nil {
 			return "", errPostgresDSN
 		}
@@ -173,6 +176,105 @@ func parsePostgresURL(dsn string) (string, error) {
 		}
 	}
 	return scheme + "://" + rest, nil
+}
+
+// postgresAtlasTarget rewrites what comes after the user and password of a
+// postgres:// DSN for Atlas's driver, and leaves it alone if there is no need.
+func postgresAtlasTarget(target string, cfg *pgconn.Config) (string, error) {
+	target, rawQuery, _ := strings.Cut(target, "?")
+	query, _ := url.ParseQuery(rawQuery) // pgx has read it, and ignores errors too
+	changed, err := dropPgxParams(query)
+	if err != nil {
+		return "", err
+	}
+	host, path, _ := strings.Cut(target, "/")
+	if strings.Contains(host, ",") {
+		// pgx reads h1:1,h2:2 there. Atlas's driver takes it for one host, but
+		// knows the lists of libpq.
+		hosts, ports := postgresHosts(cfg)
+		query.Set("host", strings.Join(hosts, ","))
+		query.Set("port", strings.Join(ports, ","))
+		target, changed = "/"+path, true
+	}
+	if changed {
+		rawQuery = query.Encode()
+	}
+	return withQuery(target, rawQuery), nil
+}
+
+// postgresHosts returns the hosts and ports pgx tries, in its order. It has one
+// twice when it tries it with and without TLS.
+func postgresHosts(cfg *pgconn.Config) (hosts, ports []string) {
+	add := func(host string, port uint16) {
+		p := strconv.Itoa(int(port))
+		if n := len(hosts); n == 0 || hosts[n-1] != host || ports[n-1] != p {
+			hosts, ports = append(hosts, host), append(ports, p)
+		}
+	}
+	add(cfg.Host, cfg.Port)
+	for _, f := range cfg.Fallbacks {
+		add(f.Host, f.Port)
+	}
+	return hosts, ports
+}
+
+// pgxOnlyParams are the parameters that pgx handles itself and Atlas's driver
+// does not know. That one sends them to the server, which refuses them.
+var pgxOnlyParams = []string{
+	// How the app runs its queries.
+	"default_query_exec_mode", "statement_cache_capacity", "description_cache_capacity",
+	// Checks of the connection: see uncheckedByAtlas.
+	"channel_binding", "require_auth", "sslcertmode",
+}
+
+// dropPgxParams removes from the parameters of a DSN the ones Atlas's driver
+// does not know, and reports whether there were any. It returns an error for
+// one that Atlas cannot connect without.
+func dropPgxParams(params url.Values) (bool, error) {
+	if params.Get("sslpassword") != "" {
+		return false, errors.New("migrations: Atlas cannot use the sslpassword of the postgres DSN: set sslkey to a key that is not encrypted")
+	}
+	if params.Get("servicefile") != "" {
+		return false, errors.New("migrations: Atlas cannot use the servicefile of the postgres DSN: set the environment variable PGSERVICEFILE instead, which the app reads too")
+	}
+	before := len(params)
+	if params.Get("sslcertmode") == "disable" {
+		params.Del("sslcert")
+		params.Del("sslkey")
+	}
+	for _, key := range append([]string{"sslpassword", "servicefile"}, pgxOnlyParams...) {
+		params.Del(key)
+	}
+	return len(params) != before, nil
+}
+
+// uncheckedByAtlas is a warning about the checks of the server that a DSN asks
+// for and Atlas's driver cannot make, or "". With verify-full it checks the
+// certificate, so nobody can pose as the server.
+func uncheckedByAtlas(cfg config.DatabaseConfig) string {
+	if cfg.Driver != config.DatabaseDriverPostgres {
+		return ""
+	}
+	dsn := strings.TrimSpace(cfg.DSN)
+	param := func(string) string { return "" }
+	if isPostgresURL(dsn) {
+		_, rawQuery, _ := strings.Cut(dsn, "?")
+		query, _ := url.ParseQuery(rawQuery)
+		param = query.Get
+	} else if values, ok := postgresKeyValues(dsn); ok {
+		param = func(key string) string { return values[key] }
+	}
+	var unchecked []string
+	if param("channel_binding") == "require" {
+		unchecked = append(unchecked, "channel_binding")
+	}
+	if param("require_auth") != "" {
+		unchecked = append(unchecked, "require_auth")
+	}
+	if len(unchecked) == 0 || param("sslmode") == "verify-full" {
+		return ""
+	}
+	return fmt.Sprintf("migrations: warning: Atlas connects without the %s of the DSN, which its driver does not know; use sslmode=verify-full for it to check the server\n", strings.Join(unchecked, " and "))
 }
 
 // postgresDSNError is pgx's reason to refuse a DSN: "cannot parse `<the DSN>`:
@@ -232,6 +334,10 @@ func postgresKeyValueURL(dsn string) (string, error) {
 		default:
 			query.Set(key, value)
 		}
+	}
+
+	if _, err := dropPgxParams(query); err != nil {
+		return "", err
 	}
 
 	u := &url.URL{

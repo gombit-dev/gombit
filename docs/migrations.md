@@ -700,7 +700,21 @@ with a slash-prefixed `host` become a unix-socket URI
 IPv6 hosts are bracketed (`[::1]:5432`). A `postgres://` DSN goes to Atlas
 with the user and password escaped, and is refused when they have an `@` or
 `/` that is not (write `%40` and `%2F`): the driver would take the rest of the
-password for the host or the database. Atlas cannot use a MySQL database whose name has a `%`, `/` or `?`, so
+password for the host or the database. Several hosts
+(`postgres://h1:5432,h2:5432/app`) go to Atlas in the form its driver knows, in
+the same order.
+
+Atlas connects to PostgreSQL with another driver than the app, so Gombit leaves
+out the parameters that only the app's knows: `default_query_exec_mode` (which
+PgBouncer needs), `statement_cache_capacity`, `description_cache_capacity`,
+`channel_binding`, `require_auth` and `sslcertmode`. `migrate` and `status` warn
+when that drops a check the DSN asks for, `channel_binding=require` or
+`require_auth`: use `sslmode=verify-full`, with which Atlas checks the server's
+certificate. A `servicefile` or an `sslpassword` is refused, as Atlas cannot
+connect without them: set `PGSERVICEFILE` instead of the first, and use a key
+that is not encrypted instead of the second.
+
+Atlas cannot use a MySQL database whose name has a `%`, `/` or `?`, so
 those are refused. A DSN the driver cannot read is refused by `migrate`,
 `status`, `rollback`, `reset` and `seed` with an error that does not print it,
 since any part of it may be the password. SQLite `file:///abs/path` maps to
