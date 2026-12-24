@@ -9,7 +9,9 @@ From the repository root, regenerate the committed spec and client from
 `client.SampleApp()` (same path CI uses):
 
 ```sh
-go run ./cmd/gombit client check --write
+go run ./cmd/gombit client check --write \
+  --spec examples/client/openapi.json \
+  --out examples/client/frontend/src/api/generated
 ```
 
 `go generate ./client` does the same rewrite. To generate only the TypeScript
@@ -21,7 +23,7 @@ go run ./cmd/gombit client generate \
   --out examples/client/frontend/src/api/generated
 ```
 
-`gombit client check` (without `--write`) reports drift without touching files.
+The same command without `--write` reports drift without touching files.
 Whitespace-only JSON is not drift; an extra or changed Huma route is.
 
 ## Typecheck

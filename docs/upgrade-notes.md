@@ -8,6 +8,12 @@ What each release asks of an application moving to it, newest first. This
 page, the release notes, and the upgrade tooling all come from the same
 compatibility manifest (see [upgrade.md](upgrade.md)).
 
+## Unreleased
+
+### Informational
+
+- `gombit client check` refuses to run without `--url` in an application; it compared the app with the framework's sample API, and `--write` replaced the app's `openapi.json` and client with that API's. (`client-check-needs-url`, cli, [#737](https://github.com/gombit-dev/gombit/issues/737), [#740](https://github.com/gombit-dev/gombit/issues/740))
+
 ## v0.11.0
 
 ### Manual: action required
