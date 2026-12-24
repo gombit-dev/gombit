@@ -395,6 +395,22 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
   To use npm instead, delete both files and `frontend/node_modules`.
 
+- **Breaking.** A `refresh_tokens` row is deleted 7 days after its token expired; they were kept for good. (`refresh-token-retention`, behavior, [#578](https://github.com/gombit-dev/gombit/issues/578))
+
+  An app that reads old rows, for example as a history of sign-ins and
+  their devices, has to copy them to a table of its own before it
+  upgrades: from then on each sign-in and refresh deletes the old rows
+  of its user. The audit trail (`auth_audit_events`) keeps the sign-ins,
+  and is not affected.
+
+  Any other app works as before. The last rows of users who do not come
+  back stay: to delete them too, call
+  `auth.Service.PruneRefreshTokens` once a day, for example. The first
+  call deletes what the table gathered so far, in short transactions.
+  With SQLite, call it inside the app's process: from a second one it
+  fails with `database is locked`, and so do the refreshes of the
+  running app.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))
@@ -471,6 +487,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   imports keeps working, and can be re-run.
 
 - The admin preserves large integer primary keys and relation IDs when addressing records. (`admin-large-integer-identifiers`, behavior, [#693](https://github.com/gombit-dev/gombit/issues/693))
+
+- `gombit dev` refuses to start when another program listens on the backend's address, and generates the TypeScript client only from the backend it started. (`dev-refuses-address-in-use`, cli, [#510](https://github.com/gombit-dev/gombit/issues/510))
+
+  It kept running with its backend stopped, used the other program's
+  `/openapi.json` for the client and sent the frontend's requests to
+  it. To run two apps at a time, give one another address with `--http`
+  and another `--frontend-port`. If the client of an app was replaced
+  before, `gombit client generate` against the right server writes it
+  again.
 
 - On the Redis cache driver, `Increment`, `cache.IncrementTTL` and `cache.DecrementExisting` return an error when the connection is lost before the reply; the client sent the command again, which could count twice. (`redis-counter-sent-once`, behavior, [#700](https://github.com/gombit-dev/gombit/issues/700))
 
