@@ -336,9 +336,16 @@ func TestAtlasURLRefusesPostgresParamsAtlasNeeds(t *testing.T) {
 		"host=h dbname=shop sslpassword=hunter":      "sslpassword",
 		"postgres://h/shop?servicefile=/hunter.conf": "PGSERVICEFILE",
 	} {
-		got, err := AtlasURL(config.DatabaseConfig{Driver: config.DatabaseDriverPostgres, DSN: dsn})
+		cfg := config.DatabaseConfig{Driver: config.DatabaseDriverPostgres, DSN: dsn}
+		got, err := AtlasURL(cfg)
 		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "hunter") {
 			t.Errorf("AtlasURL(%q) = %q, %v, want an error with %q without the value", dsn, got, err, want)
+		}
+		// seed and rollback connect without Atlas. pgx reads the service file.
+		if !strings.Contains(dsn, "servicefile") {
+			if err := checkDSN(cfg); err != nil {
+				t.Errorf("checkDSN(%q) = %v, want no error: the app can use it", dsn, err)
+			}
 		}
 	}
 }

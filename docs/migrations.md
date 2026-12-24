@@ -710,9 +710,9 @@ PgBouncer needs), `statement_cache_capacity`, `description_cache_capacity`,
 `channel_binding`, `require_auth` and `sslcertmode`. `migrate` and `status` warn
 when that drops a check the DSN asks for, `channel_binding=require` or
 `require_auth`: use `sslmode=verify-full`, with which Atlas checks the server's
-certificate. A `servicefile` or an `sslpassword` is refused, as Atlas cannot
-connect without them: set `PGSERVICEFILE` instead of the first, and use a key
-that is not encrypted instead of the second.
+certificate. The commands that run Atlas refuse a `servicefile` or an
+`sslpassword`, as Atlas cannot connect without them: set `PGSERVICEFILE` instead
+of the first, and use a key that is not encrypted instead of the second.
 
 Atlas cannot use a MySQL database whose name has a `%`, `/` or `?`, so
 those are refused. A DSN the driver cannot read is refused by `migrate`,

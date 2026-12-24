@@ -115,7 +115,7 @@ func checkDSN(cfg config.DatabaseConfig) error {
 	switch cfg.Driver {
 	case config.DatabaseDriverPostgres:
 		if isPostgresURL(dsn) {
-			_, err := parsePostgresURL(dsn)
+			_, err := parsePostgresURL(dsn, false)
 			return err
 		}
 		_, _, err := parsePostgresKeyValues(dsn)
@@ -134,7 +134,7 @@ func isPostgresURL(dsn string) bool {
 
 func postgresAtlasURL(dsn string) (string, error) {
 	if isPostgresURL(dsn) {
-		return parsePostgresURL(dsn)
+		return parsePostgresURL(dsn, true)
 	}
 	return postgresKeyValueURL(dsn)
 }
@@ -143,11 +143,14 @@ func postgresAtlasURL(dsn string) (string, error) {
 // as Atlas needs them: pgx takes a # or ^ as it is, and Atlas refuses it, with
 // a piece of the password in the error for a #.
 //
+// What comes after them is translated only for Atlas: seed and rollback connect
+// with pgx alone, and also with a DSN that Atlas cannot use.
+//
 // pgx ends the user and password at the first @, unless there is a / before
 // it. After that, an @ before the parameters is most likely one of the
 // password's, and a piece of the password is where the host or the database
 // should be, for an error to print.
-func parsePostgresURL(dsn string) (string, error) {
+func parsePostgresURL(dsn string, forAtlas bool) (string, error) {
 	scheme, rest, _ := strings.Cut(dsn, "://")
 	credentials := ""
 	if i := strings.IndexAny(rest, "@/"); i >= 0 && rest[i] == '@' {
@@ -160,8 +163,10 @@ func parsePostgresURL(dsn string) (string, error) {
 	if err != nil {
 		return "", postgresDSNError(err)
 	}
-	if rest, err = postgresAtlasTarget(rest, cfg); err != nil {
-		return "", err
+	if forAtlas {
+		if rest, err = postgresAtlasTarget(rest, cfg); err != nil {
+			return "", err
+		}
 	}
 	if credentials != "" {
 		user, password, _ := strings.Cut(credentials, ":")
