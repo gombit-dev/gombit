@@ -12,7 +12,7 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
-- The commands that generate the TypeScript client take the API prefix from `GOMBIT_API_PREFIX`; set it in CI too if the app has a custom one. (`client-prefix-from-config`, cli, [#506](https://github.com/gombit-dev/gombit/issues/506))
+- **Breaking.** The commands that generate the TypeScript client take the API prefix from `GOMBIT_API_PREFIX`; set it in CI too if the app has a custom one. (`client-prefix-from-config`, cli, [#506](https://github.com/gombit-dev/gombit/issues/506))
 
   This is about `gombit client generate`, `gombit client check`,
   `gombit upgrade contract` and `gombit db check --openapi-url`. They

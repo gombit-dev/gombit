@@ -1936,6 +1936,7 @@ releases:
 
       - id: client-prefix-from-config
         kind: manual
+        breaking: true
         area: cli
         summary: "The commands that generate the TypeScript client take the API prefix from `GOMBIT_API_PREFIX`; set it in CI too if the app has a custom one."
         details: |
