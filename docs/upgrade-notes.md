@@ -12,7 +12,11 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
-- An app with `GOMBIT_ENV=production` does not start with a secret copied from Gombit's examples; generate a new one. (`published-secrets-in-production`, behavior, [#504](https://github.com/gombit-dev/gombit/issues/504))
+- **Breaking.** An app with `GOMBIT_ENV=production` does not start with a secret copied from Gombit's examples; generate a new one. (`published-secrets-in-production`, security, [#504](https://github.com/gombit-dev/gombit/issues/504))
+
+  - Configuration: `GOMBIT_JWT_SECRET`: some values are now refused in production.
+  - Configuration: `GOMBIT_AUTH_MFA_KEY`: some values are now refused in production.
+  - Configuration: `GOMBIT_STORAGE_URL_SECRET`: some values are now refused in production.
 
   This is about `dev-only-example-jwt-secret-not-for-prod` and
   `dev-only-storage-example-url-signing-secret`, as
@@ -22,9 +26,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   (`openssl rand -hex 32`) before you upgrade.
 
   With a new JWT secret, access tokens and storage URLs signed before
-  are refused. If `GOMBIT_AUTH_MFA_KEY` is not set, enrolled
-  authenticators and recovery codes stop working too: reset the MFA of
-  those users so that they enroll again.
+  are refused. Enrolled authenticators and recovery codes stop working
+  too when `GOMBIT_AUTH_MFA_KEY` was one of these values, or is not set
+  (its keys then come from the JWT secret): reset the MFA of those users
+  so that they enroll again.
 
 - On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with `BEGIN`, `COMMIT`, `ROLLBACK` or another transaction statement; remove them. (`down-files-without-transactions`, cli, [#489](https://github.com/gombit-dev/gombit/issues/489))
 
