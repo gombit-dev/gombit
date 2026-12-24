@@ -357,8 +357,9 @@ func metricsMiddleware(metrics *httpMetrics) gin.HandlerFunc {
 			if !completed && !c.Writer.Written() {
 				// The handler did not complete and sent nothing: count it as a
 				// server failure. gin.Recovery answers such a panic with 500;
-				// for a broken-connection or http.ErrAbortHandler panic it
-				// sends no meaningful response, and that is a failure too.
+				// for a broken-connection panic it sends no meaningful
+				// response, and http.ErrAbortHandler cuts the connection:
+				// those are failures too.
 				status = http.StatusInternalServerError
 			}
 			route := c.FullPath()

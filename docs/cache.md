@@ -19,6 +19,10 @@ unchanged, when the stored value is not an integer (`nil` included) or the
 result would leave the int64 range ("increment or decrement would overflow").
 The noop driver stores nothing, so its `Increment` always returns 0.
 
+On Redis, an `Increment` whose connection is lost before the reply returns an
+error and is not sent again: Redis may have counted it already. `Get`, `Set` and
+`Delete` are retried.
+
 ## Drivers
 
 `cache.Open` supports:

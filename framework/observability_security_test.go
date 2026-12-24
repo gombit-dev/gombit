@@ -36,6 +36,7 @@ func TestDefaultRuntimeMiddlewareOrder(t *testing.T) {
 	// on/off cases.
 	want := []string{
 		"recovery",
+		"abort",
 		"request_context",
 		"metrics",
 		"security_headers",
@@ -712,8 +713,8 @@ func TestMetricsCountRequestsThatPanic(t *testing.T) {
 		c.Status(http.StatusCreated)
 		panic("before the response")
 	})
-	// gin.Recovery sends nothing for an abort; the handler produced no
-	// response, which is counted as a server failure.
+	// An abort cuts the connection; the handler produced no response, which is
+	// counted as a server failure.
 	app.Router().GET("/abort", func(*gin.Context) { panic(http.ErrAbortHandler) })
 
 	for range 3 {
@@ -723,9 +724,17 @@ func TestMetricsCountRequestsThatPanic(t *testing.T) {
 			t.Fatalf("GET /boom status = %d, want %d", rec.Code, http.StatusInternalServerError)
 		}
 	}
-	for _, path := range []string{"/late-boom", "/set-then-boom", "/abort"} {
+	for _, path := range []string{"/late-boom", "/set-then-boom"} {
 		app.Router().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
 	}
+	func() {
+		defer func() {
+			if rec := recover(); rec != http.ErrAbortHandler {
+				t.Errorf("GET /abort panicked with %v, want http.ErrAbortHandler", rec)
+			}
+		}()
+		app.Router().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/abort", nil))
+	}()
 	rec := httptest.NewRecorder()
 	app.Router().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/set-then-boom", nil))
 	if rec.Code != http.StatusInternalServerError {
