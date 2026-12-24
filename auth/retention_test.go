@@ -251,6 +251,38 @@ func runRefreshRetention(t *testing.T, db *database.DB) {
 		}
 	})
 
+	// On MySQL a delete can lock every row it scans, not only those it deletes
+	// (PostgreSQL never does): one user's rows go while another user's session
+	// is locked by a refresh. SQLite has one writer at a time.
+	t.Run("locks no other user's rows", func(t *testing.T) {
+		if db.Name() == "sqlite" {
+			t.Skip("SQLite has no row locks")
+		}
+		e, clock := newEnv(t, time.Hour)
+		if _, err := e.svc.PruneRefreshTokens(e.ctx); err != nil {
+			t.Fatal(err)
+		}
+		busy, _ := e.user(t, "busy", 1)
+		idle, _ := e.user(t, "idle", 0)
+		seedExpired(t, db, idle.ID, 700, clock.now.Add(-8*day)) // most of the table
+		if db.Name() == "mysql" {
+			// The plan follows the statistics.
+			if err := db.Exec("ANALYZE TABLE refresh_tokens").Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		refresh := db.Begin()
+		defer refresh.Rollback()
+		if err := refresh.Exec("UPDATE refresh_tokens SET revoked_at = NULL, location = 'x' WHERE id = ?", refreshRows(t, db, busy.ID)[0]).Error; err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
+		defer cancel()
+		if n, err := e.svc.PruneRefreshTokens(ctx); n != 700 || err != nil {
+			t.Fatalf("PruneRefreshTokens() = %d, %v; want 700, nil: it waited for another user's row", n, err)
+		}
+	})
+
 	// The jobs of several processes and the users' own sign-ins and refreshes
 	// delete the same rows: each row once, without an error on either side.
 	t.Run("concurrent", func(t *testing.T) {

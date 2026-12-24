@@ -112,6 +112,31 @@ func TestClassifySingleStatements(t *testing.T) {
 	}
 }
 
+// TestClassifyInsertThatOverwrites is issue #704: an upsert loses the values
+// the row had, like REPLACE.
+func TestClassifyInsertThatOverwrites(t *testing.T) {
+	for sql, want := range map[string]Safety{
+		"INSERT OR REPLACE INTO users (id, name) VALUES (1, 'admin')":                                                  SafetyDataLoss,
+		"insert or\n replace into users (id) values (1)":                                                               SafetyDataLoss,
+		"INSERT INTO users (id, name) VALUES (1, 'a') ON CONFLICT (id) DO UPDATE SET name = excluded.name":             SafetyDataLoss,
+		"INSERT INTO users (id) VALUES (1) ON CONFLICT (id) DO NOTHING ON CONFLICT (name) DO UPDATE SET id = 2":        SafetyDataLoss,
+		"INSERT INTO users (name) VALUES ('it''s') ON CONFLICT (id) WHERE id > 0\nDO\nUPDATE SET name = excluded.name": SafetyDataLoss,
+		"INSERT INTO `users` (`id`) VALUES (1) ON DUPLICATE KEY UPDATE `name` = VALUES(`name`)":                        SafetyDataLoss,
+		"INSERT LOW_PRIORITY users VALUES (1) ON DUPLICATE KEY UPDATE id = 1":                                          SafetyDataLoss,
+
+		"INSERT OR IGNORE INTO users (id) VALUES (1)":                          SafetyNonDestructive,
+		"INSERT IGNORE INTO users (id) VALUES (1)":                             SafetyNonDestructive,
+		"INSERT INTO users (id) VALUES (1) ON CONFLICT DO NOTHING":             SafetyNonDestructive,
+		"INSERT INTO notes (body) VALUES ('on conflict (id) do update')":       SafetyNonDestructive,
+		"INSERT INTO notes (body) VALUES ('x; ON DUPLICATE KEY UPDATE a = 1')": SafetyNonDestructive,
+		"INSERT INTO notes (body) SELECT name FROM users":                      SafetyNonDestructive,
+	} {
+		if ops := Classify(sql); len(ops) != 1 || ops[0] != (Operation{Kind: OpOther, Safety: want}) {
+			t.Errorf("Classify(%q) = %+v, want one %s", sql, ops, want)
+		}
+	}
+}
+
 func TestClassifyStripsCommentsAndOrders(t *testing.T) {
 	sql := `-- Create "users" table
 CREATE TABLE "users" ("id" bigserial NOT NULL, PRIMARY KEY ("id"));
