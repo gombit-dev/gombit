@@ -1,6 +1,6 @@
 //go:build windows
 
-package dev
+package procgroup
 
 import (
 	"os/exec"
@@ -11,13 +11,16 @@ import (
 // CREATE_NEW_PROCESS_GROUP is not used; it does not make Process.Kill
 // terminate the tree.
 
-func prepareProcessGroup(_ *exec.Cmd) {}
+// Prepare does nothing on Windows.
+func Prepare(_ *exec.Cmd) {}
 
-func signalProcessGroup(cmd *exec.Cmd) error {
+// Signal asks cmd and its descendants to stop.
+func Signal(cmd *exec.Cmd) error {
 	return taskkillTree(cmd, false)
 }
 
-func killProcessGroup(cmd *exec.Cmd) error {
+// Kill terminates cmd and its descendants.
+func Kill(cmd *exec.Cmd) error {
 	return taskkillTree(cmd, true)
 }
 
@@ -28,3 +31,6 @@ func taskkillTree(cmd *exec.Cmd, force bool) error {
 	args := windowsTaskkillArgs(cmd.Process.Pid, force)
 	return exec.Command("taskkill", args...).Run() //nolint:gosec // fixed taskkill invocation
 }
+
+// alive is false: taskkill finds descendants through cmd, which has exited.
+func alive(*exec.Cmd) bool { return false }
