@@ -22,6 +22,13 @@ version.
 
 ### Fixed
 
+- The code `gombit generate` writes for decimals, clocks, durations and UUIDs
+  no longer depends on the name it imports their package under. In a package
+  named `types`, or next to a field from an app's own `types` package, a
+  decimal's `min=` and `max=` were not checked (a create answered 500, not
+  422), and a default did not build. An app's own `types.Date`, `types.TimeOfDay`
+  or `types.Duration` is no longer documented as Gombit's
+  ([#726](https://github.com/gombit-dev/gombit/issues/726)).
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,

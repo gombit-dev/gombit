@@ -15,6 +15,7 @@ import (
 	"github.com/gombit-dev/gombit/storage/filefield"
 	"github.com/gombit-dev/gombit/storage/upload"
 	"github.com/gombit-dev/gombit/types"
+	"github.com/google/uuid"
 	"gorm.io/gorm/schema"
 )
 
@@ -68,6 +69,13 @@ type modelField struct {
 	resourcepolicy.Resolved
 	AccessPath string
 	GoType     string // rendered Go type expression, e.g. "string", "*time.Time", "types.Decimal"
+	// Type is the field's type with a pointer unwrapped. What a column is (a
+	// decimal, a clock, a uuid) is decided from it, not from GoType, whose
+	// qualifier is an import alias: types1 when the name types is taken.
+	Type reflect.Type
+	// typesAlias is the alias dto.gen.go imports gombit's types package under;
+	// "" when no field up to this one needs it.
+	typesAlias string
 	// Size is the column's declared size (GORM schema.Field.Size), used to derive a
 	// maxLength on a string create field. It is emitted only when > 0 (a real
 	// varchar(N)); an unset/driver-dependent size (0 or -1) yields no maxLength —
@@ -196,6 +204,8 @@ func buildModelResource(model any, pkg string) (modelResource, error) {
 			Resolved:    r,
 			AccessPath:  strings.Join(f.BindNames, "."),
 			GoType:      goType,
+			Type:        indirectType(f.FieldType),
+			typesAlias:  tr.aliasByPath[decimalType.PkgPath()],
 			Kind:        effectiveKind(f.FieldType),
 			Size:        f.Size,
 			Format:      f.Tag.Get("format"),
@@ -222,6 +232,22 @@ func buildModelResource(model any, pkg string) (modelResource, error) {
 	return res, nil
 }
 
+// The types whose columns the generated code treats apart.
+var (
+	decimalType   = reflect.TypeOf(types.Decimal{})
+	dateType      = reflect.TypeOf(types.Date{})
+	timeOfDayType = reflect.TypeOf(types.TimeOfDay{})
+	durationType  = reflect.TypeOf(types.Duration{})
+	uuidType      = reflect.TypeOf(uuid.UUID{})
+)
+
+func indirectType(t reflect.Type) reflect.Type {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t
+}
+
 // sqlNullKinds maps the database/sql nullable wrappers to the scalar kind they
 // carry, so a nullable column is classified by its underlying type — not by the
 // struct wrapper — for rendering decisions (filter coercion, string length).
@@ -240,9 +266,7 @@ var sqlNullKinds = map[reflect.Type]reflect.Kind{
 // database/sql wrapper (sql.NullString, …) the kind it carries. Rendering keys
 // off this. Query capability uses queryKind instead.
 func effectiveKind(t reflect.Type) reflect.Kind {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
+	t = indirectType(t)
 	if k, ok := sqlNullKinds[t]; ok {
 		return k
 	}
@@ -510,7 +534,7 @@ func (f modelField) responseTag() string {
 }
 
 func (f modelField) schemaExtras() string {
-	s := schemaAttr(f.GoType)
+	s := f.schemaAttr()
 	if f.Format != "" && !strings.Contains(s, `format:"`) {
 		s += " " + tagPair("format", f.Format)
 	}
@@ -540,7 +564,7 @@ func (f modelField) rejectsEmpty() bool {
 	// A clock and a duration reject "" in UnmarshalText. The create body
 	// uses a pattern for the clock (Huma format "time" does not) and
 	// format "duration" for the span. Either way "" is not a stored value.
-	if strings.Contains(f.GoType, "types.TimeOfDay") || strings.Contains(f.GoType, "types.Duration") {
+	if f.Type == timeOfDayType || f.Type == durationType {
 		return true
 	}
 	return patternRejectsEmpty(f.Pattern) || patternRejectsEmpty(f.Constraints.Pattern)
@@ -554,35 +578,25 @@ func (f modelField) rejectsEmpty() bool {
 // so the published schema matches the column. JSON nullability is the Go type
 // (types.JSON rejects null, types.NullJSON allows it): Huma checks anyOf
 // before the nullable tag, so a tag cannot punch a null hole through that schema.
-func schemaAttr(goType string) string {
-	base := strings.TrimPrefix(goType, "*")
-	pointer := strings.HasPrefix(goType, "*")
-	pkg, name, ok := strings.Cut(base, ".")
-	var b strings.Builder
-	switch {
-	case ok && name == "UUID" && strings.HasPrefix(pkg, "uuid"):
-		b.WriteString(` format:"uuid"`)
-		if pointer {
-			b.WriteString(` nullable:"true"`)
-		}
-	case ok && name == "Date" && (pkg == "types" || strings.HasPrefix(pkg, "types")):
-		b.WriteString(` format:"date"`)
-		if pointer {
-			b.WriteString(` nullable:"true"`)
-		}
-	case ok && name == "TimeOfDay" && (pkg == "types" || strings.HasPrefix(pkg, "types")):
+func (f modelField) schemaAttr() string {
+	var attr string
+	switch f.Type {
+	case uuidType:
+		attr = ` format:"uuid"`
+	case dateType:
+		attr = ` format:"date"`
+	case timeOfDayType:
 		// format "time" rejects HH:MM. The pattern is the grammar the type parses.
-		b.WriteString(` pattern:"` + types.TimeOfDayPattern + `"`)
-		if pointer {
-			b.WriteString(` nullable:"true"`)
-		}
-	case ok && name == "Duration" && (pkg == "types" || strings.HasPrefix(pkg, "types")):
-		b.WriteString(` format:"duration"`)
-		if pointer {
-			b.WriteString(` nullable:"true"`)
-		}
+		attr = ` pattern:"` + types.TimeOfDayPattern + `"`
+	case durationType:
+		attr = ` format:"duration"`
+	default:
+		return ""
 	}
-	return b.String()
+	if strings.HasPrefix(f.GoType, "*") {
+		attr += ` nullable:"true"`
+	}
+	return attr
 }
 
 // requestTag is the struct tag for f in the create request DTO: the wire name,
@@ -665,7 +679,7 @@ func (f modelField) requestGoType() string {
 }
 
 func (f modelField) isDecimal() bool {
-	return strings.Contains(f.GoType, "types.Decimal")
+	return f.Type == decimalType
 }
 
 // createAssign writes the model column from the create body. A defaulted field
@@ -686,11 +700,11 @@ func (f modelField) createAssign() string {
 func (f modelField) defaultLiteral() string {
 	switch {
 	case f.isDecimal():
-		return "types.MustDecimal(" + strconv.Quote(f.Constraints.Default) + ")"
-	case strings.Contains(f.GoType, "types.TimeOfDay"):
-		return "types.MustTimeOfDay(" + strconv.Quote(f.Constraints.Default) + ")"
-	case strings.Contains(f.GoType, "types.Duration"):
-		return "types.MustDuration(" + strconv.Quote(f.Constraints.Default) + ")"
+		return f.typesAlias + ".MustDecimal(" + strconv.Quote(f.Constraints.Default) + ")"
+	case f.Type == timeOfDayType:
+		return f.typesAlias + ".MustTimeOfDay(" + strconv.Quote(f.Constraints.Default) + ")"
+	case f.Type == durationType:
+		return f.typesAlias + ".MustDuration(" + strconv.Quote(f.Constraints.Default) + ")"
 	case f.Kind == reflect.String:
 		return strconv.Quote(f.Constraints.Default)
 	default:
@@ -837,13 +851,13 @@ func (r modelResource) decimalResolve(body string) string {
 		if strings.HasPrefix(f.requestGoType(), "*") {
 			b.WriteString("\tif " + src + " != nil {\n")
 			value = "*" + src
-			b.WriteString("\t\tif err := types.DecimalWithin(" + value + ", " + strconv.Quote(f.Constraints.Min) + ", " + strconv.Quote(f.Constraints.Max) + "); err != nil {\n")
+			b.WriteString("\t\tif err := " + f.typesAlias + ".DecimalWithin(" + value + ", " + strconv.Quote(f.Constraints.Min) + ", " + strconv.Quote(f.Constraints.Max) + "); err != nil {\n")
 			b.WriteString("\t\t\terrs = append(errs, &huma.ErrorDetail{Message: err.Error(), Location: \"body." + f.jsonName() + "\", Value: " + src + "})\n")
 			b.WriteString("\t\t}\n")
 			b.WriteString("\t}\n")
 			continue
 		}
-		b.WriteString("\tif err := types.DecimalWithin(" + value + ", " + strconv.Quote(f.Constraints.Min) + ", " + strconv.Quote(f.Constraints.Max) + "); err != nil {\n")
+		b.WriteString("\tif err := " + f.typesAlias + ".DecimalWithin(" + value + ", " + strconv.Quote(f.Constraints.Min) + ", " + strconv.Quote(f.Constraints.Max) + "); err != nil {\n")
 		b.WriteString("\t\terrs = append(errs, &huma.ErrorDetail{Message: err.Error(), Location: \"body." + f.jsonName() + "\", Value: " + src + "})\n")
 		b.WriteString("\t}\n")
 	}

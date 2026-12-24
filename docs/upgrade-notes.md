@@ -494,6 +494,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
     fails until you write the manifest again with
     `gombit db verify --write`.
 
+- The generated create request checks a decimal's `min=` and `max=`, and has the right defaults and formats, also when Gombit's `types` package is imported under another name. (`generated-code-import-alias`, scaffold, [#726](https://github.com/gombit-dev/gombit/issues/726))
+
+  Only for a resource whose `dto.gen.go` imports
+  `github.com/gombit-dev/gombit/types` as `types1`, or that has a field
+  of an app's own `types.Date`, `types.TimeOfDay` or `types.Duration`:
+  run `gombit generate`, then regenerate the OpenAPI document and the
+  TypeScript client. A create with a decimal out of its bounds then
+  answers 422; it was a 500 from the database's check.
+
 ### Informational
 
 - The Redis jobs driver rounds `Unique`, `UniqueFor`, `LockFor` and `KeepFor` up to a whole millisecond, so a time below one no longer fails. (`redis-claims-under-a-millisecond`, behavior, [#498](https://github.com/gombit-dev/gombit/issues/498))
