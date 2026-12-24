@@ -433,6 +433,12 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
   To use npm instead, delete both files and `frontend/node_modules`.
 
+- `gombit upgrade contract --write` works with a relative `--dir`; it failed, or reported a client as written that it had put, empty, in a directory of that name inside the app. (`upgrade-contract-relative-dir`, cli, [#698](https://github.com/gombit-dev/gombit/issues/698))
+
+  If you ran it with `--dir app --write --url ...`, run it again: the
+  app's client may still be stale. Then delete the `app/app` directory
+  it left, after checking that it has nothing of yours.
+
 - **Breaking.** The admin API stores a string sent for a `json.RawMessage` field, or another JSON type stored as bytes such as `gorm.io/datatypes.JSON`, as a JSON string, where it stored valid JSON text as the document, and reads a string sent for a `[]byte` field as base64, where it stored the characters. (`admin-json-string-stays-string`, behavior, [#697](https://github.com/gombit-dev/gombit/issues/697))
 
   Only a script or client of your own that writes such a field through
@@ -481,6 +487,21 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   with `--strict` now fails, as `gombit generate --check` does, and the
   document and the client are not compared with the `--url` one. Move the
   file back, or run the command without `--strict`.
+
+- `gombit db verify` classifies an `INSERT` that can overwrite a row as data loss, as `gombit db lint` does: `INSERT OR REPLACE`, `ON CONFLICT ... DO UPDATE` and `ON DUPLICATE KEY UPDATE`. (`verify-flags-upserts`, cli, [#704](https://github.com/gombit-dev/gombit/issues/704))
+
+  Only for an app that has such an `INSERT` in a migration:
+
+  - `gombit db verify --strict`, and a host that reads
+    `requires_confirmation`, now ask for a confirmation of that
+    migration. Review it.
+  - `gombit db lint` flags it as before, and now also an `INSERT OR
+    IGNORE ... DO UPDATE` and a MySQL one without `INTO` or with a
+    modifier such as `LOW_PRIORITY`. It no longer flags an `INSERT` that
+    has such a clause only in a string.
+  - If the migration has a committed `.manifest.json`, `gombit db verify`
+    fails until you write the manifest again with
+    `gombit db verify --write`.
 
 ### Informational
 
@@ -583,6 +604,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 - `claims.Sweep(ctx, grace)` keeps a stored file that no record has taken for `grace` on S3 too, and keeps a confirmed direct upload as long; both were deleted after `Policy.UploadTimeout` (an hour by default). (`sweep-grace-for-promoted-uploads`, behavior, [#689](https://github.com/gombit-dev/gombit/issues/689))
 
 - `upload.Receive` works with the largest `Policy.MaxBytes` that `Policy.Validate` accepts; it panicked. (`upload-largest-max-bytes`, behavior, [#687](https://github.com/gombit-dev/gombit/issues/687))
+
+- On PostgreSQL, a filter with a number that does not fit its integer column gives an empty list instead of a 500, in the API and in the admin. (`filter-beyond-the-column`, behavior, [#707](https://github.com/gombit-dev/gombit/issues/707))
 
 ## v0.10.1
 

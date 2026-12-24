@@ -360,7 +360,8 @@ func writeClient(ctx context.Context, workDir string, opts Options, spec, cl Res
 	// live one when given (the committed file may not exist: gombit dev
 	// writes it, and an app need not commit it), else the committed one.
 	// The live one is staged first, so nothing is written if that fails.
-	source := specPath
+	// Generate resolves a relative path from workDir, so pass it unjoined.
+	source := filepath.FromSlash(opts.SpecPath)
 	if cl.Status == Stale && opts.LiveSpec != nil {
 		tmp, err := os.MkdirTemp("", "gombit-contract-*")
 		if err != nil {
@@ -384,7 +385,7 @@ func writeClient(ctx context.Context, workDir string, opts Options, spec, cl Res
 	}
 	var out strings.Builder
 	err := client.Generate(ctx, client.Options{
-		WorkDir: workDir, SpecPath: source, OutDir: filepath.Join(workDir, filepath.FromSlash(opts.OutDir)),
+		WorkDir: workDir, SpecPath: source, OutDir: filepath.FromSlash(opts.OutDir),
 		APIPrefix: opts.APIPrefix, NPXBinary: opts.NPXBinary, Stdout: &out, Stderr: opts.Stderr,
 	})
 	switch {
