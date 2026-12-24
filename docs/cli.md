@@ -229,7 +229,8 @@ One command starts:
 
 1. The Go API with reload when `air` or `watchexec` is on `PATH`. If neither
    is installed, Gombit runs `go run ./cmd/server` and prints a hint.
-2. The Vite frontend with HMR (`pnpm` when available, otherwise `npm`). Vite
+2. The Vite frontend with HMR (`pnpm` when `frontend/pnpm-lock.yaml` exists,
+   otherwise `npm`; `pnpm` only if `npm` is absent). Vite
    proxies `/api`, `/openapi.json`, `/docs`, and `/admin` to the Go origin.
    Prefixes that do not start with `/api` get an extra proxy entry from the live
    `GOMBIT_API_PREFIX`.
@@ -317,8 +318,9 @@ is an error — it does not silently switch production to a single binary.
 production build:
 
 1. Require `frontend/package.json` (same class of error as `gombit dev`).
-2. Vite production build in `frontend/` (`pnpm` when available or when
-   `frontend/pnpm-lock.yaml` exists, otherwise `npm run build`).
+2. Vite production build in `frontend/` (`pnpm` when
+   `frontend/pnpm-lock.yaml` exists, otherwise `npm`; `pnpm` only if `npm`
+   is absent).
 3. Copy `frontend/dist` → `internal/web/static` (replace previous assets;
    do not delete `internal/web/embed.go`). Fail if `frontend/dist/index.html`
    is missing after the Vite build.
@@ -826,7 +828,7 @@ Prints a status table. A `FAIL` row exits non-zero.
 | `redis` | ping when `GOMBIT_CACHE_DRIVER=redis` (timeout-bounded) |
 | `migrations` | pending Atlas SQL in `--dir` (**warn**); skip if the directory is absent |
 | `http` | `GOMBIT_HTTP_ADDR` parses; **warn** if the port is in use |
-| `insecure` | production `/docs`, unwritable SQLite path, production JWT secret shorter than 32 characters or equal to the generated-app development placeholder |
+| `insecure` | production `/docs`, unwritable SQLite path, production JWT secret shorter than 32 characters or equal to one that Gombit publishes (the generated-app development placeholder, the secret of the examples) |
 
 Network checks use a short timeout so CI cannot hang. Doctor does not start
 Postgres/Redis containers; an invalid driver, broken `config.Load()`, or an

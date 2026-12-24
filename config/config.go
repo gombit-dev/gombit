@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -697,15 +698,25 @@ func (c AuthConfig) EffectiveCookieSameSite() CookieSameSite {
 	return c.CookieSameSite
 }
 
-// IsInsecureJWTSecret reports whether secret is a well-known scaffold
-// placeholder that must never be used in production.
+// publishedSecrets are the values that this repository's docs, examples and
+// templates have for a secret, now or in an earlier release. Everyone can read
+// them, so none can protect a production app (issue #504).
+// TestProductionRefusesEveryPublishedSecret finds one that is missing here.
+var publishedSecrets = []string{
+	DevelopmentJWTPlaceholder,
+	historicalDevelopmentJWTPlaceholder,
+	"dev-only-example-jwt-secret-not-for-prod",    // the auth, auth-cookie, admin and tutorial examples
+	"dev-only-storage-example-url-signing-secret", // the storage example
+}
+
+// publishedSecretMessage is the validation error for one of publishedSecrets.
+const publishedSecretMessage = "must not be a development placeholder or example secret in production: Gombit's repository publishes it" // #nosec G101 -- an error message, not a credential.
+
+// IsInsecureJWTSecret reports whether secret is a development placeholder or an
+// example secret that Gombit's repository publishes, which must never be used
+// in production.
 func IsInsecureJWTSecret(secret string) bool {
-	switch strings.TrimSpace(secret) {
-	case DevelopmentJWTPlaceholder, historicalDevelopmentJWTPlaceholder:
-		return true
-	default:
-		return false
-	}
+	return slices.Contains(publishedSecrets, strings.TrimSpace(secret))
 }
 
 // EnvLookup reads an environment variable by name.
@@ -1044,6 +1055,9 @@ func (c Config) Validate() error {
 		validateRedisConfig(&errs, c.Environment, c.Cache.Redis)
 	}
 	validateStorageConfig(&errs, c.Storage)
+	if c.Environment == EnvironmentProduction && IsInsecureJWTSecret(c.Storage.URLSecret) {
+		errs = append(errs, FieldError{Field: "Storage.URLSecret", Env: envStorageURLSecret, Message: publishedSecretMessage})
+	}
 	validateLoggingConfig(&errs, c.Logging)
 	validateAuthConfig(&errs, c.Environment, c.Auth)
 
@@ -1204,13 +1218,16 @@ func validateAuthConfig(errs *FieldErrors, env Environment, cfg AuthConfig) {
 			Message: fmt.Sprintf("must be at least %d characters", MinMFAKeyLength),
 		})
 	}
+	if env == EnvironmentProduction && IsInsecureJWTSecret(cfg.MFAKey) {
+		*errs = append(*errs, FieldError{Field: "Auth.MFAKey", Env: envAuthMFAKey, Message: publishedSecretMessage})
+	}
 	if env == EnvironmentProduction && cfg.JWTSecret != "" {
 		switch {
 		case IsInsecureJWTSecret(cfg.JWTSecret):
 			*errs = append(*errs, FieldError{
 				Field:   "Auth.JWTSecret",
 				Env:     envJWTSecret,
-				Message: "must not use the generated-app development placeholder in production",
+				Message: publishedSecretMessage,
 			})
 		case len(cfg.JWTSecret) < MinProductionJWTSecretLength:
 			*errs = append(*errs, FieldError{

@@ -89,11 +89,12 @@ func TestGenerateNormalizesCustomPrefixPathKeys(t *testing.T) {
 	outDir := filepath.Join(workDir, "frontend", "src", "api", "generated")
 	stderr := new(bytes.Buffer)
 	err := Generate(context.Background(), Options{
-		WorkDir:  workDir,
-		SpecPath: specPath,
-		OutDir:   outDir,
-		Stdout:   ioDiscard{},
-		Stderr:   stderr,
+		WorkDir:   workDir,
+		SpecPath:  specPath,
+		OutDir:    outDir,
+		APIPrefix: "/svc/v2",
+		Stdout:    ioDiscard{},
+		Stderr:    stderr,
 	})
 	if err != nil {
 		t.Fatalf("Generate() error = %v; stderr=%s", err, stderr.String())

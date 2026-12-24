@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -171,5 +174,30 @@ func TestWatchOpenAPIDoesNotRetryFailedGenerateUntilSpecChanges(t *testing.T) {
 	}
 	if got := strings.Count(stderr.String(), "gombit dev: regenerate TypeScript client: generation failed"); got != 2 {
 		t.Fatalf("generation error logged %d times, want once per distinct spec", got)
+	}
+}
+
+// TestGenerateClientUsesTheAPIPrefix is issue #506: gombit dev generates the
+// client for the prefix it runs the app with.
+func TestGenerateClientUsesTheAPIPrefix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in npx is a shell script")
+	}
+	bin, dir := t.TempDir(), t.TempDir()
+	// npx --yes openapi-typescript@x <document> -o <schema>
+	if err := os.WriteFile(filepath.Join(bin, "npx"), []byte("#!/bin/sh\ncp \"$3\" \"$5\"\n"), 0o700); err != nil { // #nosec G306 -- it has to be executable.
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	spec := []byte(`{"openapi":"3.1.0","paths":{"/svc/auth/login":{},"/svc/auth/me":{}}}`)
+	if err := generateClient(context.Background(), Options{WorkDir: dir, ClientOut: "out", APIPrefix: "/svc"}, spec); err != nil {
+		t.Fatal(err)
+	}
+	schema, err := os.ReadFile(filepath.Join(dir, "out", "schema.ts")) // #nosec G304 -- under t.TempDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(schema), `"/api/v1/auth/login"`) {
+		t.Fatalf("schema.ts = %s, want the path /api/v1/auth/login", schema)
 	}
 }
