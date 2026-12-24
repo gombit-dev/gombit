@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"database/sql/driver"
 	"errors"
 	"maps"
 	"reflect"
@@ -111,14 +112,24 @@ func (u User) BeforeSave(tx *gorm.DB) error {
 }
 
 // normalizeEmailValue normalizes an email in a GORM write, and reports whether
-// that changed it. Anything but a string, such as a SQL expression, is left.
+// that changed it. The email may be of any string type, or in a wrapper such as
+// sql.NullString. Anything else, such as a SQL expression, is left.
 func normalizeEmailValue(value any) (string, bool) {
-	email, ok := value.(string)
-	if p, isPointer := value.(*string); isPointer && p != nil {
-		email, ok = *p, true
+	v := reflect.Indirect(reflect.ValueOf(value))
+	if v.IsValid() && v.Kind() != reflect.String {
+		if valuer, ok := v.Interface().(driver.Valuer); ok {
+			stored, err := valuer.Value()
+			if err != nil {
+				return "", false // the write reports it
+			}
+			v = reflect.ValueOf(stored)
+		}
 	}
-	normalized := normalizeEmail(email)
-	return normalized, ok && normalized != email
+	if v.Kind() != reflect.String {
+		return "", false
+	}
+	normalized := normalizeEmail(v.String())
+	return normalized, normalized != v.String()
 }
 
 // Disabled reports whether the account is disabled (DisabledAt).

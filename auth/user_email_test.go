@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -43,6 +44,7 @@ func runUserEmailWrites(t *testing.T, db *database.DB) {
 		}
 		return user
 	}
+	type emailAddress string
 	type patch struct {
 		Email     *string
 		UpdatedAt time.Time
@@ -110,6 +112,22 @@ func runUserEmailWrites(t *testing.T, db *database.DB) {
 			user := existing(t)
 			return db.Model(&user).Updates(patch{Email: &email}).Error
 		},
+		"update to a named string": func(t *testing.T, email string) error {
+			user := existing(t)
+			return db.Model(&user).Update("email", emailAddress(email)).Error
+		},
+		"updates from a struct with a named string": func(t *testing.T, email string) error {
+			user := existing(t)
+			return db.Model(&user).Updates(struct{ Email emailAddress }{emailAddress(email)}).Error
+		},
+		"update to a sql.NullString": func(t *testing.T, email string) error {
+			user := existing(t)
+			return db.Model(&user).Update("email", sql.NullString{String: email, Valid: true}).Error
+		},
+		"updates from a struct with a sql.NullString": func(t *testing.T, email string) error {
+			user := existing(t)
+			return db.Model(&user).Updates(struct{ Email sql.NullString }{sql.NullString{String: email, Valid: true}}).Error
+		},
 	} {
 		t.Run("email written by "+name, func(t *testing.T) {
 			ctx := auth.ContextWithAddress(context.Background(), fmt.Sprintf("2001:db8:%x::1", n+1))
@@ -147,6 +165,8 @@ func runUserEmailWrites(t *testing.T, db *database.DB) {
 			"map":          db.Model(&user).Updates(map[string]any{"is_superuser": true}).Error,
 			"struct":       db.Model(&user).Updates(auth.User{IsSuperuser: true}).Error,
 			"other struct": db.Model(&user).Updates(struct{ IsSuperuser bool }{true}).Error,
+			"nil pointer":  db.Model(&user).Updates(patch{UpdatedAt: time.Now()}).Error,
+			"no value":     db.Model(&user).Updates(struct{ Email sql.NullString }{}).Error,
 			"expression":   db.Model(&user).Update("email", gorm.Expr("LOWER(email)")).Error,
 		} {
 			if err != nil {
