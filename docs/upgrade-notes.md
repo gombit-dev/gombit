@@ -351,6 +351,44 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   them (`min: 7`). The bound in the model and the database is right
   as it is.
 
+- **Breaking.** A `gombit` command that a signal stops before it has finished fails, where it exited 0; an app's own command that runs until a signal stops it has to return `nil` then. (`interrupted-commands-fail`, cli, [#511](https://github.com/gombit-dev/gombit/issues/511))
+
+  `cli.ExecuteRoot` returns an error when the context was canceled and
+  the command returned an error. It is not `context.Canceled`, which
+  `cmd/gombit/main.go` takes for success. `gombit dev` and
+  `gombit worker` still exit 0.
+
+  Look at the commands the app registers with `cli.AddCommand`. One
+  that runs until it is stopped, such as a poller under systemd, and
+  returns `cmd.Context().Err()` now exits with a failure: return `nil`
+  from it.
+
+  SIGHUP now cancels `cmd.Context()` too, for every command. One that
+  catches SIGHUP itself, to reload for example, stops at the signal
+  where it kept running. Take the context it runs with from the signals
+  that should stop it:
+
+  ```go
+  ctx, stop := signal.NotifyContext(context.WithoutCancel(cmd.Context()),
+      os.Interrupt, syscall.SIGTERM)
+  defer stop()
+  ```
+
+  An interrupted command of the app's own `cmd/gombit` exits with 1. To
+  get the signal's status (130 for SIGINT, 143 for SIGTERM), change
+  `cmd/gombit/main.go`: make the context with
+  `cli.SignalContext(context.Background())` in place of
+  `signal.NotifyContext`, delete the
+  `errors.Is(err, context.Canceled)` branch, and exit with
+  `os.Exit(cli.ExitCode(err))`.
+
+  The programs the commands run (npm, npx, Atlas, the go command) no
+  longer have the terminal, as in `gombit dev`. Where git or ssh asked
+  for a password there, for a private dependency, it now fails with
+  `could not read Username` or the like: give it credentials that work
+  without a prompt, such as an SSH agent, a git credential helper or a
+  token in `.npmrc`.
+
 - **Breaking.** `gombit dev` and `gombit build --embed` run `npm` unless `frontend/pnpm-lock.yaml` exists; an app that uses pnpm without that lockfile is now run with `npm`. (`frontend-npm-without-pnpm-lockfile`, cli, [#509](https://github.com/gombit-dev/gombit/issues/509))
 
   They ran `pnpm` whenever it was on `PATH`. To keep pnpm, run
@@ -505,6 +543,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   and another `--frontend-port`. If the client of an app was replaced
   before, `gombit client generate` against the right server writes it
   again.
+
+- `upload.Receive` works with the largest `Policy.MaxBytes` that `Policy.Validate` accepts; it panicked. (`upload-largest-max-bytes`, behavior, [#687](https://github.com/gombit-dev/gombit/issues/687))
 
 ## v0.10.1
 
