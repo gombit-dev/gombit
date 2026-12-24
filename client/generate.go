@@ -26,9 +26,13 @@ const (
 
 // Options configures TypeScript client generation.
 type Options struct {
-	WorkDir   string
-	SpecPath  string
-	OutDir    string
+	WorkDir  string
+	SpecPath string
+	OutDir   string
+	// APIPrefix is the API prefix the app that serves the document runs with
+	// (config.API.Prefix, GOMBIT_API_PREFIX). The client's path keys have
+	// TypedAPIPrefix in its place. Empty means TypedAPIPrefix.
+	APIPrefix string
 	DryRun    bool
 	Force     bool
 	NPXBinary string
@@ -60,6 +64,11 @@ func Generate(ctx context.Context, opts Options) error {
 		opts.NPXBinary = "npx"
 	}
 
+	apiPrefix, err := liveAPIPrefix(opts.APIPrefix)
+	if err != nil {
+		return err
+	}
+
 	specPath := opts.SpecPath
 	if !filepath.IsAbs(specPath) {
 		specPath = filepath.Join(opts.WorkDir, specPath)
@@ -79,9 +88,14 @@ func Generate(ctx context.Context, opts Options) error {
 	// Scaffolded pages call client.GET("/api/v1/..."); rewriteAPIRequest maps
 	// those keys to the live prefix on the wire. The on-disk spec is unchanged
 	// so examples/client contract-drift still compares live Huma paths.
-	spec, err = rewriteSpecPathsForTypedClient(spec)
+	spec, found, err := rewriteSpecPathsForTypedClient(spec, apiPrefix)
 	if err != nil {
 		return err
+	}
+	if !found {
+		if _, err := fmt.Fprintf(opts.Stderr, "warning: no path of the OpenAPI document is under the API prefix %s, so the client has them unchanged. If the app runs with another prefix, set GOMBIT_API_PREFIX to it for this command too.\n", apiPrefix); err != nil {
+			return err
+		}
 	}
 
 	outDir := opts.OutDir

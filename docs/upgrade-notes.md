@@ -12,6 +12,22 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- The commands that generate the TypeScript client take the API prefix from `GOMBIT_API_PREFIX`; set it in CI too if the app has a custom one. (`client-prefix-from-config`, cli, [#506](https://github.com/gombit-dev/gombit/issues/506))
+
+  This is about `gombit client generate`, `gombit client check`,
+  `gombit upgrade contract` and `gombit db check --openapi-url`. They
+  read the variable from the environment or the app's `.env`, and used
+  to guess the prefix from the paths of the OpenAPI document. An app
+  with the default prefix, `/api/v1`, has nothing to do.
+
+  With a custom prefix, a CI job that runs one of them without `.env`
+  reports the client as stale until the job sets the variable.
+  Regenerate the client once: an app whose routes all shared a first
+  segment, or that has routes outside the prefix, gets other path keys.
+
+  Go code that calls `client.Generate` or `client.CheckDrift` passes the
+  prefix in the new `APIPrefix` field.
+
 - On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with `BEGIN`, `COMMIT`, `ROLLBACK` or another transaction statement; remove them. (`down-files-without-transactions`, cli, [#489](https://github.com/gombit-dev/gombit/issues/489))
 
   The rollback runs the whole batch in one transaction, and a `COMMIT`

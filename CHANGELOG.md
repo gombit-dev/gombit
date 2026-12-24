@@ -22,6 +22,14 @@ version.
 
 ### Fixed
 
+- The TypeScript client of an app with a custom `GOMBIT_API_PREFIX` has the
+  right paths when all routes share a first segment. The prefix was guessed
+  from the paths: with only `/svc/auth/...` routes it became `/svc/auth`, and
+  the client had `/api/v1/login` for `/svc/auth/login`. `gombit client
+  generate`, `gombit client check`, `gombit upgrade contract`, `gombit db check
+  --openapi-url` and `gombit dev` now take it from the app's configuration, and
+  large integers in the document are no longer rounded
+  ([#506](https://github.com/gombit-dev/gombit/issues/506)).
 - `gombit db` commands work when the path of the project or of the SQLite
   database has a space, `#`, `%` or any other character that a URL cannot
   have. Atlas got the path as it was, and failed or used another one: `/apps/c`

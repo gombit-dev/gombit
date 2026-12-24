@@ -1934,6 +1934,26 @@ releases:
   - version: unreleased
     changes:
 
+      - id: client-prefix-from-config
+        kind: manual
+        area: cli
+        summary: "The commands that generate the TypeScript client take the API prefix from `GOMBIT_API_PREFIX`; set it in CI too if the app has a custom one."
+        details: |
+          This is about `gombit client generate`, `gombit client check`,
+          `gombit upgrade contract` and `gombit db check --openapi-url`. They
+          read the variable from the environment or the app's `.env`, and used
+          to guess the prefix from the paths of the OpenAPI document. An app
+          with the default prefix, `/api/v1`, has nothing to do.
+
+          With a custom prefix, a CI job that runs one of them without `.env`
+          reports the client as stale until the job sets the variable.
+          Regenerate the client once: an app whose routes all shared a first
+          segment, or that has routes outside the prefix, gets other path keys.
+
+          Go code that calls `client.Generate` or `client.CheckDrift` passes the
+          prefix in the new `APIPrefix` field.
+        refs: [506]
+
       - id: special-characters-in-paths
         kind: informational
         area: cli

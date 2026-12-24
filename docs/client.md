@@ -23,6 +23,14 @@ generator rewrites a temporary copy; it does **not** change the OpenAPI
 document on disk. Scaffolded pages call `client.GET("/api/v1/...")`;
 `createAppClient` maps that typed prefix to the live one on the wire.
 
+The prefix that is replaced is `GOMBIT_API_PREFIX`, read from the environment or
+the app's `.env`; the document does not say it. So the command needs the value
+that the app runs with. CI usually has no `.env`: with a custom prefix, set
+`GOMBIT_API_PREFIX` there too. A path outside the prefix keeps its key, and when
+no path is under it the command prints a warning. The same goes for `gombit
+client check`, `gombit upgrade contract` and `gombit db check --openapi-url`;
+`gombit dev` uses the prefix it starts the app with.
+
 `--dry-run` prints the file list without writing and applies the same
 overwrite rule as a real run: a user-owned file (no generated banner) is
 refused unless `--force` is also set. `--force` overwrites a file that was
