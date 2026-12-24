@@ -22,6 +22,11 @@ version.
 
 ### Fixed
 
+- On the Redis cache driver, `cache.IncrementTTL` and `cache.DecrementExisting`
+  return the value the counter holds over the whole `int64` range, as the memory
+  driver does. Above 2^53 they returned a rounded one, and a counter at the
+  maximum came back as the minimum. The value in Redis was always right
+  ([#699](https://github.com/gombit-dev/gombit/issues/699)).
 - `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
   `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
   install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is

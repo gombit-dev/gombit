@@ -2539,3 +2539,9 @@ releases:
           `frontend/pnpm-lock.yaml`, so Gombit keeps running `pnpm` in the app.
           To use npm instead, delete both files and `frontend/node_modules`.
         refs: [509]
+
+      - id: redis-counter-exact-value
+        kind: informational
+        area: behavior
+        summary: "On the Redis cache driver, `cache.IncrementTTL` and `cache.DecrementExisting` return the exact value of a counter above 2^53; they returned a rounded one."
+        refs: [699]
