@@ -495,7 +495,7 @@ func main() {
 
 // TestCheckDeprecatedUnchecked: a file the build excludes is listed when it
 // names a deprecated API, also when nothing else imports that package (#712),
-// and is a use when the build includes it.
+// or when it imports the framework and does not parse, and is a use when the build includes it.
 func TestCheckDeprecatedUnchecked(t *testing.T) {
 	other := "windows"
 	if runtime.GOOS == "windows" {
@@ -509,7 +509,10 @@ func TestCheckDeprecatedUnchecked(t *testing.T) {
 		"store/member_" + other + ".go": "package store\n\nimport . " + db + "\n\nfunc _() { Open().Get(); _ = Max }\n",
 		"store/new.go":                  "//go:build integration\n\npackage store\n\nimport " + db + "\n\n// Not db.Old.\nvar _ = db.Open()\n",
 		"store/local.go":                "//go:build integration\n\npackage store\n\nvar Old = 1\n\nvar _ = Old\n",
-		"store/broken.go":               "//go:build never\n\npackage store\n\nfunc {\n",
+		"store/broken.go":               "//go:build never\n\npackage store\n\nimport " + db + "\n\nvar _ = db.Old()\n\nfunc {\n",
+		"store/template.go":             "//go:build ignore\n\npackage main\n\nimport \"text/template\"\n\nfunc {{.Name}}() {}\n",
+		"store/template2.go":            "//go:build ignore\n\npackage {{.Package}}\n\nimport \"text/template\"\n",
+		"store/template3.go":            "//go:build ignore\n\npackage {{.Package}}\n\nimport " + db + "\n",
 		"store/gone.go":                 "//go:build never\n\npackage store\n\nimport _ \"github.com/gombit-dev/gombit/gone\"\n",
 		"store/testdata/t.go":           "package t\n\nimport " + db + "\n\nvar _ = db.Old()\n",
 	})
@@ -524,12 +527,13 @@ func TestCheckDeprecatedUnchecked(t *testing.T) {
 	if err := report.Render(&out); err != nil {
 		t.Fatal(err)
 	}
-	want := `Not checked (excluded by build constraints; rerun with their GOOS, GOARCH or tags): 5 file(s) that may use deprecated framework APIs
+	want := `Not checked (excluded by build constraints; rerun with their GOOS, GOARCH or tags, other than ignore): 6 file(s) that may use deprecated framework APIs
   store/broken.go: cannot tell which
   store/gone.go: cannot tell which
   store/member_` + other + `.go: (*db.Store).Get, db.Getter.Get, db.Max
   store/named.go: db.Max
   store/old.go: db.Old
+  store/template3.go: cannot tell which
 `
 	if out.String() != want {
 		t.Errorf("Render:\n%s\nwant:\n%s", out.String(), want)
@@ -540,7 +544,7 @@ func TestCheckDeprecatedUnchecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Uses) != 2 || report.Uses[0].Symbol != "db.Max" || report.Uses[1].Symbol != "db.Old" || len(report.Unchecked) != 3 {
+	if len(report.Uses) != 2 || report.Uses[0].Symbol != "db.Max" || report.Uses[1].Symbol != "db.Old" || len(report.Unchecked) != 4 {
 		t.Errorf("with the tag: %+v", report)
 	}
 }

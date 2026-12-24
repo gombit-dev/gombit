@@ -1041,7 +1041,8 @@ vX.Y.Z, ...`), a line shows the first release the
 and `--json` adds `since`, `removable_from` and `removable_from_major`. Files
 that the current build excludes cannot be checked: those that name a deprecated
 API are listed, to check with their `GOOS`, `GOARCH` or tags
-(`GOFLAGS=-tags=integration`). It exits 1 when there is any use or such a file. See [upgrade.md](upgrade.md#checking-for-deprecated-apis).
+(`GOFLAGS=-tags=integration`); with `//go:build ignore`, replace the names
+listed, without a rerun. It exits 1 when there is any use or such a file. See [upgrade.md](upgrade.md#checking-for-deprecated-apis).
 
 | Flag | Meaning | Default |
 | --- | --- | --- |

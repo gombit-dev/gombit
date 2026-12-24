@@ -196,7 +196,10 @@ Deprecated framework APIs used: 1
   `//go:build integration`, or `_windows.go` elsewhere, are not type-checked, so
   their uses cannot be resolved. Those that name a deprecated API are listed as
   not checked, with the names, and the command exits 1. Check them with their
-  `GOOS`, `GOARCH` or tags: `GOFLAGS=-tags=integration gombit upgrade check`. A
+  `GOOS`, `GOARCH` or tags: `GOFLAGS=-tags=integration gombit upgrade check`. That
+  does not work for `//go:build ignore`, a tag that files of Go's standard
+  library have too: replace the names listed for such a file without a rerun.
+  A file that does not parse is listed when it imports the framework. A
   function, type, constant, variable or package counts when the file takes it
   from its framework package. A method or a field counts by its name alone, so
   such a file may turn out to have no use.

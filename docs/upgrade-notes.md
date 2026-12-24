@@ -478,7 +478,9 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   A CI job that runs it can fail where it passed. Run it with the tags,
   `GOOS` or `GOARCH` of the files it lists, for example
   `GOFLAGS=-tags=integration gombit upgrade check`, and replace the uses
-  it then reports.
+  it then reports. For a file with `//go:build ignore`, replace the APIs
+  that the list names, without a rerun: Go's standard library has files
+  with that tag too, so a build with it fails.
 
 ### Informational
 

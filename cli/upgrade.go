@@ -353,7 +353,8 @@ package of the app, tests included. The app must type-check.
 
 Files the current build excludes (build constraints) cannot be checked.
 Those that name a deprecated API are listed: rerun with their GOOS, GOARCH
-or tags, for example GOFLAGS=-tags=integration.
+or tags, for example GOFLAGS=-tags=integration. For a file with
+//go:build ignore that does not work: replace the names listed.
 
 It exits 1 when it finds a use or lists such a file, so a CI job can gate on
 it. --json prints only the uses; the files are then in the error.`,

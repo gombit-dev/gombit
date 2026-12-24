@@ -1,6 +1,7 @@
 package upgrade
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"go/types"
 	"io"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -57,12 +59,13 @@ type DeprecatedReport struct {
 // UncheckedFile is a Go file of the application that the current build excludes
 // (build constraints), so that its uses cannot be resolved, and that names a
 // deprecated framework API. A load with its GOOS, GOARCH or tags (GOFLAGS)
-// checks it.
+// checks it, except for the ignore tag, which the standard library uses too.
 type UncheckedFile struct {
 	// File is relative to the application directory.
 	File string `json:"file"`
 	// Symbols are the deprecated APIs it names, as DeprecatedUse.Symbol. None
-	// for a file that does not parse, or whose framework import does not load.
+	// for a file whose framework import does not load, or that imports the
+	// framework and does not parse.
 	Symbols []string `json:"symbols"`
 }
 
@@ -214,11 +217,34 @@ func uncheckedDeprecated(cfg *packages.Config, root string, pkgs []*packages.Pac
 	}
 	var out []UncheckedFile
 	for _, f := range files {
+		if f.syntax == nil && !mayImportFramework(filepath.Join(root, f.rel)) {
+			continue // a code template, for example
+		}
 		if symbols, ok := deprecatedNames(f.syntax, framework); !ok || len(symbols) > 0 {
 			out = append(out, UncheckedFile{File: f.rel, Symbols: append([]string{}, symbols...)})
 		}
 	}
 	return out, nil
+}
+
+// mayImportFramework reports whether the Go file at path, which does not parse,
+// imports a framework package: by its imports when those do, and otherwise by
+// whether it has the framework's path in it at all.
+func mayImportFramework(path string) bool {
+	data, err := os.ReadFile(path) // #nosec G304 -- a file of the application
+	if err != nil {
+		return true
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), path, data, parser.ImportsOnly)
+	if err != nil {
+		return bytes.Contains(data, []byte(FrameworkModulePath))
+	}
+	for imported := range importsOf(f) {
+		if isFrameworkPath(imported) {
+			return true
+		}
+	}
+	return false
 }
 
 // frameworkDecls are the deprecated declarations of a framework package.
@@ -684,7 +710,7 @@ func (r *DeprecatedReport) Render(w io.Writer) error {
 		}
 	}
 	var b strings.Builder
-	b.WriteString("Not checked (excluded by build constraints; rerun with their GOOS, GOARCH or tags): ")
+	b.WriteString("Not checked (excluded by build constraints; rerun with their GOOS, GOARCH or tags, other than ignore): ")
 	fmt.Fprintf(&b, "%d file(s) that may use deprecated framework APIs\n", len(r.Unchecked))
 	for _, f := range r.Unchecked {
 		symbols := "cannot tell which"
