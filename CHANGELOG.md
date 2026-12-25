@@ -12,6 +12,15 @@ version.
 
 ### Fixed
 
+- `gombit db rollback` can undo a migration that does not run in a transaction,
+  or that rebuilds a SQLite table. A down file with `-- atlas:txmode none` above
+  its first statement now runs outside a transaction, so
+  `DROP INDEX CONCURRENTLY` works in one. A `PRAGMA foreign_keys = off` in a down
+  file now takes effect, and the foreign keys are checked before the commit.
+  SQLite ignored it, so dropping a table that others reference failed, or, where
+  the references have `ON DELETE CASCADE`, deleted the rows of those tables while
+  the rollback succeeded
+  ([#709](https://github.com/gombit-dev/gombit/issues/709)).
 - `gombit db migrate`, `status`, `reset` and `check` work with a `postgres://`
   DSN that has several hosts, and with the parameters only the app's driver
   knows, such as `default_query_exec_mode=simple_protocol` for PgBouncer. Atlas
