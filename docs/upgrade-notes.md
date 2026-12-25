@@ -20,6 +20,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- The input sanitizer no longer rewrites `current_password` and `new_password`. (`sanitizer-password-fields`, security, [#721](https://github.com/gombit-dev/gombit/issues/721))
+
+  This is for an app with `GOMBIT_SECURITY_SANITIZE_INPUT=true`, and
+  covers its own fields with these names too. A user who changed to a
+  password with an HTML tag in it has the text without the tag as their
+  password, and can reset it.
+
 ## v0.11.0
 
 ### Manual: action required

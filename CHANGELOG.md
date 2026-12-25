@@ -12,6 +12,11 @@ version.
 
 ### Fixed
 
+- With `GOMBIT_SECURITY_SANITIZE_INPUT=true`, `current_password` and
+  `new_password` reach the auth routes as the user typed them, as `password` did.
+  A password with an HTML tag in it was refused as incorrect, and a new one was
+  stored without the tag, so the user could not sign in with it
+  ([#721](https://github.com/gombit-dev/gombit/issues/721)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,
