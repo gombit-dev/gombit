@@ -1148,8 +1148,10 @@ rejects that value.
 once. Concurrent 401s wait on that same refresh and retry instead of failing
 with the stale response. The retry rebuilds the request from buffered body
 bytes so POST/PATCH JSON is resent after silent refresh (buffering is gated
-on method because Firefox's Request.body getter is unimplemented). `RequireAuth`
-sends anonymous users to `/login`.
+on method because Firefox's Request.body getter is unimplemented). Only a 401
+from the refresh ends the session. After a 5xx or a network error the tokens
+stay, the waiting requests fail with that error, and the next one tries again.
+`RequireAuth` sends anonymous users to `/login`.
 Logout clears memory and revokes the refresh token.
 
 Product pages sit behind `RequireAuth`. Register from the login page is a

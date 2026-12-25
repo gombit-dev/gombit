@@ -128,7 +128,10 @@ Concurrent 401s wait on that refresh and retry instead of returning the
 stale failure. The retry rebuilds the request from buffered body bytes
 (gated on method, not the Request.body getter — unimplemented in Firefox)
 rather than cloning the consumed `Request`, so POST/PATCH JSON survives
-silent refresh. `RequireAuth` sends anonymous users to `/login`. Logout
+silent refresh. A refresh answered with a 401 ends the session. One that fails
+in another way (a 5xx, a network error) keeps the tokens: the waiting requests
+fail with that error, and the next request tries again. `RequireAuth` sends
+anonymous users to `/login`. Logout
 clears memory and revokes the refresh token. Generated source never reads
 `localStorage` or `sessionStorage`. See [auth.md](auth.md).
 
