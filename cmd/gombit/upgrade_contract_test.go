@@ -89,7 +89,7 @@ func TestUpgradeContractResources(t *testing.T) {
 	writeFile(filepath.Join(dest, "openapi.json"), committedSpec)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"openapi":"3.1.0","info":{"title":"live","version":"1"}}`))
+		_, _ = w.Write([]byte(`{"openapi":"3.1.0","info":{"title":"live","version":"1"},"paths":{}}`))
 	}))
 	defer srv.Close()
 	out, err = contractRun("--url", srv.URL+"/openapi.json")

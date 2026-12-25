@@ -12,6 +12,14 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- `gombit upgrade contract --url` and `gombit client check --url` fail on a response that is not a valid OpenAPI 3.1 document. (`contract-url-validated`, cli, [#717](https://github.com/gombit-dev/gombit/issues/717))
+
+  They took any JSON, and `--write` replaced the committed document with
+  it. If a CI job fails with `missing openapi 3.1 version`, point `--url`
+  at the app's `/openapi.json`. If it fails with `invalid OpenAPI 3.1
+  document`, fix what the error names: `gombit openapi generate` already
+  refuses that document.
+
 - A new app's `frontend/vite.config.ts` reads `VITE_API_URL` and any other `VITE_*` variable from the app's root `.env`, where `gombit new` writes them; an app generated before ignores them there. (`vite-reads-root-env`, scaffold, [#739](https://github.com/gombit-dev/gombit/issues/739))
 
   Only an app that sets a `VITE_*` variable in its root `.env` has to
