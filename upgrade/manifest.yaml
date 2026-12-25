@@ -2796,3 +2796,9 @@ releases:
           document`, fix what the error names: `gombit openapi generate` already
           refuses that document.
         refs: [717]
+
+      - id: make-resource-mysql-indexes
+        kind: informational
+        area: cli
+        summary: "`gombit make resource` in a MySQL app refuses `unique` or `index` on a `text` or `json` field, or on a string of more than 768 characters, which MySQL cannot index, before it writes anything."
+        refs: [730]

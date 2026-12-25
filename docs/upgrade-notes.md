@@ -20,6 +20,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- `gombit make resource` in a MySQL app refuses `unique` or `index` on a `text` or `json` field, or on a string of more than 768 characters, which MySQL cannot index, before it writes anything. (`make-resource-mysql-indexes`, cli, [#730](https://github.com/gombit-dev/gombit/issues/730))
+
 ## v0.11.0
 
 ### Manual: action required
