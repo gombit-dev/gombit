@@ -12,6 +12,14 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- `gombit upgrade contract --url` and `gombit client check --url` fail on a response that is not a valid OpenAPI 3.1 document. (`contract-url-validated`, cli, [#717](https://github.com/gombit-dev/gombit/issues/717))
+
+  They took any JSON, and `--write` replaced the committed document with
+  it. If a CI job fails with `missing openapi 3.1 version`, point `--url`
+  at the app's `/openapi.json`. If it fails with `invalid OpenAPI 3.1
+  document`, fix what the error names: `gombit openapi generate` already
+  refuses that document.
+
 - The generated create request checks a decimal's `min=` and `max=`, and has the right defaults and formats, also when Gombit's `types` package is imported under another name. (`generated-code-import-alias`, scaffold, [#726](https://github.com/gombit-dev/gombit/issues/726))
 
   Only for a resource whose `dto.gen.go` imports
