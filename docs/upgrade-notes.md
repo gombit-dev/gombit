@@ -20,6 +20,16 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- A handler's 401 behind the Bearer gate has `WWW-Authenticate: Bearer realm="api"`. (`bearer-challenge-every-401`, behavior, [#720](https://github.com/gombit-dev/gombit/issues/720))
+
+  This covers the auth routes, such as a password change whose session
+  ended meanwhile, and the routes of the app that use
+  `auth.RequireBearer`. A `WWW-Authenticate` that a handler sends itself
+  stays as it is. The generated client does not read the header, and
+  cookie mode is not affected.
+
 ## v0.11.0
 
 ### Manual: action required

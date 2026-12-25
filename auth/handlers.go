@@ -131,14 +131,65 @@ func (s *Service) requireBearer() func(ctx huma.Context, next func(huma.Context)
 			writeAuthError(ctx, contract.WithContext(ctx.Context(), contract.Authentication("invalid access token")))
 			return
 		}
-		next(withSession(ctx, user, refreshID))
+		next(withSession(ctx, user, refreshID, true))
 	}
 }
 
 // withSession stores the authenticated user and the refresh token row id of
-// the request's session.
-func withSession(ctx huma.Context, user User, refreshID uint) huma.Context {
-	return huma.WithValue(huma.WithValue(ctx, userContextKey{}, user), sessionContextKey{}, refreshID)
+// the request's session. With bearer, every 401 of the route has the Bearer
+// challenge, also one that its handler returns.
+//
+// The values are set through Huma: its adapter also puts them on the native
+// request, where Gin middleware reads the user (UserFromContext).
+func withSession(ctx huma.Context, user User, refreshID uint, bearer bool) huma.Context {
+	ctx = huma.WithValue(huma.WithValue(ctx, userContextKey{}, user), sessionContextKey{}, refreshID)
+	if !bearer {
+		return ctx
+	}
+	return &challengeCtx{humaContext: ctx, challenge: true}
+}
+
+// humaContext names the embedded field, whose own name would hide the method
+// Context.
+type humaContext huma.Context
+
+// challengeCtx is the context of a request that passed the Bearer gate.
+type challengeCtx struct {
+	humaContext
+	challenge bool // a 401 still needs the challenge
+}
+
+// WithContext lets the adapter see the values that later middleware sets too
+// (huma.WithContext).
+func (c *challengeCtx) WithContext(ctx context.Context) huma.Context {
+	return &challengeCtx{humaContext: huma.WithContext(c.humaContext, ctx), challenge: c.challenge}
+}
+
+// Unwrap returns the context below, for an adapter's Unwrap (humagin.Unwrap).
+func (c *challengeCtx) Unwrap() huma.Context { return c.humaContext }
+
+func (c *challengeCtx) SetHeader(name, value string) {
+	c.sent(name)
+	c.humaContext.SetHeader(name, value)
+}
+
+func (c *challengeCtx) AppendHeader(name, value string) {
+	c.sent(name)
+	c.humaContext.AppendHeader(name, value)
+}
+
+// sent leaves the challenge to a handler that sends its own.
+func (c *challengeCtx) sent(header string) {
+	if strings.EqualFold(header, "WWW-Authenticate") {
+		c.challenge = false
+	}
+}
+
+func (c *challengeCtx) SetStatus(code int) {
+	if c.challenge && code == http.StatusUnauthorized {
+		c.SetHeader("WWW-Authenticate", bearerChallenge)
+	}
+	c.humaContext.SetStatus(code)
 }
 
 // bearerToken returns the credentials of an Authorization header in the
@@ -156,21 +207,11 @@ func bearerToken(header string) (string, bool) {
 	return token, true
 }
 
-func writeAuthError(ctx huma.Context, env *contract.ErrorEnvelope) {
-	writeAuthChallenge(ctx, env, `Bearer realm="api"`)
-}
+// bearerChallenge is the WWW-Authenticate header of a 401 in Bearer mode.
+const bearerChallenge = `Bearer realm="api"` // #nosec G101 -- a challenge, not a credential
 
-// withBearerChallenge makes a handler-produced 401 conform to the Bearer
-// challenge used by the authentication gate. Keep this at the Bearer route
-// boundary: cookie-mode routes intentionally do not advertise HTTP Bearer.
-func withBearerChallenge(err error) error {
-	var statusErr huma.StatusError
-	if errors.As(err, &statusErr) && statusErr.GetStatus() == http.StatusUnauthorized {
-		headers := make(http.Header)
-		headers.Set("WWW-Authenticate", `Bearer realm="api"`)
-		return huma.ErrorWithHeaders(err, headers)
-	}
-	return err
+func writeAuthError(ctx huma.Context, env *contract.ErrorEnvelope) {
+	writeAuthChallenge(ctx, env, bearerChallenge)
 }
 
 // writeCookieAuthError is the cookie-mode counterpart: RFC 7235 says a 401
