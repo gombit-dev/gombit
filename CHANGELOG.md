@@ -21,6 +21,11 @@ version.
   needs `--spec` and `--out`: with their defaults, `--write` left an
   `openapi.json` and a `frontend/` at the root and never touched the sample client
   ([#740](https://github.com/gombit-dev/gombit/issues/740)).
+- `gombit upgrade contract --url` and `gombit client check --url` refuse a
+  response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
+  does. With `--write`, they replaced the committed `openapi.json` with any JSON,
+  such as the body of a health endpoint
+  ([#717](https://github.com/gombit-dev/gombit/issues/717)).
 
 ## [0.11.0] — 2026-12-24
 
