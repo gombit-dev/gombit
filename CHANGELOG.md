@@ -18,6 +18,11 @@ version.
   `go mod tidy`. When the target no longer has a package the app imports, the
   upgrade is still applied, and names it
   ([#713](https://github.com/gombit-dev/gombit/issues/713)).
+- `gombit upgrade contract --url` and `gombit client check --url` refuse a
+  response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
+  does. With `--write`, they replaced the committed `openapi.json` with any JSON,
+  such as the body of a health endpoint
+  ([#717](https://github.com/gombit-dev/gombit/issues/717)).
 
 ## [0.11.0] — 2026-12-24
 
