@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/gombit-dev/gombit/database"
 	"go.uber.org/zap"
@@ -61,6 +62,9 @@ func state(ctx context.Context, db *database.DB, dir string) (files, pending []M
 	// A file that is not named like a migration is for gombit db migrate to
 	// refuse.
 	files, _, err = ListMigrationFilesWithSkipped(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil // a binary on its own has no migrations
+	}
 	if err != nil || len(files) == 0 {
 		return nil, nil, err
 	}
