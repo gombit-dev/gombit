@@ -67,6 +67,7 @@ func runSuite(t *testing.T, db *gorm.DB) {
 		"Staged":                    testStaged,
 		"LatePutOnlyStages":         testLatePutOnlyStages,
 		"PromotionIsNotSwept":       testPromotionIsNotSwept,
+		"PromotedKeptForGrace":      testPromotedKeptForGrace,
 		"LateRemotePromotion":       testLateRemotePromotion,
 		"UnownableStore":            testUnownableStore,
 		"ConfirmRacesSweep":         testConfirmRacesSweep,
@@ -753,6 +754,73 @@ func testPromotionIsNotSwept(t *testing.T, db *gorm.DB) {
 	}
 	if exists(t, store, "u/p") || exists(t, store, upload.StagingKey("u/p")) {
 		t.Fatal("the abandoned promotion left its key or staged object")
+	}
+}
+
+// publisher is a store that must publish by a fenced copy, like S3's, whose
+// copies succeed.
+type publisher struct {
+	storage.Storage
+	mem *memory.Store
+}
+
+func (p publisher) PreparePublish(ctx context.Context, src, dst string) (string, error) {
+	return storage.PreparePublish(ctx, p.mem, src, dst)
+}
+
+func (p publisher) Publish(ctx context.Context, token string) (storage.ObjectInfo, error) {
+	return storage.Publish(ctx, p.mem, token)
+}
+
+func (p publisher) Fence(ctx context.Context, token string) error {
+	return storage.Fence(ctx, p.mem, token)
+}
+
+// testPromotedKeptForGrace: a stored file no record has taken yet lives for
+// the sweep's grace on every store, also where storing it goes through a
+// promotion whose lease has ended (#689): Save on a storage.Publisher, and
+// Confirm on any store.
+func testPromotedKeptForGrace(t *testing.T, db *gorm.DB) {
+	ctx := context.Background()
+	mem := memory.New()
+	for name, store := range map[string]storage.Storage{"bounded writer": memory.New(), "publisher": publisher{mem, mem}} {
+		t.Run(name, func(t *testing.T) {
+			c := claims.New(db, store)
+			p := upload.Policy{MaxBytes: 1 << 20, Types: []string{"*/*"}, Prefix: "u/", Claims: c}
+			saved := func() string {
+				t.Helper()
+				f, err := upload.Save(ctx, store, strings.NewReader("saved"), "", p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return f.Key
+			}
+			taken, stale := saved(), saved()
+			confirmed := "u/confirmed-" + strings.ReplaceAll(name, " ", "-")
+			if err := c.Stage(ctx, confirmed, "", ended); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Put(ctx, upload.StagingKey(confirmed), strings.NewReader("sent"), storage.PutOptions{ContentType: "text/plain"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := upload.Confirm(ctx, store, confirmed, p); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{taken, stale, confirmed} {
+				expire(t, db, key)
+			}
+			if err := db.Model(&claims.Claim{}).Where("object_key = ?", stale).Update("created_at", time.Now().Add(-25*time.Hour)).Error; err != nil {
+				t.Fatal(err)
+			}
+			if res, err := c.Sweep(ctx, 24*time.Hour); err != nil || res.Abandoned != 1 || exists(t, store, stale) {
+				t.Fatalf("Sweep(24h) = %+v, %v; want only the upload older than that abandoned", res, err)
+			}
+			for _, key := range []string{taken, confirmed} {
+				if err := c.CreateWith(ctx, []string{key}, insert(key)); err != nil || !exists(t, store, key) {
+					t.Fatalf("CreateWith(%s) after the sweep = %v, object exists %v", key, err, exists(t, store, key))
+				}
+			}
+		})
 	}
 }
 

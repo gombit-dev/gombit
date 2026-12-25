@@ -54,7 +54,7 @@ would at runtime):
 | --- | --- |
 | `contract_version` | The schema version this Gombit emits. Independent of the framework version, so a host can fail loudly on an unknown shape. |
 | `framework.version` | The `github.com/gombit-dev/gombit` **require** directive in the project's `go.mod`. |
-| `build.command` / `artifact` | The documented production build (`gombit build --embed`, `bin/server`). |
+| `build.command` / `artifact` | The documented production build (`gombit build --embed`, `bin/server`). `artifact` is the target-independent stem: the file is the stem plus the target's executable suffix (`.exe` on Windows). |
 | `runtime.http_port` | The port of `config.HTTP.Addr` (`gombit.yaml` / `GOMBIT_HTTP_ADDR`). |
 | `runtime.health` | The fixed `/livez` + `/readyz` probes (HOST-2, [health.md](health.md)). |
 | `database.driver` | `config.Database.Driver`. |

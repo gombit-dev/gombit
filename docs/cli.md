@@ -16,6 +16,30 @@ application module.
 go run ./cmd/gombit --help
 ```
 
+## Interrupting a command
+
+A command that SIGINT, SIGTERM or SIGHUP stops before it has finished prints
+that it was interrupted and exits with 128 plus the signal's number: 130 for
+SIGINT (Ctrl+C), 143 for SIGTERM, 129 for SIGHUP. So
+`gombit build --embed && ./deploy.sh` does not deploy after a canceled build.
+`gombit dev` and `gombit worker` run until a signal stops them, and exit 0 then.
+
+The programs a command runs, such as npm, Atlas and the go command, are stopped
+with everything they started. They get a few seconds to stop before they are
+killed. They run without the terminal, so git or ssh cannot ask for a password:
+a private dependency needs credentials that work without a prompt, such as an SSH
+agent, a git credential helper or a token in `.npmrc`.
+
+In an app, `cmd/gombit/main.go` takes the signals from `cli.SignalContext` and
+the exit status from `cli.ExitCode`. An app-owned command gets the canceled
+context in `cmd.Context()`. Return its error when the work was not finished, and
+`nil` from a command that runs until it is stopped.
+
+SIGHUP cancels that context too. A command that catches SIGHUP itself, to reload
+for example, takes the context it runs with from the signals that should stop
+it: `signal.NotifyContext(context.WithoutCancel(cmd.Context()), os.Interrupt,
+syscall.SIGTERM)`.
+
 ## Command families
 
 | Family | Role | Milestone |
@@ -180,7 +204,8 @@ explicitly (no reflection), and `framework.Run`. The placeholder embed has
 no `index.html`, so `go run ./cmd/server` after `gombit new` does not
 install SPA fallback. See [build.md](build.md) for `gombit build --embed`.
 `cmd/gombit/main.go` calls `cli.NewRoot`, `product.RegisterCommands(root)`,
-and `cli.ExecuteRoot`. Public product routes are Huma-typed under `/api/v1`.
+and `cli.ExecuteRoot` (see [Interrupting a command](#interrupting-a-command)
+for its signals and exit status). Public product routes are Huma-typed under `/api/v1`.
 There is no generated `service.go` or `repo.go` until
 `gombit make resource --service` / `--repo`.
 
@@ -209,7 +234,8 @@ One command starts:
 
 1. The Go API with reload when `air` or `watchexec` is on `PATH`. If neither
    is installed, Gombit runs `go run ./cmd/server` and prints a hint.
-2. The Vite frontend with HMR (`pnpm` when available, otherwise `npm`). Vite
+2. The Vite frontend with HMR (`pnpm` when `frontend/pnpm-lock.yaml` exists,
+   otherwise `npm`; `pnpm` only if `npm` is absent). Vite
    proxies `/api`, `/openapi.json`, `/docs`, and `/admin` to the Go origin.
    Prefixes that do not start with `/api` get an extra proxy entry from the live
    `GOMBIT_API_PREFIX`.
@@ -258,6 +284,16 @@ value came from. An address that
 cannot be listened on is refused before anything starts, named by where it was
 read: `--http` when the flag is set, `GOMBIT_HTTP_ADDR` when configuration
 supplied it.
+
+An address another program already listens on is refused as well, before
+anything starts: stop that program, or choose another address. If another
+server takes the address later, for example while `air` rebuilds the backend,
+`gombit dev` prints a warning and does not regenerate the TypeScript client from
+it. It knows its own backend by an id that it passes in `GOMBIT_DEV_INSTANCE`
+and that the app returns in the `Gombit-Dev-Instance` header of
+`/openapi.json`. An app on a framework release without this id sends none, and
+its document is used as it is.
+
 `--http` and the Vite proxy
 origin are written into the child environment
 (`GOMBIT_HTTP_ADDR`, `GOMBIT_DEV_BACKEND`, `GOMBIT_API_PREFIX`,
@@ -297,12 +333,15 @@ is an error — it does not silently switch production to a single binary.
 production build:
 
 1. Require `frontend/package.json` (same class of error as `gombit dev`).
-2. Vite production build in `frontend/` (`pnpm` when available or when
-   `frontend/pnpm-lock.yaml` exists, otherwise `npm run build`).
+2. Vite production build in `frontend/` (`pnpm` when
+   `frontend/pnpm-lock.yaml` exists, otherwise `npm`; `pnpm` only if `npm`
+   is absent).
 3. Copy `frontend/dist` → `internal/web/static` (replace previous assets;
    do not delete `internal/web/embed.go`). Fail if `frontend/dist/index.html`
    is missing after the Vite build.
-4. `go build ./cmd/server` to `--out` (default `bin/server`).
+4. `go build ./cmd/server` to `--out` (default `bin/server`, or
+   `bin/server.exe` when the build target is Windows — the suffix comes from
+   `go env GOEXE`).
 
 The compiled binary serves Huma `/api/*`, `/openapi.json`, `/docs`,
 `/livez`, `/readyz`, `/metrics`, real files from the embed FS, and
@@ -315,7 +354,7 @@ The compiled binary serves Huma `/api/*`, `/openapi.json`, `/docs`,
 | Flag | Default | Role |
 | --- | --- | --- |
 | `--embed` | off (required to run this command; split deploy stays the default) | Opt in to collectstatic + `go:embed` |
-| `--out` | `bin/server` | Output binary path |
+| `--out` | `bin/server` (`bin/server.exe` when the build target is Windows) | Output binary path, taken literally like `go build -o`; only the default gains the target's executable suffix |
 | `--dry-run` | | Print the plan without writing or compiling |
 
 `frontend/package.json` is required. `--dry-run` writes nothing.
@@ -804,7 +843,7 @@ Prints a status table. A `FAIL` row exits non-zero.
 | `redis` | ping when `GOMBIT_CACHE_DRIVER=redis` (timeout-bounded) |
 | `migrations` | pending Atlas SQL in `--dir` (**warn**); skip if the directory is absent |
 | `http` | `GOMBIT_HTTP_ADDR` parses; **warn** if the port is in use |
-| `insecure` | production `/docs`, unwritable SQLite path, production JWT secret shorter than 32 characters or equal to the generated-app development placeholder |
+| `insecure` | production `/docs`, unwritable SQLite path, production JWT secret shorter than 32 characters or equal to one that Gombit publishes (the generated-app development placeholder, the secret of the examples) |
 
 Network checks use a short timeout so CI cannot hang. Doctor does not start
 Postgres/Redis containers; an invalid driver, broken `config.Load()`, or an

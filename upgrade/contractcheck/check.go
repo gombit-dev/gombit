@@ -101,6 +101,9 @@ type Options struct {
 	// gombit new's (client.DefaultSpecPath, client.DefaultOutDir).
 	SpecPath string
 	OutDir   string
+	// APIPrefix is the API prefix the application runs with, which the client
+	// is generated for (client.Options).
+	APIPrefix string
 	// LiveSpec is the running application's OpenAPI document (gombit
 	// upgrade contract --url fetches it). Without it the committed
 	// document cannot be checked, since it is derived from the running app,
@@ -313,7 +316,7 @@ func checkClient(ctx context.Context, workDir string, opts Options, resources Re
 // clientDrift are the client files that differ from what source generates.
 func clientDrift(ctx context.Context, workDir string, opts Options, source []byte) ([]string, error) {
 	drifted, err := client.ClientDrift(ctx, client.DriftOptions{
-		WorkDir: workDir, OutDir: opts.OutDir, SpecBytes: source,
+		WorkDir: workDir, OutDir: opts.OutDir, APIPrefix: opts.APIPrefix, SpecBytes: source,
 		NPXBinary: opts.NPXBinary, Stderr: opts.Stderr,
 	})
 	if err != nil {
@@ -348,7 +351,8 @@ func writeClient(ctx context.Context, workDir string, opts Options, spec, cl Res
 	// live one when given (the committed file may not exist: gombit dev
 	// writes it, and an app need not commit it), else the committed one.
 	// The live one is staged first, so nothing is written if that fails.
-	source := specPath
+	// Generate resolves a relative path from workDir, so pass it unjoined.
+	source := filepath.FromSlash(opts.SpecPath)
 	if cl.Status == Stale && opts.LiveSpec != nil {
 		tmp, err := os.MkdirTemp("", "gombit-contract-*")
 		if err != nil {
@@ -372,8 +376,8 @@ func writeClient(ctx context.Context, workDir string, opts Options, spec, cl Res
 	}
 	var out strings.Builder
 	err := client.Generate(ctx, client.Options{
-		WorkDir: workDir, SpecPath: source, OutDir: filepath.Join(workDir, filepath.FromSlash(opts.OutDir)),
-		NPXBinary: opts.NPXBinary, Stdout: &out, Stderr: opts.Stderr,
+		WorkDir: workDir, SpecPath: source, OutDir: filepath.FromSlash(opts.OutDir),
+		APIPrefix: opts.APIPrefix, NPXBinary: opts.NPXBinary, Stdout: &out, Stderr: opts.Stderr,
 	})
 	switch {
 	case errors.Is(err, client.ErrNotGenerated):

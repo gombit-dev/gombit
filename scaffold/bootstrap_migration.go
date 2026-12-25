@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/sqlitedsn"
 	"github.com/gombit-dev/gombit/migrations"
 	"github.com/gombit-dev/gombit/upgrade"
 )
@@ -87,6 +88,9 @@ func seedBootstrapMigration(ctx context.Context, opts Options) error {
 		Stderr:       opts.Stderr,
 	})
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return printMakeMigrationsHint(opts, models, fmt.Sprintf("could not seed it (%v)", err))
 	}
 
@@ -102,12 +106,15 @@ func seedBootstrapMigration(ctx context.Context, opts Options) error {
 			// defaultDSN's sqlite path is relative, meant to be resolved
 			// against the running app's own cwd. This runs from gombit's
 			// own process, so make it absolute instead of chdir-ing.
-			DSN: "file:" + filepath.Join(opts.Dest, "gombit.db") + "?cache=shared&_fk=1",
+			DSN: sqlitedsn.FileURI(filepath.Join(opts.Dest, "gombit.db")) + "?cache=shared&_fk=1",
 		},
 		Stdout: opts.Stdout,
 		Stderr: opts.Stderr,
 	})
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return printMigrateHint(opts, fmt.Sprintf("seeded it but could not apply it (%v)", err))
 	}
 	return nil

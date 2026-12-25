@@ -8,12 +8,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/sqlitedsn"
 	"github.com/gombit-dev/gombit/migrations"
 	"github.com/gombit-dev/gombit/resourcegen"
 	"github.com/gombit-dev/gombit/upgrade"
@@ -47,6 +49,7 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 		"database/seeds/.gitkeep",
 		"config/README.md",
 		"frontend/package.json",
+		"frontend/pnpm-workspace.yaml",
 		"frontend/vite.config.ts",
 		"frontend/index.html",
 		"frontend/src/main.tsx",
@@ -100,6 +103,19 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 	}
 	if strings.Contains(goMod, "replace ") {
 		t.Fatal("generated go.mod must not include a replace directive")
+	}
+
+	air := readFile(t, filepath.Join(dest, ".air.toml"))
+	wantBin := "./tmp/server.exe"
+	if !strings.Contains(air, "bin = \""+wantBin+"\"") {
+		t.Fatalf(".air.toml missing bin %q:\n%s", wantBin, air)
+	}
+	if !strings.Contains(air, "go build -o "+wantBin+" ") {
+		t.Fatalf(".air.toml missing go build -o %q:\n%s", wantBin, air)
+	}
+	readme := readFile(t, filepath.Join(dest, "README.md"))
+	if !strings.Contains(readme, "./bin/server") {
+		t.Fatalf("README.md missing ./bin/server:\n%s", readme)
 	}
 
 	yaml := readFile(t, filepath.Join(dest, "gombit.yaml"))
@@ -216,8 +232,36 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 	if strings.Contains(appReadme, "API docs, Admin") {
 		t.Fatal("jwt README.md must not list Admin in the gombit dev service table")
 	}
-	if strings.Contains(appReadme, "cp .env.example .env") {
-		t.Fatal("README.md must not copy .env.example over the generated .env JWT secret")
+	// #742: no generated doc may tell an app to copy .env.example over the
+	// per-project .env written by gombit new — that swaps the random JWT secret
+	// for the development placeholder production rejects. The goldens pin each
+	// file's bytes; this pins the rule across all four files, which no single
+	// golden can do. Match sentences after joining wrapped lines, and require
+	// the negation and the example name in the same sentence.
+	dotEnvDocs := map[string]string{
+		"README.md":        appReadme,
+		"config/README.md": readFile(t, filepath.Join(dest, "config", "README.md")),
+		".env.example":     readFile(t, filepath.Join(dest, ".env.example")),
+		".env":             readFile(t, filepath.Join(dest, ".env")),
+	}
+	for name, body := range dotEnvDocs {
+		warned := false
+		for _, sentence := range dotEnvSentences(body) {
+			copyInstruction := dotEnvCopy.MatchString(sentence) &&
+				(strings.Contains(sentence, ".env.example") ||
+					((name == ".env.example" || name == ".env") &&
+						(strings.Contains(sentence, ".env") || strings.Contains(sentence, "this file"))))
+			if copyInstruction && !dotEnvNegated.MatchString(sentence) {
+				t.Fatalf("%s tells apps to copy .env.example over .env: %q", name, sentence)
+			}
+			if strings.Contains(sentence, "do not copy") &&
+				(strings.Contains(sentence, ".env.example") || strings.Contains(sentence, "this file")) {
+				warned = true
+			}
+		}
+		if !warned {
+			t.Fatalf("%s must warn not to copy .env.example over the generated .env JWT secret", name)
+		}
 	}
 	if !strings.Contains(appReadme, "go run ./cmd/server") {
 		t.Fatal("README.md missing go run ./cmd/server")
@@ -1021,6 +1065,27 @@ func jwtSecretFromDotEnv(t *testing.T, dotenv string) string {
 	return ""
 }
 
+var (
+	dotEnvSentenceBreak = regexp.MustCompile(`[.!?]\s+`)
+	dotEnvCopy          = regexp.MustCompile(`\bcopy\b|\bcp\b`)
+	dotEnvNegated       = regexp.MustCompile(`\b(?:not|never)\b|don['’]t`)
+)
+
+// dotEnvSentences normalises a generated doc for the #742 rule: drop comment
+// markers, join wrapped lines, lower-case, then split into sentences.
+func dotEnvSentences(body string) []string {
+	var joined strings.Builder
+	for _, raw := range strings.Split(body, "\n") {
+		line := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "#"))
+		if line == "" {
+			continue
+		}
+		joined.WriteString(line)
+		joined.WriteByte(' ')
+	}
+	return dotEnvSentenceBreak.Split(strings.ToLower(joined.String()), -1)
+}
+
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	// #nosec G304 -- test fixture path
@@ -1377,7 +1442,10 @@ func TestGenerateAppliesBootstrapMigrationForSQLite(t *testing.T) {
 		return nil
 	})
 
-	workDir := t.TempDir()
+	workDir := filepath.Join(t.TempDir(), "My c#%20apps")
+	if err := os.Mkdir(workDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
 	err := Generate(context.Background(), Options{
 		Name:             "demo",
 		Database:         "sqlite",
@@ -1400,9 +1468,12 @@ func TestGenerateAppliesBootstrapMigrationForSQLite(t *testing.T) {
 	if got.Database.Driver != config.DatabaseDriverSQLite {
 		t.Errorf("apply driver = %q, want sqlite", got.Database.Driver)
 	}
-	wantDSN := "file:" + filepath.Join(dest, "gombit.db") + "?cache=shared&_fk=1"
-	if got.Database.DSN != wantDSN {
-		t.Errorf("apply DSN = %q, want absolute path %q (not the app's own relative DSN, which resolves against gombit's process cwd here, not the app dir)", got.Database.DSN, wantDSN)
+	db, err := sqlitedsn.Parse(got.Database.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dest, "gombit.db"); filepath.Clean(db.Path) != want || db.Params != "cache=shared&_fk=1" {
+		t.Errorf("apply DSN = %q opens %q with %q, want absolute path %q (not the app's own relative DSN, which resolves against gombit's process cwd here, not the app dir)", got.Database.DSN, db.Path, db.Params, want)
 	}
 }
 
@@ -1490,5 +1561,31 @@ func TestStarterProductHardDeletes(t *testing.T) {
 		if !strings.Contains(src, want) {
 			t.Fatalf("starter Product missing %q:\n%s", want, src)
 		}
+	}
+}
+
+// An interrupted gombit new is not a success with a hint: its app is not
+// finished (#511).
+func TestGenerateReportsAnInterruption(t *testing.T) {
+	for _, step := range []string{"tidy", "make migration", "migrate"} {
+		t.Run(step, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			at := func(name string) error {
+				if name != step {
+					return nil
+				}
+				cancel()
+				return errors.New("signal: killed")
+			}
+			stubGoModTidy(t, func(context.Context, string) ([]byte, error) { return nil, at("tidy") })
+			stubScaffoldLookPath(t, func(string) (string, error) { return "/usr/bin/atlas", nil })
+			stubScaffoldMakeMigrations(t, func(context.Context, migrations.Options) error { return at("make migration") })
+			stubScaffoldMigrate(t, func(context.Context, migrations.ApplyOptions) error { return at("migrate") })
+			err := Generate(ctx, Options{Name: "demo", WorkDir: t.TempDir(), FrameworkVersion: "v0.1.0", Tidy: true})
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Generate() = %v, want context.Canceled", err)
+			}
+		})
 	}
 }

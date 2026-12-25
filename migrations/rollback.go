@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/sqlscan"
 	"gorm.io/gorm"
 )
 
@@ -21,9 +23,13 @@ import (
 // one Exec per statement, so a down file is no longer required to be a single
 // SQL statement on MySQL.
 //
+// Every down file of the batch is read before any SQL runs, and a batch with an
+// empty one is refused.
+//
 // On SQLite and PostgreSQL, down SQL and revision deletes run in one transaction
 // so a mid-batch failure leaves neither schema nor revision ledgers partially
-// updated. MySQL DDL often auto-commits, so a mid-batch failure can leave the
+// updated. A down file with a statement that would end it, or begin its own, is
+// refused. MySQL DDL often auto-commits, so a mid-batch failure can leave the
 // schema partially rolled back while revision rows remain — including inside a
 // single down file, if an earlier statement in it already committed before a
 // later one failed; the error message names the failing statement and file,
@@ -94,6 +100,24 @@ func Rollback(ctx context.Context, opts ApplyOptions) error {
 	}
 
 	useTx := opts.Database.Driver != config.DatabaseDriverMySQL
+	dialect := sqlscan.Dialect(opts.Database.Driver)
+	statements := make([][]string, len(downs))
+	for i, file := range downs {
+		statements[i], err = readDown(dialect, file.DownPath)
+		if err != nil {
+			return err
+		}
+		if !useTx {
+			continue
+		}
+		for n, stmt := range statements[i] {
+			if control := transactionControl(dialect, stmt); control != "" {
+				return fmt.Errorf("migrations: statement %d of %s is %s, but gombit db rollback runs the whole batch in one transaction of its own; remove the transaction statements from the file and retry; nothing was rolled back",
+					n+1, filepath.Base(file.DownPath), control)
+			}
+		}
+	}
+
 	execDB := db.DB
 	var tx *gorm.DB
 	if useTx {
@@ -105,36 +129,20 @@ func Rollback(ctx context.Context, opts ApplyOptions) error {
 	}
 
 	versions := make([]string, 0, len(downs))
-	for _, file := range downs {
-		// #nosec G304 -- down paths are resolved from the configured migration directory.
-		sqlBytes, err := os.ReadFile(file.DownPath)
-		if err != nil {
-			return rollbackFail(tx, useTx, versions, file.DownPath, err, "read")
-		}
-		sqlText := strings.TrimSpace(string(sqlBytes))
-		if sqlText == "" {
-			return rollbackFail(tx, useTx, versions, file.DownPath, errors.New("empty down migration"), "execute")
-		}
-		// Split like Seed does: go-sql-driver/mysql rejects a multi-statement
-		// string in one Exec unless the DSN opts in with multiStatements=true,
-		// which no gombit-generated or documented MySQL DSN does.
-		stmts := splitSQLStatements(sqlText)
-		if len(stmts) == 0 {
-			return rollbackFail(tx, useTx, versions, file.DownPath, errors.New("down migration has no executable statements"), "execute")
-		}
-		for i, stmt := range stmts {
+	for i, file := range downs {
+		for n, stmt := range statements[i] {
 			if err := execDB.Exec(stmt).Error; err != nil {
-				return rollbackFail(tx, useTx, versions, file.DownPath, err, fmt.Sprintf("execute statement %d of", i+1))
+				return rollbackFail(tx, versions, file.DownPath, err, fmt.Sprintf("execute statement %d of", n+1))
 			}
 		}
 		versions = append(versions, file.Version)
 	}
 
 	if err := deleteRevisions(execDB, versions); err != nil {
-		return rollbackFail(tx, useTx, versions, "", err, "delete revisions")
+		return rollbackFail(tx, versions, "", err, "delete revisions")
 	}
 	if err := deleteAtlasRevisions(execDB, versions); err != nil {
-		return rollbackFail(tx, useTx, versions, "", err, "delete atlas revisions")
+		return rollbackFail(tx, versions, "", err, "delete atlas revisions")
 	}
 	if useTx {
 		if err := tx.Commit().Error; err != nil {
@@ -146,23 +154,66 @@ func Rollback(ctx context.Context, opts ApplyOptions) error {
 	return nil
 }
 
-func rollbackFail(tx *gorm.DB, useTx bool, completed []string, path string, err error, op string) error {
-	if useTx && tx != nil {
-		_ = tx.Rollback()
+// readDown reads the statements of a down file. Split like Seed does:
+// go-sql-driver/mysql rejects a multi-statement string in one Exec unless the
+// DSN opts in with multiStatements=true, which no gombit-generated or
+// documented MySQL DSN does.
+func readDown(dialect sqlscan.Dialect, path string) ([]string, error) {
+	// #nosec G304 -- down paths are resolved from the configured migration directory.
+	sqlBytes, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("migrations: read %s: %w; nothing was rolled back", filepath.Base(path), err)
 	}
-	base := path
-	if base != "" {
-		base = filepath.Base(path)
+	stmts := sqlscan.Split(dialect, strings.TrimSpace(string(sqlBytes)))
+	if len(stmts) == 0 {
+		return nil, fmt.Errorf("migrations: %s has no executable statements; nothing was rolled back", filepath.Base(path))
 	}
-	msg := fmt.Sprintf("migrations: %s", op)
-	if base != "" {
-		msg = fmt.Sprintf("migrations: %s %s", op, base)
+	return stmts, nil
+}
+
+// transactionControl returns the SQL in stmt that begins or ends a
+// transaction, or "". ROLLBACK TO a savepoint is none.
+func transactionControl(dialect sqlscan.Dialect, stmt string) string {
+	// A file with its own delimiter can have many statements in one.
+	for _, part := range sqlscan.Split(dialect, stmt) {
+		// Statements removes the comments.
+		words := strings.Fields(strings.ToUpper(strings.Join(sqlscan.Statements(dialect, part), ";")))
+		if len(words) == 0 {
+			continue
+		}
+		switch words[0] {
+		case "BEGIN", "COMMIT", "END", "ABORT":
+		case "START", "PREPARE":
+			if len(words) < 2 || words[1] != "TRANSACTION" {
+				continue
+			}
+		case "ROLLBACK":
+			if slices.Contains(words, "TO") {
+				continue
+			}
+		default:
+			continue
+		}
+		return strings.Join(words, " ")
 	}
-	if len(completed) > 0 && !useTx {
-		return fmt.Errorf("%s after completing downs for %v: %w; framework_migrations unchanged — repair the schema manually before retrying", msg, completed, err)
+	return ""
+}
+
+// rollbackFail aborts tx, which is nil on MySQL, and says what is left.
+func rollbackFail(tx *gorm.DB, completed []string, path string, err error, op string) error {
+	msg := "migrations: " + op
+	if path != "" {
+		msg += " " + filepath.Base(path)
 	}
-	if useTx {
-		return fmt.Errorf("%s: %w; rollback transaction aborted and framework_migrations unchanged", msg, err)
+	if tx == nil {
+		if len(completed) > 0 {
+			return fmt.Errorf("%s after completing downs for %v: %w; framework_migrations unchanged — repair the schema manually before retrying", msg, completed, err)
+		}
+		return fmt.Errorf("%s: %w; framework_migrations unchanged", msg, err)
 	}
-	return fmt.Errorf("%s: %w; framework_migrations unchanged", msg, err)
+	// SQLite aborts the transaction itself on some errors.
+	if abortErr := tx.Rollback().Error; abortErr != nil && !strings.Contains(abortErr.Error(), "no transaction is active") {
+		return fmt.Errorf("%s: %w; aborting the rollback transaction failed too (%v): check the schema and framework_migrations before retrying", msg, err, abortErr)
+	}
+	return fmt.Errorf("%s: %w; rollback transaction aborted and framework_migrations unchanged", msg, err)
 }

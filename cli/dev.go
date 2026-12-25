@@ -23,8 +23,8 @@ func newDevCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
 		Long: `Run the Go API and Vite frontend with HMR from an application directory.
 
 Backend reload uses air when it is on PATH, then watchexec, then falls back
-to go run ./cmd/server (with a hint). The frontend uses pnpm when available
-(or when frontend/pnpm-lock.yaml exists), otherwise npm.
+to go run ./cmd/server (with a hint). The frontend uses pnpm when
+frontend/pnpm-lock.yaml exists, otherwise npm (pnpm only if npm is absent).
 
 Vite proxies /api, /openapi.json, /docs, and /admin to the Go origin.
 Prefixes that do not start with /api (for example /svc/v2) get an extra
@@ -44,7 +44,8 @@ The generated frontend is a Vite + React + TypeScript skeleton
 default; --auth cookie is the CSRF/session preset. --ui mui is the
 opt-in MUI CRUD preset (default UI stays minimal). Split deploy is the
 default; gombit build --embed is the optional single-binary SPA path.`,
-		Args: cobra.NoArgs,
+		Args:        cobra.NoArgs,
+		Annotations: stopsOnSignal,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			apiPrefix := "/api/v1"
 			adminURL := ""

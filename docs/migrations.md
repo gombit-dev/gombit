@@ -546,13 +546,21 @@ command is outside Atlas Community Edition).
    then.
 2. Loads the highest `batch` from `framework_migrations`.
 3. Requires a companion down file for every version in that batch (missing
-   downs fail before any SQL runs; migrate does not require downs).
+   downs fail before any SQL runs; migrate does not require downs), with at
+   least one statement in it.
 4. Executes those down files in reverse version order.
 5. Deletes matching rows from `framework_migrations` and
    `atlas_schema_revisions` so a later `gombit db migrate` can re-apply.
 
 On SQLite and PostgreSQL, downs and revision deletes run in one transaction:
 a mid-batch failure aborts the transaction and leaves revision rows unchanged.
+A down file must not have a transaction of its own there: its `COMMIT` would make
+a part of the rollback permanent. If one has `BEGIN`, `START TRANSACTION`,
+`COMMIT`, `END`, `ABORT`, `ROLLBACK` or `PREPARE TRANSACTION`, the rollback is
+refused before any SQL runs. Savepoints are fine. What cannot run in a
+transaction, such as PostgreSQL's `DROP INDEX CONCURRENTLY`, cannot be in a down
+file; run it by hand.
+
 MySQL DDL often auto-commits, so a mid-batch failure can leave the schema
 partially rolled back while revision rows remain; the error lists completed
 downs and revision rows are only removed after every down succeeds.
@@ -575,6 +583,31 @@ database/migrations/downs/20260101000000_create_products.down.sql
 If any down file in the latest batch is missing, rollback fails before
 executing any down SQL. Migrate does not require downs.
 
+### How files are split
+
+`gombit db rollback` and `gombit db seed` execute a file one statement at a
+time. A `;` ends a statement unless it is in:
+
+- a string, a quoted name or a comment, by the rules of the configured database:
+  backslash escapes and `#` comments on MySQL, `E'...'`, `$tag$...$tag$` and
+  nested comments on PostgreSQL;
+- the `BEGIN ... END` body of a trigger, procedure, function or event, or
+  MySQL's `IF`, `CASE`, `LOOP`, `WHILE` and `REPEAT` in one;
+- parentheses on PostgreSQL, as in the commands of a `CREATE RULE`.
+
+What is only comments is skipped, except MySQL's `/*! ... */`, which the server
+runs: the output of `mysqldump`, triggers included, can be a seed or a down
+file.
+
+For SQL this doesn't cover, set another delimiter, as in an up migration: with
+a `DELIMITER //` line, or with a first line such as
+
+```sql
+-- atlas:delimiter \n\n\n
+```
+
+which splits the file only at two blank lines. A `;` then ends nothing.
+
 ## Seed / Reset
 
 M2-3 adds seeders and a destructive development reset. Both commands read the
@@ -593,14 +626,9 @@ lexical order. Nested subdirectories and non-`.sql` files are skipped with a
 warning on stderr. A missing or empty seed directory prints `No seed files.` and
 exits successfully.
 
-Each seed file may contain multiple SQL statements separated by `;`. Gombit
-splits on semicolons outside single/double quotes and `--` / `/* */` comments,
-then executes statements in order (so multi-`INSERT` files work without relying
-on driver multi-statement support). **Known limit (v0.1):** the splitter does
-not treat MySQL backtick identifiers (`` `ident` ``) or PostgreSQL dollar-quoted
-strings (`$tag$...$tag$`) as quoted regions — a `;` inside those forms can
-mis-split. Prefer one statement per file, or avoid semicolons inside backticks /
-dollar-quotes, until the splitter is extended.
+Each seed file may contain multiple SQL statements, which are executed in order
+(so multi-`INSERT` files work without relying on driver multi-statement
+support). See [How files are split](#how-files-are-split).
 
 Seed files are application-owned SQL. Keep them idempotent if you plan to run
 `seed` more than once against the same database; Gombit does not wrap seeds in a
@@ -662,10 +690,32 @@ URLs, so Docker must be available to generate, plan, lint, repair, or check
 migrations for those drivers.
 
 Apply/status convert the configured GORM DSN into an Atlas `--url` for the
-same three drivers. Libpq keyword/value DSNs with a slash-prefixed `host`
-become a unix-socket URI (`postgres://user@/dbname?host=/path/to/sockets`);
-IPv6 hosts are bracketed (`[::1]:5432`). SQLite `file:///abs/path` maps to
+same three drivers. A MySQL DSN and a libpq keyword/value DSN are read as the
+app's driver reads them: an `@` or `/` in a MySQL password, a unix socket, a
+default address, single quotes, `\` escapes and spaces around `=` all work.
+What a keyword/value DSN leaves out (host, port, database) is what the app
+uses, so also `PGHOST`, `PGPORT` and `PGDATABASE`. Libpq keyword/value DSNs
+with a slash-prefixed `host` become a unix-socket URI
+(`postgres://user@/dbname?host=/path/to/sockets`);
+IPv6 hosts are bracketed (`[::1]:5432`). A `postgres://` DSN goes to Atlas
+with the user and password escaped, and is refused when they have an `@` or
+`/` that is not (write `%40` and `%2F`): the driver would take the rest of the
+password for the host or the database. Atlas cannot use a MySQL database whose name has a `%`, `/` or `?`, so
+those are refused. A DSN the driver cannot read is refused by `migrate`,
+`status`, `rollback`, `reset` and `seed` with an error that does not print it,
+since any part of it may be the password. SQLite `file:///abs/path` maps to
 `sqlite:///abs/path` (three slashes), not four.
+
+The project and the SQLite database can be in any directory, such as
+`My Projects` or `c#-apps`: Gombit encodes the paths for Atlas. In the DSN,
+SQLite reads a plain path as it is, up to a `?`, and a `file:` DSN as a URI, so
+write `%23` for a `#`, `%3F` for a `?` and `%25` for a `%` that two hex digits
+follow:
+
+```shell
+GOMBIT_DATABASE_DSN="/home/me/c#-apps/gombit.db?_fk=1"
+GOMBIT_DATABASE_DSN="file:/home/me/c%23-apps/gombit.db?cache=shared&_fk=1"
+```
 
 ## Model Registration
 

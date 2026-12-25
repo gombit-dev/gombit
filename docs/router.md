@@ -50,6 +50,28 @@ discovery" principle — see `framework/router_test.go`'s
 `TestApplicationOwnedRouteRegistrationComposesIndependently`, which proves
 two independently-registered groups compose without cross-module leakage.
 
+## HEAD requests
+
+On the router `framework.New` builds, `HEAD` works on every path that has a
+`GET` route: the probes, the API and the app's own Gin routes. The response has
+the status and headers of the `GET`, without the body, and the `Allow` header of
+a 405 lists `HEAD` next to `GET`.
+
+The `GET` route runs in full, with its middleware (each one once), and its
+middleware and handler see `HEAD` as the request method, as under
+`http.ServeMux`. So:
+
+- A handler registered for both `GET` and `POST` has to test for `POST`, not for
+  "anything but `GET`". Otherwise a `HEAD` runs the write, and in cookie mode
+  without a CSRF token, because `HEAD` is a safe method.
+- A handler that streams (server-sent events, a large export) runs for a `HEAD`
+  too. Return after the headers, or register a `HEAD` route for the path: a
+  `HEAD` route of the app's own is used as it is.
+
+The metrics count these requests with `method="HEAD"` and the route of the
+`GET`. OpenAPI documents only the `GET`. An app that brings its own router with
+`WithRouter` gets Gin's behavior: `HEAD` needs its own route.
+
 ## Middleware ordering
 
 Framework middleware installed before `New` returns wraps every route
@@ -57,7 +79,7 @@ registered afterward, including application route groups and their own
 group-scoped middleware. Order is:
 
 ```text
-Recovery
+Recovery (a panic is a D10 500; `http.ErrAbortHandler` cuts the connection)
   -> request context (request ID + W3C trace context, and — when
      GOMBIT_HTTP_REQUEST_TIMEOUT > 0 — the per-handler deadline; #268)
   -> request metrics

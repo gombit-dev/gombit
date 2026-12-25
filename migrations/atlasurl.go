@@ -1,17 +1,21 @@
 package migrations
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
+	"github.com/go-sql-driver/mysql"
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/sqlitedsn"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 )
-
-var mysqlTCPPattern = regexp.MustCompile(`^(?:([^:@]+)?(?::([^@]*))?@)?tcp\(([^)]+)\)/([^?]*)(\?.*)?$`)
 
 // AtlasURL converts a Gombit database config into an Atlas --url value.
 func AtlasURL(cfg config.DatabaseConfig) (string, error) {
@@ -31,58 +35,56 @@ func AtlasURL(cfg config.DatabaseConfig) (string, error) {
 	}
 }
 
+// atlasSQLitePath matches the paths that Atlas opens after sqlite://. It gives
+// the driver what comes after it, with a path such as "my app.db" encoded, as
+// the name of the file.
+var atlasSQLitePath = regexp.MustCompile(`^[A-Za-z0-9/._~-]*$`)
+
 func sqliteAtlasURL(dsn string) (string, error) {
 	if strings.HasPrefix(dsn, "sqlite://") {
 		return dsn, nil
 	}
-	if strings.HasPrefix(dsn, "file:") {
-		return sqliteFileURIToAtlas(dsn)
-	}
-	// Bare mattn/go-sqlite3 in-memory DSN (":memory:" / ":memory:?params").
-	if rest, ok := memoryDSNParams(dsn); ok {
-		return sqliteMemoryAtlasURL(rest), nil
-	}
-	return "sqlite://" + dsn, nil
-}
-
-// sqliteFileURIToAtlas maps a SQLite file: URI onto Atlas's sqlite:// form.
-// url.Parse is required so file:///abs (three slashes) becomes sqlite:///abs,
-// not sqlite:////abs or sqlite://///abs from a naive "file:" strip (#135).
-func sqliteFileURIToAtlas(dsn string) (string, error) {
-	u, err := url.Parse(dsn)
+	db, err := sqlitedsn.Parse(dsn)
 	if err != nil {
-		return "", fmt.Errorf("migrations: sqlite file URI: %w", err)
+		return "", fmt.Errorf("migrations: %w", err)
 	}
-	path := u.Opaque
-	if path == "" {
-		path = u.Path
-	}
+	plain := atlasSQLitePath.MatchString(db.Path)
+	switch {
 	// A ":memory:" target cannot be carried through as the URL authority:
 	// "sqlite://:memory:" has an empty host with a ":memory:" port, which
 	// net/url rejects as an invalid port on Go 1.26+ — and Atlas, which parses
 	// its --url with net/url too, rejects it identically. Emit Atlas's
 	// canonical, well-formed in-memory dev URL (sqlite://file?mode=memory)
 	// instead. See migrations/atlasurl_test.go and Atlas's --dev-url docs.
-	if path == ":memory:" {
-		return sqliteMemoryAtlasURL(u.RawQuery), nil
+	case db.Path == ":memory:":
+		return sqliteMemoryAtlasURL(db.Params), nil
+	case db.Memory && !plain:
+		return "sqlite://file?" + db.Params, nil // Params has the mode=memory
+	case plain:
+		return withQuery("sqlite://"+db.Path, db.Params), nil
 	}
-	if u.RawQuery == "" {
-		return "sqlite://" + path, nil
+	// The driver decodes a file: URI, which Atlas takes after sqlite:// if the
+	// path in it is absolute. SQLite then reads its own parameters too, which
+	// it does not with the URL above. They stay out, for Atlas to run the same
+	// in any directory.
+	path, err := filepath.Abs(db.Path)
+	if err != nil {
+		return "", fmt.Errorf("migrations: resolve the sqlite path: %w", err)
 	}
-	return "sqlite://" + path + "?" + u.RawQuery, nil
+	return withQuery("sqlite://"+sqlitedsn.FileURI(path), sqlitedsn.DriverParams(db.Params)), nil
 }
 
-// memoryDSNParams reports whether dsn is a bare ":memory:" DSN and returns any
-// query string after it (without the "?"). ":memory:?cache=shared" -> "cache=shared".
-func memoryDSNParams(dsn string) (params string, ok bool) {
-	const memory = ":memory:"
-	if dsn == memory {
-		return "", true
+func withQuery(url, query string) string {
+	if query == "" {
+		return url
 	}
-	if rest, found := strings.CutPrefix(dsn, memory+"?"); found {
-		return rest, true
-	}
-	return "", false
+	return url + "?" + query
+}
+
+// fileURL is the file:// URL that Atlas takes for an absolute path. On Windows
+// it has the drive as its host, file://C:/app, and Atlas joins the two.
+func fileURL(path string) string {
+	return "file://" + sqlitedsn.EscapePath(filepath.ToSlash(path))
 }
 
 // sqliteMemoryAtlasURL builds Atlas's canonical in-memory SQLite dev URL,
@@ -95,42 +97,131 @@ func sqliteMemoryAtlasURL(extraQuery string) string {
 	if extraQuery != "" {
 		query += "&" + extraQuery
 	}
-	return "sqlite://file?" + query
+	return withQuery("sqlite://file", query)
+}
+
+// errPostgresDSN and errMySQLDSN are for a DSN that does not split into its
+// parts. They do not quote it, nor what the driver says about it: any piece of
+// such a DSN may be the password.
+var (
+	errPostgresDSN = errors.New("migrations: cannot read the postgres DSN: want postgres://user:password@host:port/dbname?param=value, with %40 for an @ and %2F for a / in the password, or key=value pairs, with single quotes around a value that has spaces")
+	errMySQLDSN    = errors.New("migrations: cannot read the mysql DSN: want user:password@tcp(host:port)/dbname?param=value")
+)
+
+// checkDSN returns the error for a DSN the app's driver refuses, without the
+// password that the driver's own error may have.
+func checkDSN(cfg config.DatabaseConfig) error {
+	dsn := strings.TrimSpace(cfg.DSN)
+	switch cfg.Driver {
+	case config.DatabaseDriverPostgres:
+		if isPostgresURL(dsn) {
+			_, err := parsePostgresURL(dsn)
+			return err
+		}
+		_, _, err := parsePostgresKeyValues(dsn)
+		return err
+	case config.DatabaseDriverMySQL:
+		_, err := parseMySQLDSN(dsn)
+		return err
+	default:
+		return nil
+	}
+}
+
+func isPostgresURL(dsn string) bool {
+	return strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://")
 }
 
 func postgresAtlasURL(dsn string) (string, error) {
-	switch {
-	case strings.HasPrefix(dsn, "postgres://"), strings.HasPrefix(dsn, "postgresql://"):
-		return dsn, nil
-	case strings.Contains(dsn, "="):
-		return postgresKeyValueURL(dsn)
-	default:
-		return "", fmt.Errorf("migrations: unsupported postgres DSN %q", dsn)
+	if isPostgresURL(dsn) {
+		return parsePostgresURL(dsn)
 	}
+	return postgresKeyValueURL(dsn)
 }
 
-func postgresKeyValueURL(dsn string) (string, error) {
-	values := make(map[string]string)
-	for _, part := range strings.Fields(dsn) {
-		key, value, ok := strings.Cut(part, "=")
-		if !ok {
-			return "", fmt.Errorf("migrations: invalid postgres DSN fragment %q", part)
+// parsePostgresURL returns a postgres:// DSN with the user and password escaped
+// as Atlas needs them: pgx takes a # or ^ as it is, and Atlas refuses it, with
+// a piece of the password in the error for a #.
+//
+// pgx ends the user and password at the first @, unless there is a / before
+// it. After that, an @ before the parameters is most likely one of the
+// password's, and a piece of the password is where the host or the database
+// should be, for an error to print.
+func parsePostgresURL(dsn string) (string, error) {
+	scheme, rest, _ := strings.Cut(dsn, "://")
+	credentials := ""
+	if i := strings.IndexAny(rest, "@/"); i >= 0 && rest[i] == '@' {
+		credentials, rest = rest[:i], rest[i+1:]
+	}
+	if target, _, _ := strings.Cut(rest, "?"); strings.Contains(target, "@") {
+		return "", errPostgresDSN
+	}
+	if _, err := pgconn.ParseConfig(dsn); err != nil {
+		return "", postgresDSNError(err)
+	}
+	if credentials != "" {
+		user, password, _ := strings.Cut(credentials, ":")
+		var err error
+		if user, err = url.PathUnescape(user); err != nil {
+			return "", errPostgresDSN
 		}
-		values[key] = value
+		if password, err = url.PathUnescape(password); err != nil {
+			return "", errPostgresDSN
+		}
+		if info := userinfo(user, password); info != nil {
+			rest = info.String() + "@" + rest
+		}
 	}
-	host := values["host"]
+	return scheme + "://" + rest, nil
+}
+
+// postgresDSNError is pgx's reason to refuse a DSN: "cannot parse `<the DSN>`:
+// <why>" without the DSN. The reason a DSN does not split quotes a piece of it.
+func postgresDSNError(err error) error {
+	i := strings.LastIndex(err.Error(), "`: ")
+	if i < 0 {
+		return errPostgresDSN
+	}
+	reason := err.Error()[i+len("`: "):]
+	if strings.HasPrefix(reason, "failed to parse as ") {
+		return errPostgresDSN
+	}
+	return fmt.Errorf("migrations: cannot use the postgres DSN: %s", reason)
+}
+
+// parsePostgresKeyValues reads a key=value DSN: what pgx makes of it, and the
+// values it has.
+func parsePostgresKeyValues(dsn string) (*pgconn.Config, map[string]string, error) {
+	values, ok := postgresKeyValues(dsn)
+	if !ok {
+		return nil, nil, errPostgresDSN
+	}
+	cfg, err := pgconn.ParseConfig(dsn)
+	if err != nil {
+		return nil, nil, postgresDSNError(err)
+	}
+	return cfg, values, nil
+}
+
+// postgresKeyValueURL rewrites a key=value DSN, which Atlas does not read. The
+// host, port and database it leaves out are the ones the app connects to:
+// pgx's defaults are not those of Atlas's driver. The user and password are
+// not, since Atlas's driver looks for them in the same places, and a password
+// it can find itself does not have to go on its command line.
+func postgresKeyValueURL(dsn string) (string, error) {
+	cfg, values, err := parsePostgresKeyValues(dsn)
+	if err != nil {
+		return "", err
+	}
+	host, port, dbname := values["host"], values["port"], values["dbname"]
 	if host == "" {
-		host = "localhost"
+		host = cfg.Host
 	}
-	port := values["port"]
 	if port == "" {
-		port = "5432"
+		port = strconv.Itoa(int(cfg.Port))
 	}
-	user := values["user"]
-	password := values["password"]
-	dbname := values["dbname"]
 	if dbname == "" {
-		return "", fmt.Errorf("migrations: postgres DSN missing dbname")
+		dbname = cfg.Database
 	}
 
 	query := url.Values{}
@@ -145,18 +236,15 @@ func postgresKeyValueURL(dsn string) (string, error) {
 
 	u := &url.URL{
 		Scheme: "postgres",
-		Path:   "/" + dbname,
+		User:   userinfo(values["user"], values["password"]),
 	}
-	if user != "" {
-		if password != "" {
-			u.User = url.UserPassword(user, password)
-		} else {
-			u.User = url.User(user)
-		}
+	if dbname != "" {
+		u.Path = "/" + dbname
 	}
-	if isPostgresUnixSocket(host) {
+	if isPostgresUnixSocket(host) || strings.Contains(host, ",") {
 		// libpq URI form: empty host, socket directory in the host query
-		// parameter (postgres://user@/dbname?host=/var/run/postgresql).
+		// parameter (postgres://user@/dbname?host=/var/run/postgresql). So
+		// is a list of hosts, whose ports do not fit in a URL's host.
 		query.Set("host", host)
 		query.Set("port", port)
 	} else {
@@ -164,6 +252,63 @@ func postgresKeyValueURL(dsn string) (string, error) {
 	}
 	u.RawQuery = query.Encode()
 	return u.String(), nil
+}
+
+// postgresKeyValues splits a key=value DSN as pgx does: spaces may surround the
+// =, a value may be in single quotes, and a backslash escapes the next
+// character, in quotes or not. It reports whether the DSN splits.
+func postgresKeyValues(dsn string) (map[string]string, bool) {
+	const space = " \t\n\r\v\f"
+	values := make(map[string]string)
+	for {
+		dsn = strings.TrimLeft(dsn, space)
+		if dsn == "" {
+			return values, true
+		}
+		key, rest, ok := strings.Cut(dsn, "=")
+		key = strings.TrimRight(key, space)
+		if !ok || key == "" || strings.ContainsAny(key, space) {
+			return nil, false
+		}
+		if key == "database" {
+			key = "dbname"
+		}
+		rest, quoted := strings.CutPrefix(strings.TrimLeft(rest, space), "'")
+		var value strings.Builder
+		i, closed := 0, !quoted
+		for ; i < len(rest); i++ {
+			if quoted && rest[i] == '\'' {
+				i++
+				closed = true
+				break
+			}
+			if !quoted && strings.IndexByte(space, rest[i]) >= 0 {
+				break
+			}
+			if rest[i] == '\\' {
+				if i++; i == len(rest) {
+					break
+				}
+			}
+			value.WriteByte(rest[i])
+		}
+		if !closed {
+			return nil, false
+		}
+		values[key] = value.String()
+		dsn = rest[i:]
+	}
+}
+
+func userinfo(user, password string) *url.Userinfo {
+	switch {
+	case password != "":
+		return url.UserPassword(user, password)
+	case user != "":
+		return url.User(user)
+	default:
+		return nil
+	}
 }
 
 func isPostgresUnixSocket(host string) bool {
@@ -177,34 +322,100 @@ func unbracketHost(host string) string {
 	return host
 }
 
+// parseMySQLDSN is mysql.ParseDSN with an error that does not have the password.
+func parseMySQLDSN(dsn string) (*mysql.Config, error) {
+	cfg, err := mysql.ParseDSN(dsn)
+	if err == nil {
+		return cfg, nil
+	}
+	if base, _ := splitMySQLParams(dsn); base != dsn {
+		if _, baseErr := mysql.ParseDSN(base); baseErr == nil {
+			return nil, fmt.Errorf("migrations: cannot use the parameters of the mysql DSN: %w", err)
+		}
+	}
+	return nil, errMySQLDSN
+}
+
+// splitMySQLParams cuts a DSN at the ? of its parameters, which the driver
+// looks for after the last slash.
+func splitMySQLParams(dsn string) (base, params string) {
+	slash := strings.LastIndexByte(dsn, '/') + 1
+	name, params, _ := strings.Cut(dsn[slash:], "?")
+	return dsn[:slash] + name, params
+}
+
+// withMySQLParseTime makes the driver return the times in the bookkeeping
+// tables as times, which the DSN of an app may leave to the app.
+func withMySQLParseTime(dsn string) string {
+	base, params := splitMySQLParams(strings.TrimSpace(dsn))
+	if params != "" {
+		params += "&" // the driver takes the last of two
+	}
+	return base + "?" + params + "parseTime=true"
+}
+
 func mysqlAtlasURL(dsn string) (string, error) {
 	if strings.HasPrefix(dsn, "mysql://") {
 		return dsn, nil
 	}
-	matches := mysqlTCPPattern.FindStringSubmatch(dsn)
-	if matches == nil {
-		return "", fmt.Errorf("migrations: unsupported mysql DSN %q", dsn)
+	cfg, err := parseMySQLDSN(dsn)
+	if err != nil {
+		return "", err
 	}
-	user := matches[1]
-	password := matches[2]
-	host := matches[3]
-	dbname := matches[4]
-	rawQuery := strings.TrimPrefix(matches[5], "?")
 
-	u := &url.URL{
-		Scheme:   "mysql",
-		Host:     host,
-		Path:     "/" + dbname,
-		RawQuery: rawQuery,
+	// Atlas puts the name in a DSN of its own without escaping these, and
+	// connects to another database.
+	if strings.ContainsAny(cfg.DBName, "%/?") {
+		return "", fmt.Errorf("migrations: Atlas cannot use the mysql database %q: its name has a %%, / or ?", cfg.DBName)
 	}
-	if user != "" {
-		if password != "" {
-			u.User = url.UserPassword(user, password)
-		} else {
-			u.User = url.User(user)
+
+	u := &url.URL{Scheme: "mysql", User: userinfo(cfg.User, cfg.Passwd)}
+	// The driver has the parameters parsed, not as they were written.
+	_, params := splitMySQLParams(dsn)
+	query := mysqlQuery(params)
+	switch cfg.Net {
+	case "tcp":
+		u.Host = cfg.Addr
+		u.Path = "/" + cfg.DBName
+	case "unix":
+		// Atlas's form: the socket as the path, the database as a parameter.
+		u.Scheme = "mysql+unix"
+		u.Path = cfg.Addr
+		if !strings.HasPrefix(u.Path, "/") {
+			if u.Path, err = filepath.Abs(u.Path); err != nil {
+				return "", fmt.Errorf("migrations: resolve the mysql socket: %w", err)
+			}
 		}
+		if cfg.DBName != "" {
+			query = append(query, "database="+url.QueryEscape(cfg.DBName))
+		}
+	default:
+		return "", errors.New("migrations: Atlas connects to mysql through tcp or unix, and the database DSN has another network")
 	}
+	u.RawQuery = strings.Join(query, "&")
 	return u.String(), nil
+}
+
+// mysqlQuery escapes the parameters of a DSN, which may hold a character the
+// driver takes as it is and a URL does not, such as ; or #.
+func mysqlQuery(params string) []string {
+	var query []string
+	for _, param := range strings.Split(params, "&") {
+		key, value, ok := strings.Cut(param, "=")
+		if !ok {
+			continue
+		}
+		if unescaped, err := url.QueryUnescape(value); err == nil {
+			value = unescaped
+		}
+		if key == "charset" {
+			// The driver takes the first that the server has. Atlas breaks
+			// the list by escaping its commas.
+			value, _, _ = strings.Cut(value, ",")
+		}
+		query = append(query, url.QueryEscape(key)+"="+url.QueryEscape(value))
+	}
+	return query
 }
 
 // withAtlasRevisionsSchema appends the Atlas CLI flag that keeps its revision

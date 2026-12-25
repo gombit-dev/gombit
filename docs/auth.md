@@ -895,9 +895,8 @@ recently refreshed first:
 What a session stores about its device is exactly those three values, on
 each of its `refresh_tokens` rows (columns `user_agent`, `client_address`,
 `location`; the login writes them, each rotation copies them to the row it
-writes). They live as long as the rows do: nothing prunes revoked and
-expired rows yet, so today they outlive the session; the retention policy
-for `refresh_tokens` (#578) will bound them with the rows. Changing
+writes). They live as long as the rows do
+([Old refresh tokens](#old-refresh-tokens)). Changing
 `GOMBIT_AUTH_SESSION_CLIENT_ADDRESS` applies to sessions that sign in after
 the change; the rows already written keep what they stored. The security
 audit trail is separate: its events record the request's full client
@@ -976,13 +975,48 @@ The `auth.Service` methods `ListSessions`, `RevokeSession`, and
 action that signs a user out everywhere). They do not check the caller's own
 session; the routes check the request's, as above. Revoking "the others" is
 not exported: it needs the request's current session, which only the HTTP
-handlers know. Revoked and expired refresh rows are kept; nothing prunes them yet.
+handlers know.
 
 `User.IsSuperuser` bypasses all permission checks.
 `gombit createsuperuser` is the only built-in path that sets it;
 `/auth/register` never does. Regular users receive `Permission` keys
 directly or through `Group` membership. See [admin.md](admin.md) for the
 ADMIN-3 assignment helpers and admin enforcement rules.
+
+### Old refresh tokens
+
+Each sign-in and each refresh writes a row to `refresh_tokens`, and later ones
+delete it: a row goes 7 days after its token expired. Until the token expires,
+the row stays even if it is revoked or rotated, because presenting that token
+again is what tells of a stolen one, and a logout with it ends the session. A
+row also stays while the row it replaced does. The time is not configurable.
+
+Every sign-in and every refresh deletes the old rows of its own user, at most
+100 at a time, so an app has nothing to set up for the table to stay in
+proportion to its active users. What that leaves are the last rows of users who
+do not come back, with the device details above. To delete those too, call
+`auth.Service.PruneRefreshTokens` now and then, once a day for example, from a
+command that a scheduler runs:
+
+```go
+svc, err := auth.NewService(db.DB, cfg)
+if err != nil {
+    return err
+}
+defer svc.Close(ctx)
+deleted, err := svc.PruneRefreshTokens(ctx)
+```
+
+It covers every user, deleted ones included, and returns how many rows it
+deleted. It works in short transactions, one user at a time. On PostgreSQL and
+MySQL it can run beside the app and in several processes at once.
+
+On SQLite, call it inside the app's process, with the app's own database handle
+(`app.DB()`): from a goroutine that an [`OnStart`](lifecycle.md) hook starts,
+for example. From a second process it fails with `database is locked`, and so
+do the refreshes of the app that is running. If it has to be a second process,
+put both `_journal_mode=WAL` and `_txlock=immediate` in the
+`GOMBIT_DATABASE_DSN` of both, and leave out `cache=shared`.
 
 ## Audit trail
 
@@ -1088,8 +1122,10 @@ lifetime is the session's, and an access token must not outlive its session
 ([Sessions](#sessions)).
 
 Production rejects a **non-empty** JWT secret shorter than 32 characters, and
-the generated-app development placeholder, at `config.Load` / `Validate` and
-`gombit doctor` (Appendix C). The secret is redacted by `Config.Redacted()`
+every secret that Gombit's own docs, examples and templates publish (the
+generated-app development placeholder, the secrets in `examples/`), at
+`config.Load` / `Validate` and `gombit doctor` (Appendix C). It refuses those
+published secrets as `GOMBIT_AUTH_MFA_KEY` and `GOMBIT_STORAGE_URL_SECRET` too. The secret is redacted by `Config.Redacted()`
 and `gombit config show`. Empty in production leaves Bearer auth off; set a
 long random secret to enable it.
 

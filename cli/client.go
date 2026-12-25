@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/gombit-dev/gombit/client"
+	"github.com/gombit-dev/gombit/config"
 	"github.com/spf13/cobra"
 )
 
@@ -27,11 +28,36 @@ func newClientCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
 	return cmd
 }
 
+// clientAPIPrefix is the API prefix of the app in dir, which its client is
+// generated for: GOMBIT_API_PREFIX from the environment or dir/.env. No other
+// setting is read, because an invalid one does not concern the client.
+func clientAPIPrefix(dir string) (string, error) {
+	lookup, err := config.LookupFromDir(dir)
+	if err != nil {
+		return "", err
+	}
+	cfg, err := config.LoadFromEnv(func(key string) (string, bool) {
+		if key != "GOMBIT_API_PREFIX" {
+			return "", false
+		}
+		return lookup(key)
+	})
+	if err != nil {
+		return "", err
+	}
+	return cfg.API.Prefix, nil
+}
+
 func newClientGenerateCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
 	cmd := silence(&cobra.Command{
 		Use:   "generate",
 		Short: "Generate a TypeScript client from an OpenAPI 3.1 document",
-		Args:  cobra.ArbitraryArgs,
+		Long: `Generate a TypeScript client from an OpenAPI 3.1 document.
+
+The client's path keys start with /api/v1 for every API prefix. The prefix
+that they replace is GOMBIT_API_PREFIX, from the environment or .env, so it
+has to be the one of the app that the document comes from.`,
+		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 0 {
 				return fmt.Errorf("gombit client generate: unexpected argument %q", args[0])
@@ -56,10 +82,15 @@ func newClientGenerateCommand(stdout io.Writer, stderr io.Writer) *cobra.Command
 			if err != nil {
 				return err
 			}
+			apiPrefix, err := clientAPIPrefix(".")
+			if err != nil {
+				return fmt.Errorf("gombit client generate: %w", err)
+			}
 			return client.Generate(cmd.Context(), client.Options{
 				WorkDir:   ".",
 				SpecPath:  spec,
 				OutDir:    out,
+				APIPrefix: apiPrefix,
 				DryRun:    dryRun,
 				Force:     force,
 				NPXBinary: npx,
@@ -89,7 +120,10 @@ examples/client/. Generated apps have no Go-level access to their API from
 a separately compiled gombit binary, so pass --url to fetch the live
 /openapi.json from a running app instead:
 
-  gombit client check --url http://127.0.0.1:8080/openapi.json`,
+  gombit client check --url http://127.0.0.1:8080/openapi.json
+
+As for gombit client generate, GOMBIT_API_PREFIX (from the environment or
+.env) has to be the prefix that app runs with.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 0 {
@@ -115,10 +149,15 @@ a separately compiled gombit binary, so pass --url to fetch the live
 			if err != nil {
 				return err
 			}
+			apiPrefix, err := clientAPIPrefix(".")
+			if err != nil {
+				return fmt.Errorf("gombit client check: %w", err)
+			}
 			opts := client.DriftOptions{
 				WorkDir:   ".",
 				SpecPath:  spec,
 				OutDir:    out,
+				APIPrefix: apiPrefix,
 				Write:     write,
 				NPXBinary: npx,
 				Stdout:    stdout,

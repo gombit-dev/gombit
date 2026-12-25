@@ -104,6 +104,9 @@ type App struct {
 	authLocator        auth.SessionLocator
 	authSignupOff      bool
 
+	runMu sync.Mutex
+	run   *appRun // nil unless a RunContext or RunWorker is running
+
 	mu     sync.RWMutex
 	server *http.Server
 	addr   string
@@ -204,6 +207,7 @@ func New(options ...Option) (_ *App, err error) {
 		humaConfig.Formats = contract.JSONFormats(func(requestID string, err error) {
 			logger.Error("http: response could not be encoded", zap.String("request_id", requestID), zap.Error(err))
 		})
+		useDevInstance(app.router) // before the document's route, which humagin.New adds
 		app.api = humagin.New(app.router, humaConfig)
 	}
 	if app.cache == nil {
@@ -734,18 +738,24 @@ func Run(app *App) error {
 
 // RunContext runs app until ctx is canceled or the HTTP server fails. Every
 // return runs the stop hooks and closes what the app opened, so an App runs
-// once: it cannot be run again after RunContext returns (issue #435).
+// once: it cannot be run again after RunContext returns (issue #435). It first
+// stops the workers that RunWorker runs in this process, and waits for their
+// jobs as long as for the requests in flight.
 func RunContext(ctx context.Context, app *App) error {
 	if app == nil {
 		return errors.New("framework: nil app")
 	}
+	runner, err := app.join(ctx, true)
+	if err != nil {
+		return err
+	}
 	if ctx == nil {
-		return errors.Join(errors.New("framework: nil context"), app.runStopHooks())
+		return errors.Join(errors.New("framework: nil context"), runner.leave())
 	}
 
 	listener, err := net.Listen("tcp", app.Config().HTTP.Addr)
 	if err != nil {
-		return errors.Join(fmt.Errorf("framework: listen: %w", err), app.runStopHooks())
+		return errors.Join(fmt.Errorf("framework: listen: %w", err), runner.leave())
 	}
 
 	// The per-handler context deadline (HTTP.RequestTimeout) is opt-in and off by
@@ -770,9 +780,9 @@ func RunContext(ctx context.Context, app *App) error {
 	}
 	app.setServer(server, listener.Addr().String())
 
-	if err := app.runStartHooks(ctx); err != nil {
+	if err := runner.start(); err != nil {
 		_ = listener.Close()
-		return errors.Join(err, app.runStopHooks())
+		return errors.Join(err, runner.leave())
 	}
 
 	serverErr := make(chan error, 1)
@@ -786,13 +796,13 @@ func RunContext(ctx context.Context, app *App) error {
 
 	select {
 	case <-ctx.Done():
-		err := app.shutdown()
+		err := app.shutdown(runner)
 		if serveErr := <-serverErr; serveErr != nil {
 			err = errors.Join(err, fmt.Errorf("framework: serve: %w", serveErr))
 		}
 		return err
 	case err := <-serverErr:
-		stopErr := app.runStopHooks()
+		stopErr := runner.leave()
 		if err != nil {
 			return errors.Join(fmt.Errorf("framework: serve: %w", err), stopErr)
 		}
@@ -828,10 +838,11 @@ func (a *App) runStartHooks(ctx context.Context) error {
 	return nil
 }
 
-func (a *App) shutdown() error {
+func (a *App) shutdown(runner *appRunner) error {
 	// Flip readiness to 503 before draining so a host deregisters the instance
 	// while in-flight requests finish (HOST-2 / ADR-015).
 	a.draining.Store(true)
+	runner.stopWorkers()
 
 	a.mu.RLock()
 	server := a.server
@@ -852,18 +863,21 @@ func (a *App) shutdown() error {
 	// that honors its context (flush a buffer, close a pool) would fail at once,
 	// exactly when shutdown is already going badly. runStopHooks gives them their
 	// own shutdownTimeout, as the worker's shutdown already does.
+	//
+	// The jobs of a worker in this process get the same budget as the requests,
+	// at the same time: a host waits WebKillAfter, which does not know of them.
+	drainCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	var drainErr error
 	if server != nil {
-		drainCtx, cancel := context.WithTimeout(context.Background(), timeout)
-		err := server.Shutdown(drainCtx)
-		cancel()
-		if err != nil {
+		if err := server.Shutdown(drainCtx); err != nil {
 			_ = server.Close()
 			drainErr = fmt.Errorf("framework: shutdown: %w", err)
 		}
 	}
+	workerErr := runner.waitWorkers(drainCtx)
 
-	return errors.Join(drainErr, a.runStopHooks())
+	return errors.Join(drainErr, workerErr, runner.leaveNow())
 }
 
 // shutdownExitGrace is how much longer than its budgets a process takes to
@@ -976,7 +990,8 @@ func newRouter(cfg config.Config, csrfExemptPaths, rawBodyPaths []string, readyz
 	}
 
 	metrics := newHTTPMetrics()
-	route := new(storageRoute) // set only if New mounts the storage route
+	route := new(storageRoute)    // set only if New mounts the storage route
+	router.Use(headAsGet(router)) // must stay first: it runs the rest of the chain itself
 	router.Use(middlewareHandlers(runtimeMiddlewareStack(cfg, metrics, csrfExemptPaths, rawBodyPaths, route))...)
 	// Operational probes (HOST-2 / ADR-015). Raw Gin, out of OpenAPI — like
 	// /metrics and the admin SPA. /livez is liveness (process up); /readyz is
@@ -1148,6 +1163,7 @@ func configureTrustedProxies(engine *gin.Engine, proxies []string) error {
 func runtimeMiddlewareStack(cfg config.Config, metrics *httpMetrics, csrfExemptPaths, rawBodyPaths []string, route *storageRoute) []namedMiddleware {
 	stack := []namedMiddleware{
 		{name: "recovery", handler: recoverWithEnvelope()},
+		{name: "abort", handler: catchAbort}, // must follow recovery
 		// request_context also imposes the per-handler timeout (issue #268): the
 		// two IDs and the deadline ride one Request.WithContext, and the former
 		// standalone request_timeout layer is gone.

@@ -195,9 +195,38 @@ keeps its lease in Redis; when the lease expires it is delivered to another
 worker, as its next attempt. That is why delivery is at least once and
 handlers must be idempotent.
 
-To run a worker inside another process (tests, a single-process app with the
-memory driver), call `framework.RunWorker(ctx, app, jobs.WorkerOptions{...})`,
-or build one with `jobs.NewWorker(registry, queue, opts)`.
+To run a worker without the web process (a test, a program of your own), call
+`framework.RunWorker(ctx, app, jobs.WorkerOptions{...})`, or build one with
+`jobs.NewWorker(registry, queue, opts)`.
+
+### In the web process
+
+A single-process app, such as one with the memory driver, can run the worker in
+the web process. Start it from a start hook, in a goroutine:
+
+```go
+app.OnStart(func(ctx context.Context) error {
+	go func() {
+		if err := framework.RunWorker(ctx, app, jobs.WorkerOptions{}); err != nil {
+			app.Logger().Error("jobs worker", zap.Error(err))
+		}
+	}()
+	return nil
+})
+```
+
+The worker shares the app with the web process, which owns it:
+
+- The app's hooks run once. The worker takes jobs once every start hook has
+  succeeded.
+- A worker that returns leaves the app open, so you can stop and start workers
+  with a context of their own while the server serves.
+- When the web process stops, it stops the worker, and runs the stop hooks once
+  the worker has returned. Its jobs get the time the requests in flight get,
+  `GOMBIT_SHUTDOWN_TIMEOUT`, and not the worker's own shutdown timeout, which
+  counts only when the worker stops alone. A job still running after that is
+  cut off, and `RunContext` returns an error that says so. Give longer jobs a
+  worker process of their own.
 
 A stored envelope that no longer decodes cannot run anywhere. `Reserve` still
 hands it out, leased, with the failure on `Delivery.Err` (and a nil error, so
@@ -290,7 +319,8 @@ once rather than waiting out its backoff, but its attempt was already
 counted: every deploy that interrupts a job uses one of its attempts, so leave
 headroom in `MaxAttempts` for long jobs. An interrupted attempt is never given
 up on, even the last one, so a job can run again with `Attempt` past
-`MaxAttempts`; a handler should not assume `Attempt == MaxAttempts` is
+`MaxAttempts`. A job that a stopping worker had only reserved goes back without
+using an attempt. A handler should not assume `Attempt == MaxAttempts` is
 certainly its last run.
 
 ## Observability
