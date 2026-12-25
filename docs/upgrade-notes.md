@@ -20,6 +20,14 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- `gombit upgrade fix` and `gombit upgrade check` work through a symlinked application directory. (`upgrade-through-symlinked-dir`, cli, [#718](https://github.com/gombit-dev/gombit/issues/718))
+
+  From a working directory that is a symlink, `fix` rewrote nothing and
+  `check` printed absolute paths. With a symlink as `--dir`, `fix` did
+  not list the files that build constraints exclude.
+
 ## v0.11.0
 
 ### Manual: action required

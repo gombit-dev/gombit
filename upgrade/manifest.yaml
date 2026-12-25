@@ -2796,3 +2796,13 @@ releases:
           document`, fix what the error names: `gombit openapi generate` already
           refuses that document.
         refs: [717]
+
+      - id: upgrade-through-symlinked-dir
+        kind: informational
+        area: cli
+        summary: "`gombit upgrade fix` and `gombit upgrade check` work through a symlinked application directory."
+        details: |
+          From a working directory that is a symlink, `fix` rewrote nothing and
+          `check` printed absolute paths. With a symlink as `--dir`, `fix` did
+          not list the files that build constraints exclude.
+        refs: [718]

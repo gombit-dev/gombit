@@ -683,6 +683,55 @@ func TestRunCodemodsUnchecked(t *testing.T) {
 	}
 }
 
+// TestScansThroughASymlink: an application reached through a symlinked
+// directory, given as the directory or as the working one, gets the result the
+// real path gets (#718).
+func TestScansThroughASymlink(t *testing.T) {
+	app := codemodApp(t, map[string]string{
+		"main.go":  renameApp,
+		"other.go": "//go:build never\n\npackage main\n\nimport \"github.com/gombit-dev/gombit/db\"\n\nvar _ = db.Old(\"x\")\n",
+	})
+	link := filepath.Join(filepath.Dir(app), "link")
+	if err := os.Symlink(app, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("cannot make symlinks: %v", err)
+		}
+		t.Fatal(err)
+	}
+	summary := func(dir string) string {
+		fix, err := upgrade.RunCodemods(context.Background(), dir, renames)
+		if err != nil {
+			t.Fatalf("RunCodemods(%s): %v", dir, err)
+		}
+		uses, err := upgrade.ScanDeprecated(context.Background(), dir)
+		if err != nil {
+			t.Fatalf("ScanDeprecated(%s): %v", dir, err)
+		}
+		var b strings.Builder
+		b.WriteString(fix.Patch())
+		fmt.Fprintf(&b, "left %v, unchecked %v, uses", fix.Left, fix.Unchecked)
+		for _, u := range uses {
+			fmt.Fprintf(&b, " %s:%d", u.File, u.Line)
+		}
+		return b.String()
+	}
+	want := summary(app)
+	if !strings.Contains(want, "+++ b/main.go\n") || !strings.Contains(want, "left [], unchecked [other.go], uses main.go:") {
+		t.Fatalf("through the real path:\n%s", want)
+	}
+	if got := summary(link); got != want {
+		t.Errorf("with the link as the directory:\n%s\nwant:\n%s", got, want)
+	}
+	t.Chdir(link)
+	if got := summary("."); got != want {
+		t.Errorf("in the link:\n%s\nwant:\n%s", got, want)
+	}
+	t.Chdir(filepath.Dir(app))
+	if got := summary("link"); got != want {
+		t.Errorf("with a relative link:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // TestRunCodemodsValidates: a malformed codemod is refused before any
 // load.
 func TestRunCodemodsValidates(t *testing.T) {
