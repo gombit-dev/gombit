@@ -181,8 +181,12 @@ request. CSRF and refresh `fetch()` URLs go through `apiPath()` so they follow
 `GOMBIT_API_PREFIX`. Typed openapi-fetch calls keep `/api/v1/...` path keys;
 `rewriteAPIRequest` maps them to the live prefix. Both retries rebuild the
 request from buffered body bytes so POST/PATCH JSON survives (buffering is gated
-on method; Firefox does not implement the Request.body getter). `RequireAuth`
-confirms a session by calling `GET /me`. `LoginPage` warms the cookie with
+on method; Firefox does not implement the Request.body getter). Only a 401 from
+the refresh ends the session, or a 403 that comes back with a fresh CSRF token;
+after a 5xx or a network error the waiting requests fail with that error and
+the next one tries again. `RequireAuth`
+confirms a session by calling `GET /me`: a 401 leads to `/login`, and any other
+failure shows the error with a button to try again. `LoginPage` warms the cookie with
 `bootstrapCSRF()` on mount and **awaits** it before `POST /auth/login` and
 `POST /auth/register`. `AppProviders` also fires `bootstrapCSRF()` so a hard
 reload on a gated route has a `gombit_csrf` cookie before POST/PATCH/DELETE.

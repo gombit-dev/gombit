@@ -2796,3 +2796,29 @@ releases:
           document`, fix what the error names: `gombit openapi generate` already
           refuses that document.
         refs: [717]
+
+      - id: scaffold-refresh-failure-keeps-session
+        kind: manual
+        area: scaffold
+        summary: "The frontend of a new app signs the user out only when the session refresh is rejected, no longer when it fails with a 5xx or a network error; an app scaffolded before keeps the old behavior until its copy is changed."
+        details: |
+          Only a 401 ends the session, or, in cookie mode, a 403 that comes
+          back after the CSRF token was renewed. After any other failure the
+          tokens stay, the request that needed the refresh fails with that
+          error, and the next one tries again. In cookie mode, `RequireAuth`
+          also sends the user to `/login` only when `GET /me` is a 401, and
+          otherwise offers to try again.
+
+          The upgrade does not touch `frontend/src/api/client.ts` and, in
+          cookie mode, `frontend/src/auth/RequireAuth.tsx`. To change them,
+          scaffold an app with the same `--auth` and `--ui` in another
+          directory (`gombit new`) and copy them over yours, or only the parts that
+          differ if you have edited yours: `refreshSession`, the code after
+          each call of it, and in `RequireAuth.tsx` the `failed` state.
+
+          A refresh whose answer was lost may have succeeded on the server, so
+          the next one can present a refresh token that has already rotated.
+          That is a 401, which signs this browser out; once
+          `GOMBIT_AUTH_REFRESH_REUSE_GRACE` has passed it also counts as reuse
+          and ends every session of the user.
+        refs: [580]
