@@ -289,6 +289,26 @@ func TestClassifyAlterActions(t *testing.T) {
 		{"ALTER index TYPE smallint", Operation{Kind: OpAlterColumn, Column: "index", Safety: SafetyDataLoss}},
 		{"ALTER key SET DEFAULT 1", Operation{Kind: OpAlterColumn, Column: "key", Safety: SafetyDataLoss}},
 
+		// What ALTER COLUMN drops is an attribute of the column (#736).
+		{`ALTER COLUMN "email" DROP NOT NULL`, Operation{Kind: OpAlterColumn, Column: "email", Safety: SafetyNonDestructive}},
+		{`ALTER COLUMN "email" DROP DEFAULT`, Operation{Kind: OpAlterColumn, Column: "email", Safety: SafetyNonDestructive}},
+		{"ALTER COLUMN `email` DROP DEFAULT", Operation{Kind: OpAlterColumn, Column: "email", Safety: SafetyNonDestructive}},
+		{`alter "first name" drop  not  null`, Operation{Kind: OpAlterColumn, Column: "first name", Safety: SafetyNonDestructive}},
+		{"ALTER key DROP DEFAULT", Operation{Kind: OpAlterColumn, Column: "key", Safety: SafetyNonDestructive}},
+		{"ALTER COLUMN a DROP NOT NULL, ALTER COLUMN b DROP DEFAULT", Operation{Kind: OpAlterColumn, Column: "a", Safety: SafetyNonDestructive}},
+		{"ADD COLUMN c int, ALTER COLUMN a DROP NOT NULL", Operation{Kind: OpAlterColumn, Column: "a", Safety: SafetyNonDestructive}},
+		{"ALTER COLUMN a DROP NOT NULL, ALTER COLUMN b TYPE integer", Operation{Kind: OpAlterColumn, Column: "b", Safety: SafetyDataLoss}},
+		{"ALTER COLUMN a DROP NOT NULL, ALTER COLUMN a TYPE integer", Operation{Kind: OpAlterColumn, Column: "a", Safety: SafetyDataLoss}},
+		{"ALTER COLUMN a DROP NOT NULL, DROP COLUMN b", Operation{Kind: OpDropColumn, Column: "b", Safety: SafetyDataLoss}},
+		{"ALTER COLUMN a DROP DEFAULT, DROP b", Operation{Kind: OpDropColumn, Column: "b", Safety: SafetyDataLoss}},
+		{"ALTER COLUMN a DROP DEFAULT, TRUNCATE PARTITION p0", Operation{Kind: OpOther, Safety: SafetyDataLoss}},
+		{"ALTER COLUMN a DROP IDENTITY IF EXISTS", Operation{Kind: OpAlterColumn, Column: "a", Safety: SafetyDataLoss}},
+		{"ALTER COLUMN a DROP EXPRESSION", Operation{Kind: OpAlterColumn, Column: "a", Safety: SafetyDataLoss}},
+		{"DROP identity", Operation{Kind: OpDropColumn, Column: "identity", Safety: SafetyDataLoss}},
+		{"DROP COLUMN expression", Operation{Kind: OpDropColumn, Column: "expression", Safety: SafetyDataLoss}},
+		{"ADD COLUMN a text DEFAULT 'ALTER b DROP DEFAULT', DROP identity", Operation{Kind: OpDropColumn, Column: "identity", Safety: SafetyDataLoss}},
+		{"ALTER COLUMN a SET DEFAULT 'x', ALTER COLUMN b DROP DEFAULT", Operation{Kind: OpAlterColumn, Column: "a", Safety: SafetyDataLoss}},
+
 		{"DROP KEY k", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
 		{"DROP INDEX i, DROP FOREIGN KEY fk, DROP CHECK c", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
 		{"DROP CONSTRAINT IF EXISTS c CASCADE", Operation{Kind: OpOther, Safety: SafetyNonDestructive}},
@@ -320,6 +340,7 @@ func TestClassifyAlterActions(t *testing.T) {
 	for _, sql := range []string{
 		`ALTER TABLE ONLY "users" ADD CONSTRAINT "c" UNIQUE ("a");`,
 		`ALTER TABLE IF EXISTS ONLY "public"."users" ADD COLUMN "a" text;`,
+		`ALTER TABLE IF EXISTS ONLY "public"."users" ALTER COLUMN "a" DROP NOT NULL;`,
 	} {
 		if requiresConfirmation(Classify(sql)) {
 			t.Errorf("Classify(%s) = %+v, want no data loss", sql, Classify(sql))

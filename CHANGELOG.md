@@ -12,6 +12,11 @@ version.
 
 ### Fixed
 
+- `gombit db verify` and the deployment manifest report `ALTER COLUMN "email"
+  DROP NOT NULL` and `DROP DEFAULT` as a change of `email` that loses no data.
+  They reported that a column named `NOT` or `DEFAULT` is dropped, and asked to
+  confirm the data loss
+  ([#736](https://github.com/gombit-dev/gombit/issues/736)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,

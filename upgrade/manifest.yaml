@@ -2796,3 +2796,14 @@ releases:
           document`, fix what the error names: `gombit openapi generate` already
           refuses that document.
         refs: [717]
+
+      - id: manifest-drop-not-null
+        kind: manual
+        area: cli
+        summary: "`gombit db verify` and the deployment manifest classify `ALTER COLUMN ... DROP NOT NULL` and `DROP DEFAULT` as a non-destructive `alter_column`; they reported a dropped column named `NOT` or `DEFAULT`, and asked for a confirmation."
+        details: |
+          Only for an app with such a statement in a migration that has a
+          committed `.manifest.json`: `gombit db verify` fails with `declared
+          operations do not match the SQL` until you write the manifest again
+          with `gombit db verify --write`.
+        refs: [736]

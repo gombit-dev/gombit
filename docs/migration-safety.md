@@ -36,8 +36,8 @@ that lose data:
 
 | Operation | Safety |
 | --- | --- |
-| `create_table`, `add_column`, `create_index`, `drop_index`, `rename_table`, `rename_column` | `non_destructive` |
-| `drop_column`, `drop_table`, `alter_column`, `UPDATE` / `DELETE` / `TRUNCATE` / an upsert (as `other`) | **`data_loss`** |
+| `create_table`, `add_column`, `create_index`, `drop_index`, `rename_table`, `rename_column`, `alter_column` for `DROP NOT NULL` / `DROP DEFAULT` | `non_destructive` |
+| `drop_column`, `drop_table`, any other `alter_column`, `UPDATE` / `DELETE` / `TRUNCATE` / an upsert (as `other`) | **`data_loss`** |
 
 A migration with any `data_loss` operation sets `requires_confirmation: true`.
 It is a statement-level DDL classifier, not a full SQL parser, and it is
@@ -46,9 +46,10 @@ It is a statement-level DDL classifier, not a full SQL parser, and it is
 Everything else — `UPDATE`, an `INSERT` that can overwrite a row (`INSERT OR
 REPLACE`, `ON CONFLICT … DO UPDATE`, `ON DUPLICATE KEY UPDATE`), `TRUNCATE`, any
 `DELETE` (including MySQL multi-table `DELETE t FROM …`), `DROP SCHEMA`/`DROP
-DATABASE`, every `alter_column` (widening or narrowing), and any statement it
-cannot parse — classifies as `data_loss` so a host reviews it. It handles the Postgres (`"`), MySQL (`` ` ``) and SQLite
-quoting Atlas emits; where SQLite rewrites a drop-column as a table rebuild, the
+DATABASE`, an `alter_column` (widening or narrowing) that does more than drop
+the column's `NOT NULL` or its default, and any statement it cannot parse —
+classifies as `data_loss` so a host reviews it. It handles the Postgres (`"`),
+MySQL (`` ` ``) and SQLite quoting Atlas emits; where SQLite rewrites a drop-column as a table rebuild, the
 old-table `DROP` still flags data loss, and a multi-action `ALTER`
 (`ADD a, DROP b`) still surfaces the drop.
 
