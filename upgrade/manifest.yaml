@@ -2797,6 +2797,12 @@ releases:
           refuses that document.
         refs: [717]
 
+      - id: concurrent-migrate-on-an-empty-database
+        kind: informational
+        area: cli
+        summary: "Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`."
+        refs: [703]
+
       - id: db-reset-postgres-current-schema
         kind: manual
         area: cli

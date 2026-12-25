@@ -12,6 +12,12 @@ version.
 
 ### Fixed
 
+- Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL
+  database, as when a deploy starts two replicas that both migrate. All but one
+  failed to create `framework_migrations`, with `duplicate key value violates
+  unique constraint "pg_type_typname_nsp_index"` or `Table
+  'framework_migrations' already exists`
+  ([#703](https://github.com/gombit-dev/gombit/issues/703)).
 - `gombit db reset` on PostgreSQL resets the schema the migrations run in. It
   always dropped `public`: with a `search_path` in the DSN, that deleted the
   tables of whatever lives there and left the app's own schema as it was. It now

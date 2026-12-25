@@ -20,6 +20,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`. (`concurrent-migrate-on-an-empty-database`, cli, [#703](https://github.com/gombit-dev/gombit/issues/703))
+
 - `gombit db reset` on PostgreSQL drops the schema the migrations run in, and the ones they created, instead of always `public`, and keeps the schema's owner and grants. (`db-reset-postgres-current-schema`, cli, [#702](https://github.com/gombit-dev/gombit/issues/702))
 
   Nothing changes for an app that uses `public`, has no `CREATE SCHEMA`
