@@ -114,6 +114,7 @@ func (q *refusingQueue) Bury(context.Context, jobs.Delivery, jobs.Failure) error
 // the queue took it. A job whose ack, release, or bury failed is still
 // leased: unsettled, not succeeded, retried, or failed.
 func TestMetricsCountOnlyWhatTheQueueCommitted(t *testing.T) {
+	defer jobs.SetSettleWindow(0)() // each call once
 	reg := jobs.NewRegistry(jobs.WithDefaultOptions(jobs.Options{MaxAttempts: 2}))
 	jobs.MustRegister(reg, func(ctx context.Context, job failingJob) error {
 		if job.Permanent {

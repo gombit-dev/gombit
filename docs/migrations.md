@@ -503,6 +503,13 @@ batch, and the command exits non-zero. The failing migration is not recorded:
 If nothing is pending relative to `framework_migrations`, migrate prints
 `No pending migrations.` and does not invoke Atlas apply.
 
+Several `gombit db migrate` may start at once on PostgreSQL and MySQL, as when a
+deploy starts two replicas that both migrate, also on an empty database. One
+applies the migrations. The others wait for Atlas's lock, find nothing left to
+do and exit 0. Atlas waits 10 seconds for the lock, so while a migration takes
+longer than that, the others fail with `acquiring database lock`: run such a
+migration once, before the replicas start. On SQLite, Atlas does not wait at all.
+
 Atlas runs every `*.sql` file directly in the migration directory, whatever its
 name, so `migrate` refuses the directory while it has one that Gombit could not
 record: a name other than `<version>_<name>.sql` (digits, then letters, digits,
@@ -513,18 +520,25 @@ it and does not run it again. `rollback`, `reset`, `makemigrations`, `plan`,
 `repair` and `verify` refuse such a directory too, `lint` and `check` report the
 files, and `status` warns about them.
 
+A migration directory that does not exist is an error for `migrate`, `status`,
+`rollback`, `reset`, `hash`, `lint`, `repair`, `verify` and `check`, so that a
+typo in `--dir` or the wrong working directory does not look like a database
+that is up to date. An empty one is fine. `makemigrations` creates it, and `plan`
+shows what that would write.
+
 #### PostgreSQL schemas
 
 Migrations run in the connection's current schema: `public`, unless the DSN or
 the role sets a `search_path`. With
 `postgres://.../app?search_path=tenant_1`, the tables of the migrations and both
 revision tables are in `tenant_1`, and each schema you migrate has its own
-history. Three limits:
+history. [`gombit db reset`](#reset) resets that schema. Two limits:
 
 - The schema has to exist: `CREATE SCHEMA tenant_1` first.
 - Atlas accepts one schema in the DSN's `search_path`, not a list, and only a
-  name that needs no quotes: lowercase letters, digits and `_`.
-- `gombit db reset` does not follow the `search_path`. It drops `public`.
+  name that needs no quotes: lowercase letters, digits and `_`. PostgreSQL
+  accepts the others and picks a schema, so `reset` refuses them before it drops
+  anything.
 
 ### Status
 
@@ -681,8 +695,19 @@ Driver wipe strategy:
 | Driver | Wipe |
 | --- | --- |
 | SQLite | `DROP` every non-`sqlite_*` table/view from `sqlite_master` (file is not deleted) |
-| PostgreSQL | Resets schema `public` only (`DROP SCHEMA public CASCADE` then recreate + grants). Non-`public` schemas are left untouched. |
+| PostgreSQL | Drops and recreates the [schema the migrations run in](#postgresql-schemas) (`public` without a `search_path`), with the owner and grants it had, and drops the schemas that your migrations created. Other schemas are left untouched. |
 | MySQL | Disable FK checks, drop every base table/view in the current database, re-enable checks |
+
+On PostgreSQL, a schema counts as created by your migrations when a migration
+that is applied has a `CREATE SCHEMA` for it. With `CREATE SCHEMA IF NOT EXISTS`
+the schema may be older than your app, so reset keeps it and prints a warning.
+If its tables then stop the migrations, drop it yourself and reset again. The
+default privileges set for the schema (`ALTER DEFAULT PRIVILEGES IN SCHEMA`) and
+the extensions installed in it are dropped with it.
+
+The role of the DSN needs to own the schema and to have `CREATE` on the
+database. The drop is one transaction, so without them it fails and nothing is
+lost.
 
 Reset refuses to run when `GOMBIT_ENV=production` unless `--force` is set.
 Seed alone is allowed in production; apps own seed idempotency.
@@ -726,7 +751,21 @@ with a slash-prefixed `host` become a unix-socket URI
 IPv6 hosts are bracketed (`[::1]:5432`). A `postgres://` DSN goes to Atlas
 with the user and password escaped, and is refused when they have an `@` or
 `/` that is not (write `%40` and `%2F`): the driver would take the rest of the
-password for the host or the database. Atlas cannot use a MySQL database whose name has a `%`, `/` or `?`, so
+password for the host or the database. Several hosts
+(`postgres://h1:5432,h2:5432/app`) go to Atlas in the form its driver knows, in
+the same order.
+
+Atlas connects to PostgreSQL with another driver than the app, so Gombit leaves
+out the parameters that only the app's knows: `default_query_exec_mode` (which
+PgBouncer needs), `statement_cache_capacity`, `description_cache_capacity`,
+`channel_binding`, `require_auth` and `sslcertmode`. `migrate` and `status` warn
+when that drops a check the DSN asks for, `channel_binding=require` or
+`require_auth`: use `sslmode=verify-full`, with which Atlas checks the server's
+certificate. The commands that run Atlas refuse a `servicefile` or an
+`sslpassword`, as Atlas cannot connect without them: set `PGSERVICEFILE` instead
+of the first, and use a key that is not encrypted instead of the second.
+
+Atlas cannot use a MySQL database whose name has a `%`, `/` or `?`, so
 those are refused. A DSN the driver cannot read is refused by `migrate`,
 `status`, `rollback`, `reset` and `seed` with an error that does not print it,
 since any part of it may be the password. SQLite `file:///abs/path` maps to

@@ -9,6 +9,14 @@ func SetShutdownGrace(d time.Duration) (restore func()) {
 	return func() { shutdownGrace = prev }
 }
 
+// SetSettleWindow shortens how long a worker repeats a failing ack, release,
+// or bury, for tests.
+func SetSettleWindow(d time.Duration) (restore func()) {
+	prev := settleWindow
+	settleWindow = d
+	return func() { settleWindow = prev }
+}
+
 // ReserveBackoff exposes reserveBackoff.
 var ReserveBackoff = reserveBackoff
 

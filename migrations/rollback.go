@@ -55,6 +55,10 @@ func Rollback(ctx context.Context, opts ApplyOptions) error {
 	if err != nil {
 		return err
 	}
+	files, err := ListMigrationFiles(migrationDir)
+	if err != nil {
+		return err
+	}
 
 	db, err := openConfiguredDB(opts)
 	if err != nil {
@@ -63,11 +67,6 @@ func Rollback(ctx context.Context, opts ApplyOptions) error {
 	defer func() { _ = db.Close() }()
 
 	if err := ensureRevisionsTable(db.DB); err != nil {
-		return err
-	}
-
-	files, err := ListMigrationFiles(migrationDir)
-	if err != nil {
 		return err
 	}
 
