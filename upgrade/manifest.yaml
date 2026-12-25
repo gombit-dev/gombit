@@ -2797,6 +2797,21 @@ releases:
           refuses that document.
         refs: [717]
 
+      - id: dotenv-last-value
+        kind: manual
+        area: config
+        summary: "When `.env` has a variable twice, its last value counts, not its first."
+        details: |
+          Look for variables that a `.env` file of yours has more than once:
+
+          ```sh
+          sed -nE 's/^[[:space:]]*([^#=[:space:]]+)[[:space:]]*=.*/\1/p' .env | sort | uniq -d
+          ```
+
+          The app used the first value of each, and now uses the last. Keep the
+          line with the value you want, and remove the others.
+        refs: [711]
+
       - id: reset-mysql-routines
         kind: informational
         area: cli
