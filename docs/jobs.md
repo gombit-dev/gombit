@@ -166,7 +166,8 @@ The worker runs the app's `OnStart` hooks, then:
 On SIGINT/SIGTERM it stops reserving at once and gives in-flight jobs
 `--shutdown-timeout` to finish. A job still running then sees its context
 canceled and gets up to 10 more seconds (`jobs.ShutdownGrace`) to return and
-be released, available immediately. Then the app's `OnStop` hooks run.
+be released, available immediately. A job that ignores the cancellation is
+delivered again when its lease expires. Then the app's `OnStop` hooks run.
 
 **Give your process manager a stop timeout of at least the worker's shutdown
 timeout plus 20 seconds plus the app's shutdown timeout** (60s at the defaults;
@@ -177,7 +178,8 @@ release of what it returns (4s each), the worker's shutdown timeout, the 10s
 grace, the app's stop hooks (`GOMBIT_SHUTDOWN_TIMEOUT`, 10s), the metrics
 endpoint's stop, and 2s for the close of what the app opened and the exit. A
 manager that kills the worker sooner can cut off a release or an ack, and that
-job waits out its lease instead.
+job waits out its lease instead; on its last attempt it is
+[given up on](#retries-and-timeouts).
 `framework.WorkerKillAfterFor` computes it from the app's config and the
 worker's flags, `gombit worker` waits that long itself, and the
 [application contract](app-contract.md#processes) declares it for a host as
@@ -190,10 +192,18 @@ without retries, since retrying a Lua script whose reply was lost could lease
 a second job. If you build a `RedisQueue` yourself, use
 `jobs.RedisClientOptions`.
 
+The worker itself repeats the call that ends a job (its ack, release, or move
+to the failed jobs) for up to 30 seconds while it fails, so a job that finished
+during a Redis restart is not run again. That holds while its lease lasts, which
+is not renewed any more: with a `--lease` under 45 seconds, it can run out before
+the repeats do. The job keeps its concurrency slot meanwhile. A stopping worker gives up on the call sooner, within the times
+above.
+
 **Nothing is lost when a worker crashes.** A job a dead worker was running
 keeps its lease in Redis; when the lease expires it is delivered to another
-worker, as its next attempt. That is why delivery is at least once and
-handlers must be idempotent.
+worker, as its next attempt, or moved to the [failed jobs](#failed-jobs) if it
+has none left. That is why delivery is at least once and handlers must be
+idempotent.
 
 To run a worker without the web process (a test, a program of your own), call
 `framework.RunWorker(ctx, app, jobs.WorkerOptions{...})`, or build one with
@@ -322,6 +332,14 @@ up on, even the last one, so a job can run again with `Attempt` past
 `MaxAttempts`. A job that a stopping worker had only reserved goes back without
 using an attempt. A handler should not assume `Attempt == MaxAttempts` is
 certainly its last run.
+
+A last attempt whose worker is **killed** is given up on when the lease
+expires, so a job that takes its worker down cannot do so forever. It is among
+the failed jobs as `attempts exhausted`, with the error `previous worker did not
+settle the job before its lease expired`. The queue cannot tell why it heard
+nothing: the job may also have finished while Redis was out of reach for longer
+than the worker kept trying. Check whether its effect happened before you retry
+it.
 
 ## Observability
 
