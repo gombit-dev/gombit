@@ -94,18 +94,20 @@ gombit db migrate
 gombit db status
 ```
 
-Example product handlers use GORM AutoMigrate on startup so the list/create
-API works before the first Atlas migration exists. Prefer `gombit db` for
-schema you intend to keep.
+Once `database/migrations` has a migration, only `gombit db migrate` creates or
+changes tables: a new model or field needs a migration too. The server logs a
+warning if one is not applied. While there is no migration, the server creates
+the tables itself on startup (GORM AutoMigrate).
 
 ## Add a resource
 
 ```sh
 gombit make resource Book title:string:required
+gombit db migrate
 ```
 
-That writes `internal/book/` (model, thin Huma handler, routes), React
-list/form pages, and registers `book.Register(app)` in
+`make resource` writes `internal/book/` (model, thin Huma handler, routes),
+React list/form pages and the migration for the table, and registers `book.Register(app)` in
 `cmd/server/main.go` via `go/ast`. Re-running is idempotent and will not
 clobber edits unless you pass `--force`. `--service` / `--repo` are opt-in.
 
@@ -113,10 +115,11 @@ Frontend pages import types from `frontend/src/api/generated` and map D10
 `error.fields` into React Hook Form. Run `gombit client generate` or
 `gombit dev` after the API is up.
 
-If Atlas is not installed, the GORM model is still ready for:
+Without Atlas, add `--skip-migrations`. The GORM model is then ready for:
 
 ```sh
 gombit db makemigrations create_books --model github.com/example/demo/internal/book.Book
+gombit db migrate
 ```
 
 ## Add a management command

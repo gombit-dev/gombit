@@ -20,19 +20,28 @@ default), `gombit new` also **applies** it immediately, so
 `gombit db status` shows it already applied before you've run `db migrate`
 yourself. `--database postgres`/`mysql` get a placeholder DSN until you edit
 `.env` with real credentials, so those are seeded but left for you to apply
-with `gombit db migrate` once configured — same as always. If Atlas isn't
+with `gombit db migrate` once configured, before you start the app: until then
+it has no tables. If Atlas isn't
 installed at all, `gombit new` prints the equivalent
 `gombit db makemigrations bootstrap --model ...` command to run once it is.
 
-This exists because `AutoMigrate` also runs at every app startup
-(`app.OnStart`), creating those tables directly through GORM — including the
-very first `gombit dev`, which the tutorial has you start before you ever
-touch migrations yourself. Without the bootstrap migration **applied** before
-that first run, `AutoMigrate` creates the tables live first, and applying the
-migration afterward fails with `table users already exists`. Seeding it
-without applying it isn't enough on its own: Atlas's tracked history has to
-actually match the live database, not just have a migration file on disk
-describing what it should eventually look like.
+This exists because `AutoMigrate` also runs at app startup (`app.OnStart`),
+creating those tables directly through GORM. A migration applied after that
+fails with `table users already exists`: Atlas's tracked history has to match
+the live database.
+
+So once `database/migrations` has a migration, only `gombit db migrate` creates
+or changes tables (`migrations.AutoMigrate`, which the server calls on start).
+That holds whether or not the migrations are all applied: `gombit make
+resource` writes the model before its migration, and a server that `gombit dev`
+reloads in between must not create the table. If a migration is not applied, the
+server logs a warning and starts. `gombit createsuperuser` creates no tables
+either, and stops if there is no users table yet.
+
+The server still runs `AutoMigrate` on start while there is no migration: in an
+app without Atlas, or where there is no `database/migrations` directory next to
+the running server, as with a binary deployed on its own. It also does for an
+in-memory SQLite database, which `gombit db migrate` can't reach.
 
 ## Generate A Migration
 
@@ -89,10 +98,10 @@ is never dropped by accident just because a later call didn't repeat it.
 
 Retire in this order, or the drop won't stick. `AutoMigrate` in
 `internal/platform/database.go` is a second declaration of desired state (the
-models the app persists on start), and `gombit make resource` migrates every
+models the app persists), and `gombit make resource` migrates every
 model listed there. So `makemigrations` refuses to forget a model that is still
-an `AutoMigrate` argument — otherwise the next `make resource` or app start
-would silently re-add it:
+an `AutoMigrate` argument — otherwise the next `make resource` would silently
+re-add it:
 
 1. Remove the model from the `AutoMigrate` call in
    `internal/platform/database.go` and delete any routes/resources referencing

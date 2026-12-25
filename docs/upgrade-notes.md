@@ -20,6 +20,27 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+- **Breaking.** Once an app has a migration in `database/migrations`, `gombit createsuperuser` no longer creates or changes the auth tables, and a new app's server no longer runs AutoMigrate: a migration that ran after them failed with `already exists`. (`automigrate-leaves-tables-to-migrations`, cli, [#738](https://github.com/gombit-dev/gombit/issues/738))
+
+  A script that runs `gombit createsuperuser` on a new database now
+  has to run `gombit db migrate` before it. If no migration creates the
+  auth tables, add them with `gombit db makemigrations`, with a
+  `--model` for each auth model in the app's `AutoMigrate`.
+
+  `cmd/server/main.go` is yours, so an existing server still creates
+  tables ahead of their migration. To leave them to `gombit db
+  migrate`, import `github.com/gombit-dev/gombit/migrations` and, in
+  the `app.OnStart` hook, replace `return platform.AutoMigrate(db)`
+  with:
+
+  ```go
+  return migrations.AutoMigrate(ctx, db, migrations.DefaultDir, app.Logger(), platform.AutoMigrate)
+  ```
+
+  From then on a new model or field has no table or column until its
+  migration is applied, so run `gombit db check` first: it lists what
+  no migration has.
+
 ## v0.11.0
 
 ### Manual: action required
