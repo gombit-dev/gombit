@@ -29,6 +29,17 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   that the list names, without a rerun: Go's standard library has files
   with that tag too, so a build with it fails.
 
+- When `.env` has a variable twice, its last value counts, not its first. (`dotenv-last-value`, config, [#711](https://github.com/gombit-dev/gombit/issues/711))
+
+  Look for variables that a `.env` file of yours has more than once:
+
+  ```sh
+  sed -nE 's/^[[:space:]]*([^#=[:space:]]+)[[:space:]]*=.*/\1/p' .env | sort | uniq -d
+  ```
+
+  The app used the first value of each, and now uses the last. Keep the
+  line with the value you want, and remove the others.
+
 - **Breaking.** The `gombit db` commands fail when the migration directory does not exist, instead of treating it as an empty one. (`missing-migration-directory`, cli, [#705](https://github.com/gombit-dev/gombit/issues/705))
 
   `migrate`, `rollback`, `reset`, `lint`, `repair`, `verify` and `check`
