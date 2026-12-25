@@ -17,6 +17,15 @@ version.
   with a space or another character that a shell acts on. Copied as printed, they
   failed with `unexpected argument`
   ([#714](https://github.com/gombit-dev/gombit/issues/714)).
+- `gombit upgrade check` lists the files that build constraints exclude, such as
+  one with `//go:build integration`, when they name a deprecated framework API,
+  and exits 1. It said that no deprecated API is used. `upgrade.CheckDeprecated`
+  returns those files next to the uses
+  ([#712](https://github.com/gombit-dev/gombit/issues/712)).
+- When `.env` has a variable twice, its last value counts, as when a shell loads
+  the file with `set -a; . ./.env`. The first one did, so a line added at the end
+  to override one above it had no effect
+  ([#711](https://github.com/gombit-dev/gombit/issues/711)).
 - On MySQL, `gombit db reset` also drops the stored functions, procedures and
   events of the database. They stayed, so migrating again failed with
   `already exists` when a migration creates one

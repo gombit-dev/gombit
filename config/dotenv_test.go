@@ -331,3 +331,35 @@ func TestLookupFromDir(t *testing.T) {
 		}
 	}
 }
+
+// The last assignment of a key wins, as when a shell loads the file, so that a
+// line added at the end overrides one above it (#711).
+func TestDotEnvLastAssignmentWins(t *testing.T) {
+	dir := t.TempDir()
+	content := "GOMBIT_LOG_LEVEL=info\nGOMBIT_APP_NAME=one\n# local overrides\nGOMBIT_LOG_LEVEL='debug' # noisy\nGOMBIT_APP_NAME=\n"
+	if err := os.WriteFile(filepath.Join(dir, dotEnvFile), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{envLogLevel, envAppName} {
+		t.Setenv(key, "") // restores it
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lookup, err := LookupFromDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if err := loadDotEnv(); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{envLogLevel: "debug", envAppName: ""} {
+		if got, ok := lookup(key); !ok || got != want {
+			t.Errorf("LookupFromDir: %s = %q, %t, want %q", key, got, ok, want)
+		}
+		if got, ok := os.LookupEnv(key); !ok || got != want {
+			t.Errorf("loadDotEnv: %s = %q, %t, want %q", key, got, ok, want)
+		}
+	}
+}
