@@ -20,6 +20,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- `gombit generate` writes code that builds for a default on a nullable `uint`, `int64`, float or named-type field. (`pointer-defaults-compile`, scaffold, [#728](https://github.com/gombit-dev/gombit/issues/728))
+
 ## v0.11.0
 
 ### Manual: action required

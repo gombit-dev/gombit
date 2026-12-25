@@ -748,6 +748,59 @@ func TestRequestTagReadsValidateConstraints(t *testing.T) {
 	}
 }
 
+type gaugeStatus string
+
+// A default on a pointer column has the column's type (#728).
+func TestGeneratedPointerDefaultsCompile(t *testing.T) {
+	type Gauge struct {
+		ID     uint           `gorm:"primaryKey"`
+		Plain  *int           `validate:"default=1"`
+		Name   *string        `validate:"default=x"`
+		On     *bool          `validate:"default=true"`
+		Count  *uint          `validate:"default=5"`
+		Small  *int16         `validate:"default=5"`
+		Quota  *int64         `validate:"default=100"`
+		Ratio  *float32       `validate:"default=2"`
+		Weight *float64       `validate:"default=2"`
+		Height *float64       `validate:"default=2.5"`
+		Status *gaugeStatus   `validate:"default=draft"`
+		Price  *types.Decimal `validate:"default=5"`
+	}
+	res, err := buildModelResource(&Gauge{}, "gauge")
+	if err != nil {
+		t.Fatalf("buildModelResource: %v", err)
+	}
+	dto, _ := buildGenerated(t, res, `package gauge
+
+import "github.com/gombit-dev/gombit/types"
+
+type gaugeStatus string
+
+type Gauge struct {
+	ID     uint
+	Plain  *int
+	Name   *string
+	On     *bool
+	Count  *uint
+	Small  *int16
+	Quota  *int64
+	Ratio  *float32
+	Weight *float64
+	Height *float64
+	Status *gaugeStatus
+	Price  *types.Decimal
+}
+`)
+	for _, want := range []string{
+		"v := 1\n", `v := "x"`, "v := true", "v := uint(5)", "v := int16(5)", "v := int64(100)", "v := float32(2)",
+		"v := float64(2)", "v := 2.5\n", `v := gaugeStatus("draft")`, `v := types.MustDecimal("5")`,
+	} {
+		if !strings.Contains(dto, want) {
+			t.Errorf("dto.gen.go has no %q:\n%s", want, dto)
+		}
+	}
+}
+
 func TestGeneratedDefaultsKeepExplicitZero(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compiles and runs a temp module; skipped in -short")
