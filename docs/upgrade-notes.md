@@ -12,6 +12,14 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- `gombit upgrade contract --url` and `gombit client check --url` fail on a response that is not a valid OpenAPI 3.1 document. (`contract-url-validated`, cli, [#717](https://github.com/gombit-dev/gombit/issues/717))
+
+  They took any JSON, and `--write` replaced the committed document with
+  it. If a CI job fails with `missing openapi 3.1 version`, point `--url`
+  at the app's `/openapi.json`. If it fails with `invalid OpenAPI 3.1
+  document`, fix what the error names: `gombit openapi generate` already
+  refuses that document.
+
 - **Breaking.** The list query of a generated resource (filters, `ordering`, `aggregate`) names a field as its request and response bodies do; it used the column's name, which `gorm:"column:..."` or an `embeddedPrefix` makes another one. (`list-query-wire-names`, api, [#732](https://github.com/gombit-dev/gombit/issues/732))
 
   Only a resource with a `filterable`, `sortable` or `aggregatable`
