@@ -20,6 +20,28 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+- **Breaking.** Every GORM write of `auth.User` stores the email lowercase, without surrounding spaces, as registration does. Users stored in another form before still cannot sign in on PostgreSQL and SQLite until you update them. (`user-email-normalized`, behavior, [#719](https://github.com/gombit-dev/gombit/issues/719))
+
+  Only for an app that writes users itself, with an import, the admin or
+  its own code. Registration, `gombit createsuperuser` and the external
+  providers always stored the email in this form.
+
+  - On PostgreSQL and SQLite, look for users stored in another form:
+    `SELECT id, email FROM users WHERE email <> LOWER(TRIM(email));`.
+    They cannot sign in or reset their password. First look for
+    addresses that two accounts share, and decide which one stays:
+    `SELECT LOWER(TRIM(email)), COUNT(*) FROM users GROUP BY 1 HAVING COUNT(*) > 1;`.
+    Then update the rest:
+    `UPDATE users SET email = LOWER(TRIM(email)) WHERE email <> LOWER(TRIM(email));`.
+    SQLite's `LOWER` changes only ASCII letters.
+  - Code that writes `Ada@Example.com` and later looks for exactly that,
+    such as a seed with `FirstOrCreate(&user, auth.User{Email: "Ada@Example.com"})`,
+    no longer finds the row on PostgreSQL and SQLite. Use the lowercase
+    address in the lookup.
+  - Writes that skip GORM's hooks are stored as they are: SQL,
+    `UpdateColumn`, `UpdateColumns` and `Create` from a map. Normalize
+    the email there.
+
 ## v0.11.0
 
 ### Manual: action required

@@ -86,6 +86,17 @@ past the grace the cascade catches it as before. An app with no clients sharing 
 token across tabs can set `GOMBIT_AUTH_REFRESH_REUSE_GRACE=0` for the strict
 rule.
 
+### The stored email
+
+`users.email` is lowercase, with no space around it, and that is how every
+route looks it up: `Ada@Example.com` and `ada@example.com` are one account.
+A write through GORM (the admin's, or the app's own `db.Create` and
+`db.Updates`) puts `auth.User.Email` in that form. A write that skips GORM's
+hooks does not: SQL, `UpdateColumn`, `UpdateColumns` and `Create` from a map.
+Normalize the email there, for example with `LOWER(TRIM(email))` in an import:
+on PostgreSQL and SQLite, a user stored as `Ada@Example.com` cannot sign in or
+reset the password, and the lowercase address can be registered again.
+
 ## Email verification
 
 A user's email starts **unverified**. Registration mails a verification

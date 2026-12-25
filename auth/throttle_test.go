@@ -139,7 +139,7 @@ func runThrottleService(t *testing.T, db *database.DB) {
 
 	t.Run("a row written with another case is still its account", func(t *testing.T) {
 		// Only a database whose collation folds case finds it by the
-		// normalized email (MySQL's default); the others never did.
+		// normalized email (MySQL's default).
 		if db.Name() != "mysql" {
 			t.Skip("the lookup is case-sensitive on " + db.Name())
 		}
@@ -149,7 +149,12 @@ func runThrottleService(t *testing.T, db *database.DB) {
 			t.Fatal(err)
 		}
 		email := fmt.Sprintf("Mixed.Case-%d@Example.com", time.Now().UnixNano())
-		if err := e.db.Create(&auth.User{Email: email, PasswordHash: string(hash)}).Error; err != nil {
+		row := auth.User{Email: email, PasswordHash: string(hash)}
+		if err := e.db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+		// Create normalizes it (User.BeforeSave); UpdateColumn does not.
+		if err := e.db.Model(&row).UpdateColumn("email", email).Error; err != nil {
 			t.Fatal(err)
 		}
 		if _, err := e.svc.Authenticate(from("203.0.113.60"), strings.ToLower(email), testPassword); err != nil {
