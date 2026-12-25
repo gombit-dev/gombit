@@ -200,6 +200,17 @@ Deprecated framework APIs used: 1
   a framework object from a package outside the loaded graph stops the scan;
   either is an error, with Go's diagnostics, rather than a scan that misses
   uses.
+- **Build constraints.** Files the current build excludes, such as one with
+  `//go:build integration`, or `_windows.go` elsewhere, are not type-checked, so
+  their uses cannot be resolved. Those that name a deprecated API are listed as
+  not checked, with the names, and the command exits 1. Check them with their
+  `GOOS`, `GOARCH` or tags: `GOFLAGS=-tags=integration gombit upgrade check`. That
+  does not work for `//go:build ignore`, a tag that files of Go's standard
+  library have too: replace the names listed for such a file without a rerun.
+  A file that does not parse is listed when it imports the framework. A
+  function, type, constant, variable or package counts when the file takes it
+  from its framework package. A method or a field counts by its name alone, so
+  such a file may turn out to have no use.
 - **Output:** file, line and column, the symbol (`pkg.Name`,
   `pkg.Type.Field`, `(*pkg.Type).Method`) and the deprecation. When the
   deprecation names its release (`Deprecated: since vX.Y.Z, ...`, as every
@@ -207,8 +218,9 @@ Deprecated framework APIs used: 1
   the first release the [compatibility policy](compatibility.md#deprecations)
   lets remove the API. `--json` prints the uses as a list, with `since` and
   `removable_from` (and `removable_from_major`, v1.0.0 for a pre-1.0
-  deprecation) when the release is named. It exits 1 when there is any
-  use, so a CI job can gate on it; `--dir` selects the application
+  deprecation) when the release is named; the files not checked are then only
+  in the error. It exits 1 when there is any use, or a file listed as not
+  checked, so a CI job can gate on it; `--dir` selects the application
   directory.
 
 ## Rewriting with codemods

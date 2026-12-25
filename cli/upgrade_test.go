@@ -313,6 +313,21 @@ func TestUpgradeCheck(t *testing.T) {
 	if err != nil || strings.TrimSpace(out) != "[]" {
 		t.Fatalf("upgrade check --json on a clean app = %q, %v", out, err)
 	}
+
+	// A file the build excludes cannot be checked, so it is no clean result.
+	hidden := filepath.Join(root, "ok", "hidden.go")
+	if err := os.WriteFile(hidden, []byte("//go:build integration\n\npackage main\n\nimport \"github.com/gombit-dev/gombit/db\"\n\nvar _ = db.Old()\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const notChecked = "1 file(s) not checked, excluded by build constraints: hidden.go"
+	out, err = runUpgradeCLI(t, "check", "--dir", filepath.Join(root, "ok"))
+	if err == nil || !strings.Contains(err.Error(), notChecked) || !strings.Contains(out, "  hidden.go: db.Old\n") || strings.Contains(out, "No deprecated") {
+		t.Fatalf("upgrade check with an excluded file = %q, %v", out, err)
+	}
+	out, err = runUpgradeCLI(t, "check", "--dir", filepath.Join(root, "ok"), "--json")
+	if err == nil || !strings.Contains(err.Error(), notChecked) || strings.TrimSpace(out) != "[]" {
+		t.Fatalf("upgrade check --json with an excluded file = %q, %v", out, err)
+	}
 }
 
 // TestUpgradeFix: gombit upgrade fix prints the codemods' patch on stdout

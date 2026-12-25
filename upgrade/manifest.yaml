@@ -2808,6 +2808,34 @@ releases:
           the upgrade is still applied, and its output names the package.
         refs: [713]
 
+      - id: upgrade-check-excluded-files
+        kind: manual
+        area: cli
+        summary: "`gombit upgrade check` also exits 1 for a file that build constraints exclude and that names a deprecated framework API."
+        details: |
+          A CI job that runs it can fail where it passed. Run it with the tags,
+          `GOOS` or `GOARCH` of the files it lists, for example
+          `GOFLAGS=-tags=integration gombit upgrade check`, and replace the uses
+          it then reports. For a file with `//go:build ignore`, replace the APIs
+          that the list names, without a rerun: Go's standard library has files
+          with that tag too, so a build with it fails.
+        refs: [712]
+
+      - id: dotenv-last-value
+        kind: manual
+        area: config
+        summary: "When `.env` has a variable twice, its last value counts, not its first."
+        details: |
+          Look for variables that a `.env` file of yours has more than once:
+
+          ```sh
+          sed -nE 's/^[[:space:]]*([^#=[:space:]]+)[[:space:]]*=.*/\1/p' .env | sort | uniq -d
+          ```
+
+          The app used the first value of each, and now uses the last. Keep the
+          line with the value you want, and remove the others.
+        refs: [711]
+
       - id: reset-mysql-routines
         kind: informational
         area: cli
