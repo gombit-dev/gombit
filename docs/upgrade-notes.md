@@ -20,6 +20,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- The `auth.identity.unlinked` audit event records the client's IP and User-Agent. Both were empty. (`unlink-audit-origin`, security, [#723](https://github.com/gombit-dev/gombit/issues/723))
+
 ## v0.11.0
 
 ### Manual: action required
