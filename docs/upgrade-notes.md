@@ -12,6 +12,14 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- `gombit upgrade contract --url` and `gombit client check --url` fail on a response that is not a valid OpenAPI 3.1 document. (`contract-url-validated`, cli, [#717](https://github.com/gombit-dev/gombit/issues/717))
+
+  They took any JSON, and `--write` replaced the committed document with
+  it. If a CI job fails with `missing openapi 3.1 version`, point `--url`
+  at the app's `/openapi.json`. If it fails with `invalid OpenAPI 3.1
+  document`, fix what the error names: `gombit openapi generate` already
+  refuses that document.
+
 - `gombit db verify` and the deployment manifest classify `ALTER COLUMN ... DROP NOT NULL` and `DROP DEFAULT` as a non-destructive `alter_column`; they reported a dropped column named `NOT` or `DEFAULT`, and asked for a confirmation. (`manifest-drop-not-null`, cli, [#736](https://github.com/gombit-dev/gombit/issues/736))
 
   Only for an app with such a statement in a migration that has a
