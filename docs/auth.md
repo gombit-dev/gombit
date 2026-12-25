@@ -761,7 +761,9 @@ bcrypt, the token's transaction):
 - **No bans.** No rule shuts an address out: the per-address limits are
   wide, for the users behind one NAT or proxy, and count failures only; the
   tight one is per address *and* email. A successful login does not count,
-  and clears that address's failures for the email.
+  and clears that address's failures for the email. So does a password reset,
+  for the address it was made from: the owner who forgot the password signs in
+  with the new one at once.
 - **`LoginPerAccount` can be filled by anyone.** It bounds a guessing that
   rotates addresses, but a handful of addresses failing at their own limit
   (five, with the defaults) keep it full for as long as they go on, and

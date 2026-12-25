@@ -212,6 +212,29 @@ func runThrottleService(t *testing.T, db *database.DB) {
 		}
 	})
 
+	t.Run("a password reset forgets the failures of the address it came from", func(t *testing.T) {
+		e := newThrottleEnv(t, db, nil)
+		user, _ := e.register(t, "throttle-reset")
+		owner, attacker := from("198.51.100.15"), from("198.51.100.16")
+		for range 5 {
+			_, _ = e.svc.Authenticate(owner, user.Email, "forgotten")
+			_, _ = e.svc.Authenticate(attacker, user.Email, "a-guess")
+		}
+		if _, err := e.svc.ResetPassword(owner, "made-up", "a-reset-horse"); !errors.Is(err, auth.ErrInvalidToken) {
+			t.Fatalf("a made-up token = %v, want ErrInvalidToken", err)
+		}
+		_, err := e.svc.Authenticate(owner, user.Email, testPassword)
+		throttled(t, err, "LoginPerAccountAddress")
+		if _, err := e.svc.ResetPassword(owner, e.resetToken(t, user), "a-reset-horse"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.svc.Authenticate(owner, user.Email, "a-reset-horse"); err != nil {
+			t.Fatalf("the owner with the new password = %v", err)
+		}
+		_, err = e.svc.Authenticate(attacker, user.Email, "a-guess")
+		throttled(t, err, "LoginPerAccountAddress")
+	})
+
 	t.Run("credential stuffing from one address", func(t *testing.T) {
 		p := auth.DefaultThrottlePolicy()
 		p.LoginPerAddress = auth.ThrottleLimit{Limit: 3, Window: time.Minute}

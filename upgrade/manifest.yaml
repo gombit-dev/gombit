@@ -2796,3 +2796,9 @@ releases:
           document`, fix what the error names: `gombit openapi generate` already
           refuses that document.
         refs: [717]
+
+      - id: reset-clears-address-lockout
+        kind: informational
+        area: security
+        summary: "A password reset also clears the failed logins that the address it was made from has for the account, so the owner signs in with the new password at once instead of getting a 429."
+        refs: [722]

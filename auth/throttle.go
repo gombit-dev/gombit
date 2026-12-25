@@ -60,7 +60,8 @@ func (l ThrottleLimit) on() bool { return l.Limit > 0 && l.Window > 0 }
 // DefaultThrottlePolicy is the framework's; WithThrottlePolicy replaces it.
 type ThrottlePolicy struct {
 	// LoginPerAccountAddress bounds failed logins for one email from one
-	// client address: the guessing of one account's password.
+	// client address: the guessing of one account's password. A password
+	// reset empties it for the address the reset came from.
 	LoginPerAccountAddress ThrottleLimit
 	// LoginPerAddress bounds failed logins from one client address, for any
 	// email: credential stuffing. Wide, for many users behind one address.
@@ -537,19 +538,26 @@ func userSubject(id uint) string { return "user:" + strconv.FormatUint(uint64(id
 // address and email, then the email, unless this address is a known client
 // of it (markKnown).
 func (s *Service) loginRules(ctx context.Context, email string) (pair throttleRule, all []throttleRule) {
-	p, address := s.throttle.policy, requestAddress(ctx)
+	p := s.throttle.policy
 	if email == "" {
 		email = "\x00" // still one subject: the empty email is typed too
 	}
-	pair = throttleRule{name: "LoginPerAccountAddress", limit: p.LoginPerAccountAddress}
-	if address != "" {
-		pair.subject = address + "\x00" + email
-	}
-	all = []throttleRule{{name: "LoginPerAddress", limit: p.LoginPerAddress, subject: address}, pair}
+	pair = accountAddressLoginRule(ctx, p, email)
+	all = []throttleRule{{name: "LoginPerAddress", limit: p.LoginPerAddress, subject: requestAddress(ctx)}, pair}
 	if !s.throttle.known(ctx, pair) {
 		all = append(all, accountLoginRule(p, email))
 	}
 	return pair, all
+}
+
+// accountAddressLoginRule is LoginPerAccountAddress for email (normalized)
+// and the request's client address.
+func accountAddressLoginRule(ctx context.Context, p ThrottlePolicy, email string) throttleRule {
+	rule := throttleRule{name: "LoginPerAccountAddress", limit: p.LoginPerAccountAddress}
+	if address := requestAddress(ctx); address != "" {
+		rule.subject = address + "\x00" + email
+	}
+	return rule
 }
 
 // accountLoginRule is LoginPerAccount for email, normalized here so that a

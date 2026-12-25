@@ -20,6 +20,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- A password reset also clears the failed logins that the address it was made from has for the account, so the owner signs in with the new password at once instead of getting a 429. (`reset-clears-address-lockout`, security, [#722](https://github.com/gombit-dev/gombit/issues/722))
+
 ## v0.11.0
 
 ### Manual: action required

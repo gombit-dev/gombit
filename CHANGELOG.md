@@ -12,6 +12,11 @@ version.
 
 ### Fixed
 
+- After a password reset, the owner can sign in at once from the address they
+  reset it from, also when their failed logins with the old password had
+  reached the limit there. The login answered 429 for up to half an hour, with
+  the new password too
+  ([#722](https://github.com/gombit-dev/gombit/issues/722)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,

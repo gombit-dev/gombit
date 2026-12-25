@@ -65,9 +65,12 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) error 
 func (s *Service) ResetPassword(ctx context.Context, raw, password string) (User, error) {
 	user, err := throttleTokenUse(ctx, s, func() (User, error) { return s.consumeReset(ctx, raw, password) })
 	if err == nil {
-		// The owner recovered the account: whatever filled its
-		// LoginPerAccount (an attack on it, likely) no longer holds them.
-		s.throttle.clear(ctx, accountLoginRule(s.throttle.policy, user.Email))
+		// The owner recovered the account: neither what filled its
+		// LoginPerAccount (an attack on it, likely) nor their own failures
+		// from this address, with the password they forgot, hold them.
+		email := normalizeEmail(user.Email)
+		s.throttle.clear(ctx, accountLoginRule(s.throttle.policy, email))
+		s.throttle.clear(ctx, accountAddressLoginRule(ctx, s.throttle.policy, email))
 	}
 	return user, err
 }
