@@ -89,6 +89,10 @@ list columns are a declared subset. Add modifiers to the field grammar:
 | `sortable`   | `?ordering=<field>` (`-<field>` for DESC) | any scalar but json; also a belongs_to / one_to_one FK (see below) |
 | `searchable` | `?search=<term>` (case-insensitive LIKE) | string, text, email, slug, enum      |
 
+`<field>` is the name the field has in the request and response bodies. A
+column with another name (`gorm:"column:legacy_title"`, an `embeddedPrefix`)
+stays out of the API.
+
 `url` and `ip` are exact values. They are sortable and not searchable, even though the admin wire is `string`.
 
 A filter cannot share a name with a parameter the list already has: `page`,
@@ -122,7 +126,7 @@ when it is present, so pages neither repeat nor skip rows with equal sort
 keys. One direction means one index on `(price, id)` serves both `price` and
 `-price`. `?ordering=` is validated against the declared sortable set. An undeclared ordering field or an
 uncoercible filter value returns a D10 `validation_error` (422). The shared
-primitives live in `database` (`FilterEq`, `Search`, `Ordering` / `ParseOrdering`)
+primitives live in `database` (`FilterEq`, `Search`, `Ordering` / `ParseOrdering`, and `FilterEqNamed` / `OrderingNamed` for a field whose column has another name)
 and are the same behavior — and now the same code — the admin data plane applies.
 Filter values are exact-match to start; ranges/operators come later. String and
 enum filters bind the value as sent, whitespace included, without trimming

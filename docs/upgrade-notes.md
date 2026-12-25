@@ -20,6 +20,24 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+- **Breaking.** The list query of a generated resource (filters, `ordering`, `aggregate`) names a field as its request and response bodies do; it used the column's name, which `gorm:"column:..."` or an `embeddedPrefix` makes another one. (`list-query-wire-names`, api, [#732](https://github.com/gombit-dev/gombit/issues/732))
+
+  Only a resource with a `filterable`, `sortable` or `aggregatable`
+  field whose column is not named like its JSON field is affected. For
+  `Title` with `gorm:"column:legacy_title"`, `?legacy_title=` becomes
+  `?title=` and `?ordering=legacy_title` becomes `?ordering=title`.
+
+  A Go name with an initialism can be one too, whether you wrote it or
+  `make resource` did before v0.11.0: `URLID` is `urlid` in the
+  body and `url_id` in the database. The foreign key of
+  `plan_b:belongs_to:Plan`, which is filterable by default, is
+  `plan_bid` and `plan_b_id`.
+
+  Run `gombit upgrade contract --write`, which regenerates the handlers,
+  the OpenAPI document and the TypeScript client. If a `handler.gen.go` changed, change the clients
+  that send the old names: an old filter name is ignored, so the list
+  comes back unfiltered, and an old ordering is a 422.
+
 ## v0.11.0
 
 ### Manual: action required

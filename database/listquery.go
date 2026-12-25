@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -56,6 +57,13 @@ const (
 // (422) keyed on column. The column name is generator-controlled (a declared
 // field's DB column); only raw is user input.
 func FilterEq(ctx context.Context, q *gorm.DB, column string, kind FilterKind, raw string) (*gorm.DB, error) {
+	return FilterEqNamed(ctx, q, column, column, kind, raw)
+}
+
+// FilterEqNamed is FilterEq for a field whose name in the API is not its
+// column's, as with gorm:"column:..." (issue #732). The error is keyed on name,
+// the parameter the client sent.
+func FilterEqNamed(ctx context.Context, q *gorm.DB, name, column string, kind FilterKind, raw string) (*gorm.DB, error) {
 	if kind != FilterString {
 		raw = strings.TrimSpace(raw)
 	}
@@ -97,7 +105,7 @@ func FilterEq(ctx context.Context, q *gorm.DB, column string, kind FilterKind, r
 	if err != nil {
 		return nil, contract.WithContext(ctx, contract.Validation(
 			"The request contains invalid fields.",
-			map[string][]string{column: {"invalid filter value"}},
+			map[string][]string{name: {"invalid filter value"}},
 		))
 	}
 	return q.Where(clause.Eq{Column: clause.Column{Name: column}, Value: wideint.Arg(q, q.Statement.Model, column, value)}), nil
@@ -165,6 +173,22 @@ func ParseOrdering(ordering string) (field string, desc bool) {
 // string equality so only a declared column can reach the query. fallback must
 // be a unique column: a non-unique one leaves ties, and so pages, unordered.
 func Ordering(ctx context.Context, q *gorm.DB, ordering string, allowed []string, fallback string) (*gorm.DB, error) {
+	return order(ctx, q, ordering, func(field string) (string, bool) {
+		return field, slices.Contains(allowed, field)
+	}, fallback)
+}
+
+// OrderingNamed is Ordering for a resource with a sortable field whose name in
+// the API is not its column's (issue #732). allowed is the column of each name
+// that ?ordering= takes; fallback is a column, as in Ordering.
+func OrderingNamed(ctx context.Context, q *gorm.DB, ordering string, allowed map[string]string, fallback string) (*gorm.DB, error) {
+	return order(ctx, q, ordering, func(field string) (string, bool) {
+		column, ok := allowed[field]
+		return column, ok
+	}, fallback)
+}
+
+func order(ctx context.Context, q *gorm.DB, ordering string, columnOf func(field string) (string, bool), fallback string) (*gorm.DB, error) {
 	field, desc := ParseOrdering(ordering)
 	if field == "" {
 		if fallback != "" {
@@ -172,21 +196,15 @@ func Ordering(ctx context.Context, q *gorm.DB, ordering string, allowed []string
 		}
 		return q, nil
 	}
-	permitted := false
-	for _, a := range allowed {
-		if a == field {
-			permitted = true
-			break
-		}
-	}
+	column, permitted := columnOf(field)
 	if !permitted {
 		return nil, contract.WithContext(ctx, contract.Validation(
 			"The request contains invalid fields.",
 			map[string][]string{"ordering": {"ordering is not allowed for this field"}},
 		))
 	}
-	q = q.Order(clause.OrderByColumn{Column: clause.Column{Name: field}, Desc: desc})
-	if fallback != "" && fallback != field {
+	q = q.Order(clause.OrderByColumn{Column: clause.Column{Name: column}, Desc: desc})
+	if fallback != "" && fallback != column {
 		q = q.Order(clause.OrderByColumn{Column: clause.Column{Name: fallback}, Desc: desc})
 	}
 	return q, nil

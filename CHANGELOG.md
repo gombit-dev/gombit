@@ -12,6 +12,12 @@ version.
 
 ### Fixed
 
+- The list query of a generated resource names a field as its request and
+  response bodies do, not after its column. A model with
+  `gorm:"column:legacy_title"` or an `embeddedPrefix` had `?legacy_title=` and
+  `?ordering=addr_city`, ignored `?title=`, and refused `?ordering=title`. This
+  changes the API of such a resource when it is generated again
+  ([#732](https://github.com/gombit-dev/gombit/issues/732)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,
