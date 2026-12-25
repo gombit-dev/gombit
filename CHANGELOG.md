@@ -20,6 +20,11 @@ version.
   is not applied, and `createsuperuser` stops if there is no users table. An
   existing app needs a change in `cmd/server/main.go`: see the upgrade notes
   ([#738](https://github.com/gombit-dev/gombit/issues/738)).
+- `gombit upgrade contract --url` and `gombit client check --url` refuse a
+  response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
+  does. With `--write`, they replaced the committed `openapi.json` with any JSON,
+  such as the body of a health endpoint
+  ([#717](https://github.com/gombit-dev/gombit/issues/717)).
 
 ## [0.11.0] — 2026-12-24
 
