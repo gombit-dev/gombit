@@ -18,6 +18,7 @@ import (
 	"github.com/gombit-dev/gombit/client"
 	"github.com/gombit-dev/gombit/contract"
 	"github.com/gombit-dev/gombit/generate"
+	"github.com/gombit-dev/gombit/internal/openapidoc"
 	"github.com/gombit-dev/gombit/internal/shellarg"
 	"github.com/gombit-dev/gombit/resourcegen"
 )
@@ -108,7 +109,9 @@ type Options struct {
 	// LiveSpec is the running application's OpenAPI document (gombit
 	// upgrade contract --url fetches it). Without it the committed
 	// document cannot be checked, since it is derived from the running app,
-	// and the client is checked against the committed one.
+	// and the client is checked against the committed one. One that is not a
+	// valid OpenAPI 3.1 document, as gombit openapi generate requires, is an
+	// error.
 	LiveSpec []byte
 	// Write regenerates stale artifacts with the normal generation:
 	// gombit generate for the resources, gombit client generate (from the
@@ -164,8 +167,10 @@ func Check(ctx context.Context, workDir string, opts Options) (Report, error) {
 	if opts.Stderr == nil {
 		opts.Stderr = io.Discard
 	}
-	if opts.LiveSpec != nil && !json.Valid(opts.LiveSpec) {
-		return Report{}, errors.New("contractcheck: the live OpenAPI document is not JSON")
+	if opts.LiveSpec != nil {
+		if err := openapidoc.Validate(opts.LiveSpec); err != nil {
+			return Report{}, fmt.Errorf("contractcheck: the live document (is it the app's /openapi.json?): %w", err)
+		}
 	}
 	resources, err := checkResources(ctx, workDir, opts)
 	if err != nil {

@@ -2785,6 +2785,18 @@ releases:
   - version: unreleased
     changes:
 
+      - id: contract-url-validated
+        kind: manual
+        area: cli
+        summary: "`gombit upgrade contract --url` and `gombit client check --url` fail on a response that is not a valid OpenAPI 3.1 document."
+        details: |
+          They took any JSON, and `--write` replaced the committed document with
+          it. If a CI job fails with `missing openapi 3.1 version`, point `--url`
+          at the app's `/openapi.json`. If it fails with `invalid OpenAPI 3.1
+          document`, fix what the error names: `gombit openapi generate` already
+          refuses that document.
+        refs: [717]
+
       - id: upgrade-steps-quote-paths
         kind: informational
         area: cli
