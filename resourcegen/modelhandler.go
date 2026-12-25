@@ -204,7 +204,7 @@ func renderModelHandler(r modelResource) (string, error) {
 	b.WriteString("\t\treturn nil, contract.WithContext(ctx, contract.Internal(\"list " + name.PluralSnake + "\"))\n")
 	b.WriteString("\t}\n")
 	b.WriteString("\titems := make([]" + data + ", 0, len(rows))\n")
-	if r.hasFiles() {
+	if len(r.responseFiles()) > 0 {
 		b.WriteString("\tfor _, row := range rows {\n\t\titems = append(items, to" + typ + "Data(row))\n\t}\n")
 		b.WriteString("\t// One storage request per file: resolved in parallel, bounded.\n")
 		b.WriteString("\tif err := filefield.ForEach(ctx, len(rows), func(ctx context.Context, i int) error {\n")
@@ -259,7 +259,7 @@ func renderModelHandler(r modelResource) (string, error) {
 	b.WriteString("\tif err := h.Hooks.BeforeCreate(ctx, &row, input.Body); err != nil {\n")
 	b.WriteString("\t\treturn nil, err\n")
 	b.WriteString("\t}\n")
-	if r.hasFiles() {
+	if len(r.requestFiles()) > 0 {
 		// The files named in the body must be uploads that pass their
 		// fields' policies; the insert holds their claims in its
 		// transaction, so a file another record holds (or an expired
@@ -310,10 +310,7 @@ func renderModelHandler(r modelResource) (string, error) {
 	writeHumaOp(&b, listOperationID(name), "http.MethodGet", "prefix + \""+name.HTTPPath+"\"", "List "+strings.ToLower(name.Tag), name.Tag, "h.list")
 	writeHumaOp(&b, getOperationID(name), "http.MethodGet", "prefix + \""+name.HTTPPath+"/{id}\"", "Get a "+singular, name.Tag, "h.get")
 	writeHumaOp(&b, createOperationID(name), "http.MethodPost", "prefix + \""+name.HTTPPath+"\"", "Create a "+singular, name.Tag, "h.create")
-	for _, f := range r.fileFields() {
-		if !f.InRequest {
-			continue
-		}
+	for _, f := range r.requestFiles() {
 		writeHumaOp(&b, uploadOperationID(name, f.jsonName()), "http.MethodPost",
 			"prefix + \""+name.HTTPPath+"/uploads/"+f.jsonName()+"\"",
 			"Grant an upload of a "+singular+" "+strings.ReplaceAll(f.jsonName(), "_", " "), name.Tag, "h.upload"+f.GoName)
@@ -514,7 +511,7 @@ func renderModelHooks(r modelResource) string {
 	b.WriteString("// persisted. The default is a no-op; add server-derived values here.\n")
 	b.WriteString("func (" + hooksType + ") BeforeCreate(ctx context.Context, row *" + typ + ", body " + body + ") error {\n")
 	b.WriteString("\treturn nil\n}\n")
-	if r.hasFiles() {
+	if len(r.requestFiles()) > 0 {
 		b.WriteString("\n// BeforeUpload runs before an upload grant for a file field (its JSON\n")
 		b.WriteString("// name). Decide here who may upload; an error refuses the grant. The\n")
 		b.WriteString("// default lets anyone who may call the endpoint, as create does.\n")
@@ -527,7 +524,7 @@ func renderModelHooks(r modelResource) string {
 // respond emits the end of a get or create handler: the response DTO, with
 // its files resolved when the resource has any.
 func (r modelResource) respond(out, data, typ string) string {
-	if !r.hasFiles() {
+	if len(r.responseFiles()) == 0 {
 		return "\treturn &" + out + "{Body: contract.Data[" + data + "]{Data: to" + typ + "Data(row)}}, nil\n}\n\n"
 	}
 	return "\titem := to" + typ + "Data(row)\n" +
@@ -542,26 +539,26 @@ func (r modelResource) fileHandlers() string {
 	typ := r.TypeName
 	data := r.dataType()
 	var b strings.Builder
-	b.WriteString("// resolveFiles describes the row's files in its response (key, filename,\n")
-	b.WriteString("// size, type, download URL).\n")
-	b.WriteString("func (h *Handler) resolveFiles(ctx context.Context, row " + typ + ", item *" + data + ") error {\n")
-	b.WriteString("\tvar err error\n")
-	for _, f := range r.fileFields() {
-		if !f.InResponse {
-			continue
+	if files := r.responseFiles(); len(files) > 0 {
+		b.WriteString("// resolveFiles describes the row's files in its response (key, filename,\n")
+		b.WriteString("// size, type, download URL).\n")
+		b.WriteString("func (h *Handler) resolveFiles(ctx context.Context, row " + typ + ", item *" + data + ") error {\n")
+		b.WriteString("\tvar err error\n")
+		for _, f := range files {
+			b.WriteString("\tif item." + f.GoName + ", err = filefield.Resolve(ctx, h.Store, " + f.fileKeyExpr("row") + "); err != nil {\n")
+			b.WriteString("\t\treturn filefield.MapError(ctx, err)\n\t}\n")
 		}
-		b.WriteString("\tif item." + f.GoName + ", err = filefield.Resolve(ctx, h.Store, " + f.fileKeyExpr("row") + "); err != nil {\n")
-		b.WriteString("\t\treturn filefield.MapError(ctx, err)\n\t}\n")
+		b.WriteString("\treturn nil\n}\n\n")
 	}
-	b.WriteString("\treturn nil\n}\n\n")
 
+	files := r.requestFiles()
+	if len(files) == 0 {
+		return b.String()
+	}
 	b.WriteString("// acceptFiles checks the files a new row names: each an upload that passes\n")
 	b.WriteString("// its field's policy (by its bytes). The insert then holds their claims.\n")
 	b.WriteString("func (h *Handler) acceptFiles(ctx context.Context, row " + typ + ") error {\n")
-	for _, f := range r.fileFields() {
-		if !f.InRequest {
-			continue
-		}
+	for _, f := range files {
 		b.WriteString("\tif err := filefield.Accept(ctx, h.Store, h.Claims, " + f.fileKeyExpr("row") + ", " + f.policyName(typ) + "); err != nil {\n")
 		b.WriteString("\t\treturn filefield.MapError(ctx, err)\n\t}\n")
 	}
@@ -569,10 +566,7 @@ func (r modelResource) fileHandlers() string {
 
 	b.WriteString("type upload" + typ + "FileOutput struct {\n")
 	b.WriteString("\tBody contract.Data[filefield.UploadGrant]\n}\n\n")
-	for _, f := range r.fileFields() {
-		if !f.InRequest {
-			continue
-		}
+	for _, f := range files {
 		in := "upload" + typ + f.GoName + "Input"
 		b.WriteString("type " + in + " struct {\n")
 		b.WriteString("\tBody filefield.UploadGrantRequest\n}\n\n")

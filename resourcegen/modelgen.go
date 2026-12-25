@@ -184,7 +184,16 @@ func buildModelResource(model any, pkg string) (modelResource, error) {
 		}
 		seenGoName[r.GoName] = r.Column
 
-		goType, err := tr.render(f.FieldType)
+		kind := field.KindFromGo(f.FieldType, string(f.DataType))
+		isFile := kind == field.File || kind == field.Image
+		renderer := tr
+		if isFile && !r.InRequest {
+			// Only the request DTO has the column's type: the response
+			// describes the file (filefield.FileInfo). Rendered apart, so
+			// that the type's import, unused, is not recorded.
+			renderer = newTypeRenderer(sch.ModelType.PkgPath(), pkg)
+		}
+		goType, err := renderer.render(f.FieldType)
 		if err != nil {
 			return modelResource{}, err
 		}
@@ -202,12 +211,12 @@ func buildModelResource(model any, pkg string) (modelResource, error) {
 			Pattern:     f.Tag.Get("pattern"),
 			Constraints: constraints,
 		}
-		if k := field.KindFromGo(f.FieldType, string(f.DataType)); k == field.File || k == field.Image {
-			p, err := filefield.Policy(f.Tag.Get("storage"), k, pkg+"/"+r.Column+"/")
+		if isFile {
+			p, err := filefield.Policy(f.Tag.Get("storage"), kind, pkg+"/"+r.Column+"/")
 			if err != nil {
 				return modelResource{}, fmt.Errorf("resourcegen: column %q: %w", r.Column, err)
 			}
-			mf.File = &storageField{Kind: k, Policy: p, Pointer: f.FieldType.Kind() == reflect.Pointer}
+			mf.File = &storageField{Kind: kind, Policy: p, Pointer: f.FieldType.Kind() == reflect.Pointer}
 		}
 		// resourcepolicy validated the query capabilities as API policy (declared,
 		// response-visible). Whether the column's type supports the operation is
@@ -741,10 +750,11 @@ func renderModelDTOs(r modelResource) string {
 	if r.hasDecimalBounds() {
 		imports = append(imports, importSpec{Alias: "huma", Path: "github.com/danielgtaylor/huma/v2"})
 	}
+	if len(r.responseFiles()) > 0 {
+		imports = append(imports, importSpec{Alias: "filefield", Path: "github.com/gombit-dev/gombit/storage/filefield"})
+	}
 	if r.hasFiles() {
-		imports = append(imports,
-			importSpec{Alias: "filefield", Path: "github.com/gombit-dev/gombit/storage/filefield"},
-			importSpec{Alias: "upload", Path: "github.com/gombit-dev/gombit/storage/upload"})
+		imports = append(imports, importSpec{Alias: "upload", Path: "github.com/gombit-dev/gombit/storage/upload"})
 	}
 	sort.Slice(imports, func(i, j int) bool { return imports[i].Path < imports[j].Path })
 
@@ -787,6 +797,8 @@ func renderModelDTOs(r modelResource) string {
 		b.WriteString("\t\t" + f.GoName + ": row." + f.AccessPath + ",\n")
 	}
 	b.WriteString("\t}\n}\n\n")
+	// A server-set file has its policy too: a hook can check the file it
+	// stores with it.
 	for _, f := range r.fileFields() {
 		b.WriteString(f.policyVar(typ, r.Package))
 	}
@@ -886,6 +898,29 @@ func (r modelResource) fileFields() []modelField {
 	return out
 }
 
+// requestFiles are the storage-backed columns the client sets on create: each
+// has an upload endpoint.
+func (r modelResource) requestFiles() []modelField {
+	var out []modelField
+	for _, f := range r.fileFields() {
+		if f.InRequest {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// responseFiles are the storage-backed columns the API describes.
+func (r modelResource) responseFiles() []modelField {
+	var out []modelField
+	for _, f := range r.fileFields() {
+		if f.InResponse {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // policyName is the generated variable holding f's upload policy.
 func (f modelField) policyName(typ string) string {
 	return unexported(typ) + f.GoName + "Policy"
@@ -914,10 +949,8 @@ func (f modelField) policyVar(typ, pkg string) string {
 // fields, a []string (claims.CreateWith skips the empty ones).
 func (r modelResource) fileKeysExpr(row string) string {
 	var keys []string
-	for _, f := range r.fileFields() {
-		if f.InRequest {
-			keys = append(keys, f.fileKeyExpr(row))
-		}
+	for _, f := range r.requestFiles() {
+		keys = append(keys, f.fileKeyExpr(row))
 	}
 	return "[]string{" + strings.Join(keys, ", ") + "}"
 }

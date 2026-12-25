@@ -12,6 +12,11 @@ version.
 
 ### Fixed
 
+- `gombit generate` writes code that builds for a `file` or `image` field that
+  only the response has (`gombit:"read"`, `gombit:"read,server"`: a file that a
+  hook sets) or only the request has (`gombit:"write"`). Only a field the client
+  sets gets an upload endpoint
+  ([#727](https://github.com/gombit-dev/gombit/issues/727)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,

@@ -20,6 +20,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- `gombit generate` writes code that builds for a `file` or `image` field with a read-only (`read`, `read,server`) or write-only (`write`) policy. (`file-field-policies-compile`, scaffold, [#727](https://github.com/gombit-dev/gombit/issues/727))
+
 ## v0.11.0
 
 ### Manual: action required
