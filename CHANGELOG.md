@@ -17,6 +17,52 @@ version.
   with a space or another character that a shell acts on. Copied as printed, they
   failed with `unexpected argument`
   ([#714](https://github.com/gombit-dev/gombit/issues/714)).
+- On MySQL, `gombit db reset` also drops the stored functions, procedures and
+  events of the database. They stayed, so migrating again failed with
+  `already exists` when a migration creates one
+  ([#710](https://github.com/gombit-dev/gombit/issues/710)).
+- `gombit db rollback` can undo a migration that does not run in a transaction,
+  or that rebuilds a SQLite table. A down file with `-- atlas:txmode none` above
+  its first statement now runs outside a transaction, so
+  `DROP INDEX CONCURRENTLY` works in one. A `PRAGMA foreign_keys = off` in a down
+  file now takes effect, and the foreign keys are checked before the commit.
+  SQLite ignored it, so dropping a table that others reference failed, or, where
+  the references have `ON DELETE CASCADE`, deleted the rows of those tables while
+  the rollback succeeded
+  ([#709](https://github.com/gombit-dev/gombit/issues/709)).
+- `gombit db migrate`, `status`, `reset` and `check` work with a `postgres://`
+  DSN that has several hosts, and with the parameters only the app's driver
+  knows, such as `default_query_exec_mode=simple_protocol` for PgBouncer. Atlas
+  got them as they were and could not connect
+  ([#706](https://github.com/gombit-dev/gombit/issues/706)).
+- A migration directory that does not exist is an error that names it. With a
+  typo in `--dir`, or from the wrong working directory, `gombit db migrate`
+  printed `No pending migrations.` and exited 0, and `gombit db verify --strict`
+  and `gombit db lint` passed. See the upgrade notes
+  ([#705](https://github.com/gombit-dev/gombit/issues/705)).
+- Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL
+  database, as when a deploy starts two replicas that both migrate. All but one
+  failed to create `framework_migrations`, with `duplicate key value violates
+  unique constraint "pg_type_typname_nsp_index"` or `Table
+  'framework_migrations' already exists`
+  ([#703](https://github.com/gombit-dev/gombit/issues/703)).
+- `gombit db reset` on PostgreSQL resets the schema the migrations run in. It
+  always dropped `public`: with a `search_path` in the DSN, that deleted the
+  tables of whatever lives there and left the app's own schema as it was. It now
+  also drops the schemas that the applied migrations created, on which the
+  migrations failed after a reset, and recreates the schema with the owner and
+  grants it had, where it used to let every role create tables in `public`. A
+  `search_path` that Atlas cannot use, such as a list, is refused before anything
+  is dropped. See the upgrade notes ([#702](https://github.com/gombit-dev/gombit/issues/702)).
+- A job on its last attempt is no longer filed as failed when Redis was away for
+  a moment as it finished, or when it outlived the worker's shutdown. The worker
+  now repeats a failing ack, release or move to the failed jobs for up to 30
+  seconds, and a stopping worker hands back a last attempt that ignores the
+  cancellation, so it runs again. Both were moved to the failed jobs as
+  `attempts exhausted` when their lease expired, even if the job had succeeded.
+  A worker that is killed still counts as a failed attempt, and the message now
+  says that the job may have finished
+  ([#701](https://github.com/gombit-dev/gombit/issues/701)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,

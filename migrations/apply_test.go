@@ -188,8 +188,39 @@ func TestRollbackMissingDownFails(t *testing.T) {
 	}
 }
 
+// TestMissingMigrationDirIsAnError is issue #705: a typo in --dir looked like a
+// database with nothing to migrate.
+func TestMissingMigrationDirIsAnError(t *testing.T) {
+	workDir := t.TempDir()
+	dbFile := filepath.Join(workDir, "app.db")
+	opts := ApplyOptions{
+		WorkDir:      workDir,
+		MigrationDir: "database/migration",
+		Database:     config.DatabaseConfig{Driver: config.DatabaseDriverSQLite, DSN: "file:" + dbFile},
+	}
+	ctx := context.Background()
+	for name, run := range map[string]func() error{
+		"migrate":  func() error { return Migrate(ctx, opts) },
+		"rollback": func() error { return Rollback(ctx, opts) },
+		"status":   func() error { return Status(ctx, opts) },
+		"reset":    func() error { return Reset(ctx, ResetOptions{ApplyOptions: opts}) },
+		"check":    func() error { _, err := InspectDatabase(ctx, opts); return err },
+	} {
+		err := run()
+		if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), filepath.Join(workDir, "database", "migration")+" does not exist") {
+			t.Errorf("%s = %v, want the missing directory", name, err)
+		}
+		if _, err := os.Stat(dbFile); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s opened the database (stat: %v)", name, err)
+		}
+	}
+}
+
 func TestRollbackNothingToDo(t *testing.T) {
 	workDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workDir, "database", "migrations"), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	dsn := "file:" + filepath.Join(workDir, "app.db") + "?cache=shared&_fk=1"
 	stdout := new(bytes.Buffer)
 	err := Rollback(context.Background(), ApplyOptions{

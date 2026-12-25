@@ -20,8 +20,54 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+- **Breaking.** The `gombit db` commands fail when the migration directory does not exist, instead of treating it as an empty one. (`missing-migration-directory`, cli, [#705](https://github.com/gombit-dev/gombit/issues/705))
+
+  `migrate`, `rollback`, `reset`, `lint`, `repair`, `verify` and `check`
+  used to pass. If a deploy or a CI job now fails with `the migration
+  directory ... does not exist`, it did not apply or check anything
+  before: correct its `--dir` or its working directory, or copy
+  `database/migrations` into the image it runs in. An app that has no
+  migration yet needs the directory in the repository, for example with
+  a `.gitkeep` file in it. `makemigrations` still creates it.
+
+  Code that calls `migrations.ListMigrationFiles` or
+  `migrations.ListMigrationFilesWithSkipped` gets an error that wraps
+  `os.ErrNotExist`, where it got an empty list.
+
+- `gombit db reset` on PostgreSQL drops the schema the migrations run in, and the ones they created, instead of always `public`, and keeps the schema's owner and grants. (`db-reset-postgres-current-schema`, cli, [#702](https://github.com/gombit-dev/gombit/issues/702))
+
+  Nothing changes for an app that uses `public`, has no `CREATE SCHEMA`
+  in its migrations, and connects with one role.
+
+  - If the DSN or the role sets a `search_path`, reset now drops that
+    schema, and `public` stays.
+  - A `search_path` in the DSN that Atlas cannot use is refused before
+    anything is dropped: a list, such as `tenant_1,public`, or a name
+    that needs quotes. Set it to the schema of the app alone.
+  - If another role creates tables in `public`, give it that right
+    yourself: `GRANT CREATE ON SCHEMA public TO <role>`. Reset used to
+    grant everything on `public` to everybody. A database that an
+    earlier reset left that way keeps those grants.
+  - If a reset failed because a schema of your migrations already
+    exists, drop that schema once and reset again.
+
+- A job on its last attempt is no longer filed as failed because its ack was lost, or because it outlived the worker's shutdown. (`jobs-unsettled-last-attempt`, behavior, [#701](https://github.com/gombit-dev/gombit/issues/701))
+
+  The worker repeats a failing ack, release or move to the failed jobs
+  for up to 30 seconds, and the job keeps its concurrency slot
+  meanwhile. A last attempt that ignores the cancellation at shutdown
+  runs again.
+
+  A failed job from before the upgrade with the error "previous worker
+  did not settle the job before its lease expired" may have succeeded:
+  check that before you run `gombit jobs retry` on it.
+
 ### Informational
 
+- On MySQL, `gombit db reset` also drops the stored functions, procedures and events of the database; they stayed. (`reset-mysql-routines`, cli, [#710](https://github.com/gombit-dev/gombit/issues/710))
+- `gombit db rollback` runs a down file with `-- atlas:txmode none` outside a transaction, and `PRAGMA foreign_keys = off` in a SQLite down file takes effect: rebuilding a table no longer deletes the rows that reference it with `ON DELETE CASCADE`. (`rollback-without-transaction`, cli, [#709](https://github.com/gombit-dev/gombit/issues/709))
+- The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`. (`atlas-with-pgx-dsns`, cli, [#706](https://github.com/gombit-dev/gombit/issues/706))
+- Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`. (`concurrent-migrate-on-an-empty-database`, cli, [#703](https://github.com/gombit-dev/gombit/issues/703))
 - The commands `gombit upgrade` and `gombit upgrade contract` print quote a path that a shell would split. (`upgrade-steps-quote-paths`, cli, [#714](https://github.com/gombit-dev/gombit/issues/714))
 
   With `--migrations "db migs"`, the steps read
