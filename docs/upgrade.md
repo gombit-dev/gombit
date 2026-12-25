@@ -410,7 +410,7 @@ Each check is the one the existing drift gates make, so it agrees with them
 | Artifact | Check | Regenerate |
 | --- | --- | --- |
 | `resources`: the generator-owned `*.gen.go` | rendered as `gombit generate --check` renders them, by a loader run inside the app's module, so with the framework version its `go.mod` requires | `gombit generate` |
-| `openapi`: the committed `openapi.json` | compared semantically with the running app's (`--url`); unchecked without it, since the app derives it; absent when not committed (`gombit dev` writes it). A committed document that is not JSON is stale | `gombit openapi generate` |
+| `openapi`: the committed `openapi.json` | compared semantically with the running app's (`--url`); unchecked without it, since the app derives it; absent when not committed (`gombit dev` writes it). A committed document that is not JSON is stale. A `--url` that returns anything but a valid OpenAPI 3.1 document is an error, as for `gombit openapi generate` | `gombit openapi generate` |
 | `client`: `frontend/src/api/generated` | regenerated as `gombit client generate` does, from the `--url` document or the committed one, and compared byte for byte (`gombit client check`'s comparison); unchecked without a document or without npx (openapi-typescript) | `gombit client generate` |
 
 - **`--write` regenerates what is stale** with that same generation and
