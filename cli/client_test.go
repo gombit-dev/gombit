@@ -46,6 +46,33 @@ func TestClientCheckURLFetchesLiveSpecInsteadOfSampleApp(t *testing.T) {
 	}
 }
 
+// TestClientCheckURLRefusesAnotherDocument: a body that is not an OpenAPI
+// document, such as a health endpoint's, is an error for the commands that take
+// --url, and --write leaves the committed document as it is (#717).
+func TestClientCheckURLRefusesAnotherDocument(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer srv.Close()
+	const committed = `{"openapi":"3.1.0","info":{"title":"app","version":"1.0.0"},"paths":{}}`
+	for _, command := range [][]string{{"client", "check"}, {"upgrade", "contract"}} {
+		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			if err := os.WriteFile("openapi.json", []byte(committed), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			err := ExecuteRoot(context.Background(), NewRoot(&stdout, &stderr), append(command, "--write", "--url", srv.URL))
+			if err == nil || !strings.Contains(err.Error(), "missing openapi 3.1 version") {
+				t.Errorf("error = %v; want the document refused", err)
+			}
+			if got, err := os.ReadFile("openapi.json"); err != nil || string(got) != committed {
+				t.Errorf("openapi.json = %s, %v; want it as it was", got, err)
+			}
+		})
+	}
+}
+
 func TestClientCheckDefaultsMatchGenerateNotExamplesClient(t *testing.T) {
 	stdout := new(bytes.Buffer)
 	stderr := new(bytes.Buffer)
