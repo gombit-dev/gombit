@@ -168,7 +168,7 @@ func CheckDeprecated(ctx context.Context, workDir string) (*DeprecatedReport, er
 		}
 		return a.Symbol < b.Symbol
 	})
-	unchecked, err := uncheckedDeprecated(cfg, root, pkgs)
+	unchecked, err := uncheckedDeprecated(cfg, s.root, pkgs)
 	if err != nil {
 		return nil, err
 	}

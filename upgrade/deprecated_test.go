@@ -539,12 +539,20 @@ func TestCheckDeprecatedUnchecked(t *testing.T) {
 		t.Errorf("Render:\n%s\nwant:\n%s", out.String(), want)
 	}
 
+	// The go command does not build a package that has other files next to one
+	// without a valid package clause, but only notices it (in its index) once
+	// the directory is a few seconds old.
+	for _, name := range []string{"template2.go", "template3.go"} {
+		if err := os.Remove(filepath.Join(app, "store", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("GOFLAGS", "-mod=mod -tags=integration")
 	report, err = upgrade.CheckDeprecated(context.Background(), app)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Uses) != 2 || report.Uses[0].Symbol != "db.Max" || report.Uses[1].Symbol != "db.Old" || len(report.Unchecked) != 4 {
+	if len(report.Uses) != 2 || report.Uses[0].Symbol != "db.Max" || report.Uses[1].Symbol != "db.Old" || len(report.Unchecked) != 3 {
 		t.Errorf("with the tag: %+v", report)
 	}
 }
