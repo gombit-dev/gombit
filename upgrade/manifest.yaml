@@ -2796,3 +2796,9 @@ releases:
           document`, fix what the error names: `gombit openapi generate` already
           refuses that document.
         refs: [717]
+
+      - id: new-prompt-answers-any-case
+        kind: informational
+        area: cli
+        summary: "`gombit new` accepts a prompt's answer in any case, as it does for the flags."
+        refs: [744]

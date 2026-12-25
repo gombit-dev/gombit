@@ -1589,3 +1589,28 @@ func TestGenerateReportsAnInterruption(t *testing.T) {
 		})
 	}
 }
+
+// TestGeneratePromptAnswersAreNormalizedLikeFlags is issue #744: Postgres is
+// accepted as a flag, and was refused as an answer, after every question.
+func TestGeneratePromptAnswersAreNormalizedLikeFlags(t *testing.T) {
+	scaffold := func(t *testing.T, opts Options) string {
+		t.Helper()
+		opts.WorkDir = t.TempDir()
+		opts.Stdout = new(bytes.Buffer)
+		opts.IsTTY = func() bool { return true }
+		if err := Generate(context.Background(), opts); err != nil {
+			t.Fatalf("Generate() error = %v", err)
+		}
+		return readFile(t, filepath.Join(opts.WorkDir, "demo", "gombit.yaml"))
+	}
+	prompted := scaffold(t, Options{Stdin: strings.NewReader("demo\n Postgres \nREDIS\nCookie\nMUI\n\n")})
+	flags := scaffold(t, Options{Name: "demo", Database: " Postgres ", Cache: "REDIS", Auth: "Cookie", UI: "MUI"})
+	if prompted != flags {
+		t.Errorf("gombit.yaml from the prompts:\n%s\nfrom the flags:\n%s", prompted, flags)
+	}
+	for _, want := range []string{"postgres", "redis", "cookie", "mui"} {
+		if !strings.Contains(prompted, want) {
+			t.Errorf("gombit.yaml has no %q:\n%s", want, prompted)
+		}
+	}
+}

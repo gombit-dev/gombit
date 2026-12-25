@@ -20,6 +20,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- `gombit new` accepts a prompt's answer in any case, as it does for the flags. (`new-prompt-answers-any-case`, cli, [#744](https://github.com/gombit-dev/gombit/issues/744))
+
 ## v0.11.0
 
 ### Manual: action required
