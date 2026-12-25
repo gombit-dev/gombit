@@ -526,12 +526,13 @@ Migrations run in the connection's current schema: `public`, unless the DSN or
 the role sets a `search_path`. With
 `postgres://.../app?search_path=tenant_1`, the tables of the migrations and both
 revision tables are in `tenant_1`, and each schema you migrate has its own
-history. Three limits:
+history. [`gombit db reset`](#reset) resets that schema. Two limits:
 
 - The schema has to exist: `CREATE SCHEMA tenant_1` first.
 - Atlas accepts one schema in the DSN's `search_path`, not a list, and only a
-  name that needs no quotes: lowercase letters, digits and `_`.
-- `gombit db reset` does not follow the `search_path`. It drops `public`.
+  name that needs no quotes: lowercase letters, digits and `_`. PostgreSQL
+  accepts the others and picks a schema, so `reset` refuses them before it drops
+  anything.
 
 ### Status
 
@@ -662,8 +663,19 @@ Driver wipe strategy:
 | Driver | Wipe |
 | --- | --- |
 | SQLite | `DROP` every non-`sqlite_*` table/view from `sqlite_master` (file is not deleted) |
-| PostgreSQL | Resets schema `public` only (`DROP SCHEMA public CASCADE` then recreate + grants). Non-`public` schemas are left untouched. |
+| PostgreSQL | Drops and recreates the [schema the migrations run in](#postgresql-schemas) (`public` without a `search_path`), with the owner and grants it had, and drops the schemas that your migrations created. Other schemas are left untouched. |
 | MySQL | Disable FK checks, drop every base table/view in the current database, re-enable checks |
+
+On PostgreSQL, a schema counts as created by your migrations when a migration
+that is applied has a `CREATE SCHEMA` for it. With `CREATE SCHEMA IF NOT EXISTS`
+the schema may be older than your app, so reset keeps it and prints a warning.
+If its tables then stop the migrations, drop it yourself and reset again. The
+default privileges set for the schema (`ALTER DEFAULT PRIVILEGES IN SCHEMA`) and
+the extensions installed in it are dropped with it.
+
+The role of the DSN needs to own the schema and to have `CREATE` on the
+database. The drop is one transaction, so without them it fails and nothing is
+lost.
 
 Reset refuses to run when `GOMBIT_ENV=production` unless `--force` is set.
 Seed alone is allowed in production; apps own seed idempotency.
