@@ -5,12 +5,14 @@ package migrations
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -234,6 +236,52 @@ func runSeedResetRoundTrip(t *testing.T, cfg config.DatabaseConfig, upSQL string
 	}
 	if count != 1 {
 		t.Fatalf("widgets count = %d, want 1 after re-seed", count)
+	}
+}
+
+// TestEnsureRevisionsTableConcurrently is issue #703: several gombit db migrate
+// start on an empty database, as when a deploy starts several replicas.
+func TestEnsureRevisionsTableConcurrently(t *testing.T) {
+	for driver, dsn := range map[config.DatabaseDriver]string{
+		config.DatabaseDriverPostgres: *postgresDSN,
+		config.DatabaseDriverMySQL:    *mysqlDSN,
+	} {
+		t.Run(string(driver), func(t *testing.T) {
+			if dsn == "" {
+				t.Skipf("set the DSN flag of %s to run its migration integration tests", driver)
+			}
+			cfg := config.DatabaseConfig{Driver: driver, DSN: dsn}
+			cleanupDriverDB(t, cfg)
+			t.Cleanup(func() { cleanupDriverDB(t, cfg) })
+			dbs := make([]*database.DB, 6)
+			for i := range dbs {
+				db, err := database.Open(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = db.Close() })
+				dbs[i] = db
+			}
+			for range 5 {
+				if err := dbs[0].Migrator().DropTable(&Revision{}); err != nil {
+					t.Fatal(err)
+				}
+				errs := make([]error, len(dbs))
+				start := make(chan struct{})
+				var wg sync.WaitGroup
+				for i, db := range dbs {
+					wg.Go(func() {
+						<-start
+						errs[i] = ensureRevisionsTable(db.DB)
+					})
+				}
+				close(start)
+				wg.Wait()
+				if err := errors.Join(errs...); err != nil {
+					t.Fatalf("ensureRevisionsTable() from %d connections: %v", len(dbs), err)
+				}
+			}
+		})
 	}
 }
 
