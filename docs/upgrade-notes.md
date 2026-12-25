@@ -20,6 +20,20 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+- **Breaking.** An optional `decimal` (`*types.Decimal`, or one with a default) accepts null in the create request, and the OpenAPI document and the TypeScript client say that it can be null; the request was refused. (`optional-decimal-nullable`, api, [#733](https://github.com/gombit-dev/gombit/issues/733))
+
+  Run `gombit upgrade contract --write`: `gombit generate --check`
+  reports the `dto.gen.go` of a resource with such a field as stale
+  until then.
+
+  In the TypeScript client the field is then `string | null`, in the
+  response too when the model's field is a pointer. Code of yours that
+  reads it as a `string` has to handle null, which the API already sent.
+
+### Informational
+
+- The form and list pages of `gombit make resource` are typed against the generated client, so a field renamed on the backend is a TypeScript error in them; pages that exist are unchanged. (`generated-pages-typed`, client, [#733](https://github.com/gombit-dev/gombit/issues/733))
+
 ## v0.11.0
 
 ### Manual: action required

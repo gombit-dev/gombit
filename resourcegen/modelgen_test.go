@@ -757,6 +757,8 @@ func TestGeneratedDefaultsKeepExplicitZero(t *testing.T) {
 		Count  int           `validate:"min=0;default=1"`
 		Active bool          `validate:"default=true"`
 		Price  types.Decimal `validate:"max=10"`
+		Cost   types.Decimal `validate:"default=1.50"`
+		Rebate *types.Decimal
 	}
 	res, err := buildModelResource(&Person{}, "personpkg")
 	if err != nil {
@@ -789,6 +791,8 @@ type Person struct {
 	Count  int
 	Active bool
 	Price  types.Decimal
+	Cost   types.Decimal
+	Rebate *types.Decimal
 }
 `)
 	writeFile(t, filepath.Join(pkgDir, "dto.gen.go"), dto)
@@ -855,6 +859,8 @@ func TestRun(t *testing.T) {
 	type created struct {
 		Count  int  `+"`json:\"count\"`"+`
 		Active bool `+"`json:\"active\"`"+`
+		Cost   types.Decimal `+"`json:\"cost\"`"+`
+		Rebate *types.Decimal `+"`json:\"rebate\"`"+`
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "create-person",
@@ -865,7 +871,7 @@ func TestRun(t *testing.T) {
 		if err := db.Create(&row).Error; err != nil {
 			return nil, err
 		}
-		return &struct{ Body created }{Body: created{Count: row.Count, Active: row.Active}}, nil
+		return &struct{ Body created }{Body: created{Count: row.Count, Active: row.Active, Cost: row.Cost, Rebate: row.Rebate}}, nil
 	})
 	post := func(raw string) (int, string, created) {
 		t.Helper()
@@ -881,11 +887,19 @@ func TestRun(t *testing.T) {
 		}
 		return rec.Code, rec.Body.String(), got
 	}
-	if code, body, got := post(`+"`{\"price\":\"1\"}`"+`); code != http.StatusOK || got.Count != 1 || got.Active != true {
+	if code, body, got := post(`+"`{\"price\":\"1\",\"rebate\":\"2\"}`"+`); code != http.StatusOK || got.Count != 1 || got.Active != true || got.Cost.String() != "1.5" {
 		t.Fatalf("omitted default over HTTP: status %d body %s parsed %+v", code, body, got)
 	}
-	if code, body, got := post(`+"`{\"count\":0,\"active\":false,\"price\":\"1\"}`"+`); code != http.StatusOK || got.Count != 0 || got.Active != false {
+	if code, body, got := post(`+"`{\"count\":0,\"active\":false,\"price\":\"1\",\"rebate\":\"2\"}`"+`); code != http.StatusOK || got.Count != 0 || got.Active != false {
 		t.Fatalf("explicit zero over HTTP: status %d body %s parsed %+v", code, body, got)
+	}
+	// The form sends null for a blank optional decimal: no value, or the
+	// default. A decimal with neither still needs a value.
+	if code, body, got := post(`+"`{\"price\":\"1\",\"cost\":null,\"rebate\":null}`"+`); code != http.StatusOK || got.Rebate != nil || got.Cost.String() != "1.5" {
+		t.Fatalf("null decimals over HTTP: status %d body %s parsed %+v", code, body, got)
+	}
+	if code, body, _ := post(`+"`{\"price\":null,\"rebate\":null}`"+`); code != http.StatusUnprocessableEntity {
+		t.Fatalf("null for a decimal that takes none: status %d body %s", code, body)
 	}
 
 	over := personCreateBody{Price: types.MustDecimal("999")}
