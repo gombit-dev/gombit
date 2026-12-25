@@ -520,6 +520,12 @@ it and does not run it again. `rollback`, `reset`, `makemigrations`, `plan`,
 `repair` and `verify` refuse such a directory too, `lint` and `check` report the
 files, and `status` warns about them.
 
+A migration directory that does not exist is an error for `migrate`, `status`,
+`rollback`, `reset`, `hash`, `lint`, `repair`, `verify` and `check`, so that a
+typo in `--dir` or the wrong working directory does not look like a database
+that is up to date. An empty one is fine. `makemigrations` creates it, and `plan`
+shows what that would write.
+
 #### PostgreSQL schemas
 
 Migrations run in the connection's current schema: `public`, unless the DSN or

@@ -12,6 +12,11 @@ version.
 
 ### Fixed
 
+- A migration directory that does not exist is an error that names it. With a
+  typo in `--dir`, or from the wrong working directory, `gombit db migrate`
+  printed `No pending migrations.` and exited 0, and `gombit db verify --strict`
+  and `gombit db lint` passed. See the upgrade notes
+  ([#705](https://github.com/gombit-dev/gombit/issues/705)).
 - Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL
   database, as when a deploy starts two replicas that both migrate. All but one
   failed to create `framework_migrations`, with `duplicate key value violates

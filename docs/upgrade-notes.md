@@ -20,6 +20,20 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+- **Breaking.** The `gombit db` commands fail when the migration directory does not exist, instead of treating it as an empty one. (`missing-migration-directory`, cli, [#705](https://github.com/gombit-dev/gombit/issues/705))
+
+  `migrate`, `rollback`, `reset`, `lint`, `repair`, `verify` and `check`
+  used to pass. If a deploy or a CI job now fails with `the migration
+  directory ... does not exist`, it did not apply or check anything
+  before: correct its `--dir` or its working directory, or copy
+  `database/migrations` into the image it runs in. An app that has no
+  migration yet needs the directory in the repository, for example with
+  a `.gitkeep` file in it. `makemigrations` still creates it.
+
+  Code that calls `migrations.ListMigrationFiles` or
+  `migrations.ListMigrationFilesWithSkipped` gets an error that wraps
+  `os.ErrNotExist`, where it got an empty list.
+
 ### Informational
 
 - Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`. (`concurrent-migrate-on-an-empty-database`, cli, [#703](https://github.com/gombit-dev/gombit/issues/703))
