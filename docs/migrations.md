@@ -696,7 +696,7 @@ Driver wipe strategy:
 | --- | --- |
 | SQLite | `DROP` every non-`sqlite_*` table/view from `sqlite_master` (file is not deleted) |
 | PostgreSQL | Drops and recreates the [schema the migrations run in](#postgresql-schemas) (`public` without a `search_path`), with the owner and grants it had, and drops the schemas that your migrations created. Other schemas are left untouched. |
-| MySQL | Disable FK checks, drop every base table/view in the current database, re-enable checks |
+| MySQL | Disable FK checks, drop every event, stored function, procedure, base table and view in the current database, re-enable checks |
 
 On PostgreSQL, a schema counts as created by your migrations when a migration
 that is applied has a `CREATE SCHEMA` for it. With `CREATE SCHEMA IF NOT EXISTS`

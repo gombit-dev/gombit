@@ -2797,6 +2797,12 @@ releases:
           refuses that document.
         refs: [717]
 
+      - id: reset-mysql-routines
+        kind: informational
+        area: cli
+        summary: "On MySQL, `gombit db reset` also drops the stored functions, procedures and events of the database; they stayed."
+        refs: [710]
+
       - id: rollback-without-transaction
         kind: informational
         area: cli

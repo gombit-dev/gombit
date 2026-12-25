@@ -19,7 +19,7 @@ type ResetOptions struct {
 	Environment config.Environment
 }
 
-// DropSchema removes all user tables and views from the configured database.
+// DropSchema removes what migrations create from the configured database.
 //
 // Driver wipe strategy:
 //   - SQLite: DROP every non-sqlite_* table/view from sqlite_master
@@ -27,7 +27,8 @@ type ResetOptions struct {
 //     current schema (public, unless a search_path says otherwise), keeping its
 //     owner and grants; DROP SCHEMA CASCADE of the schemas that the applied
 //     migrations in opts.MigrationDir created
-//   - MySQL: disable FK checks, DROP every base table and view, re-enable checks
+//   - MySQL: disable FK checks, DROP every event, stored function, procedure,
+//     base table and view, re-enable checks
 //
 // The SQLite database file is not deleted so in-memory and shared-cache DSNs work.
 func DropSchema(ctx context.Context, opts ApplyOptions) error {
@@ -159,22 +160,30 @@ func dropMySQLSchema(db *database.DB) error {
 		Name string
 		Type string
 	}
-	var objects []object
-	if err := db.Raw(`
-SELECT table_name AS name, table_type AS type
+	// The tables come last: an event may write to them until it is gone, and a
+	// role that may not drop a routine then finds out with its data in place.
+	for _, list := range []string{`
+SELECT event_name AS name, 'EVENT' AS type
+FROM information_schema.events
+WHERE event_schema = ?
+ORDER BY event_name`, `
+SELECT routine_name AS name, routine_type AS type
+FROM information_schema.routines
+WHERE routine_schema = ? AND routine_type IN ('FUNCTION', 'PROCEDURE')
+ORDER BY routine_type, routine_name`, `
+SELECT table_name AS name, IF(table_type = 'VIEW', 'VIEW', 'TABLE') AS type
 FROM information_schema.tables
 WHERE table_schema = ?
-ORDER BY table_type DESC, table_name`, dbName).Scan(&objects).Error; err != nil {
-		return fmt.Errorf("migrations: list mysql objects: %w", err)
-	}
-	for _, obj := range objects {
-		kind := "TABLE"
-		if strings.EqualFold(obj.Type, "VIEW") {
-			kind = "VIEW"
+ORDER BY table_type DESC, table_name`} {
+		var objects []object
+		if err := db.Raw(list, dbName).Scan(&objects).Error; err != nil {
+			return fmt.Errorf("migrations: list mysql objects: %w", err)
 		}
-		stmt := fmt.Sprintf("DROP %s IF EXISTS `%s`", kind, strings.ReplaceAll(obj.Name, "`", "``"))
-		if err := db.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("migrations: drop mysql %s %s: %w", kind, obj.Name, err)
+		for _, obj := range objects {
+			stmt := fmt.Sprintf("DROP %s IF EXISTS `%s`", obj.Type, strings.ReplaceAll(obj.Name, "`", "``"))
+			if err := db.Exec(stmt).Error; err != nil {
+				return fmt.Errorf("migrations: drop mysql %s %s: %w", obj.Type, obj.Name, err)
+			}
 		}
 	}
 

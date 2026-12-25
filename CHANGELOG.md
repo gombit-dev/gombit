@@ -12,6 +12,10 @@ version.
 
 ### Fixed
 
+- On MySQL, `gombit db reset` also drops the stored functions, procedures and
+  events of the database. They stayed, so migrating again failed with
+  `already exists` when a migration creates one
+  ([#710](https://github.com/gombit-dev/gombit/issues/710)).
 - `gombit db rollback` can undo a migration that does not run in a transaction,
   or that rebuilds a SQLite table. A down file with `-- atlas:txmode none` above
   its first statement now runs outside a transaction, so
