@@ -167,6 +167,7 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 	if err := correctAtlasTotals(db.DB, nil); err != nil {
 		return err
 	}
+	_, _ = io.WriteString(opts.Stderr, uncheckedByAtlas(opts.Database))
 	hints := newHintWriter(opts.Stderr)
 	err = opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, args, opts.Stdout, hints)
 	hints.Flush()

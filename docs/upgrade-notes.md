@@ -20,6 +20,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`. (`atlas-with-pgx-dsns`, cli, [#706](https://github.com/gombit-dev/gombit/issues/706))
+
 - **Breaking.** The `gombit db` commands fail when the migration directory does not exist, instead of treating it as an empty one. (`missing-migration-directory`, cli, [#705](https://github.com/gombit-dev/gombit/issues/705))
 
   `migrate`, `rollback`, `reset`, `lint`, `repair`, `verify` and `check`

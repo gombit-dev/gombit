@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"text/tabwriter"
 	"time"
@@ -104,6 +105,7 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		fileURL(migrationDir),
 	}
 	args = withAtlasRevisionsSchema(schema, args)
+	_, _ = io.WriteString(opts.Stderr, uncheckedByAtlas(opts.Database))
 	hints := newHintWriter(opts.Stderr)
 	runErr := opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, args, opts.Stdout, hints)
 	hints.Flush()

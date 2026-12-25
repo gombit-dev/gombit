@@ -85,12 +85,16 @@ func Reset(ctx context.Context, opts ResetOptions) error {
 	}
 
 	applyOpts := withApplyDefaults(opts.ApplyOptions)
-	// Migrate refuses such a directory too, but by then the data is gone.
+	// Migrate refuses such a directory too, and a DSN that Atlas cannot use, but
+	// by then the data is gone.
 	migrationDir, err := resolveMigrationDir(applyOpts)
 	if err != nil {
 		return err
 	}
 	if _, err := ListMigrationFiles(migrationDir); err != nil {
+		return err
+	}
+	if _, err := AtlasURL(applyOpts.Database); err != nil {
 		return err
 	}
 	if err := DropSchema(ctx, applyOpts); err != nil {
