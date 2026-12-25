@@ -58,7 +58,7 @@ func adminSPAHandler(fsys fs.FS, apiPrefix string, csp []string) gin.HandlerFunc
 			return
 		}
 		if fs.ValidPath(rel) {
-			if serveEmbeddedFile(c, fsys, rel, csp) {
+			if serveEmbeddedFile(c, fsys, rel, csp, "") {
 				return
 			}
 		}
@@ -80,18 +80,13 @@ func serveAdminRuntimeConfig(c *gin.Context, apiPrefix string) {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
-	writeBytes(c, "application/json; charset=utf-8", body)
+	writeBytes(c, http.StatusOK, "application/json; charset=utf-8", body)
 }
 
 func serveAdminIndexHTML(c *gin.Context, fsys fs.FS, apiPrefix string, csp []string) {
-	data, err := fs.ReadFile(fsys, "index.html")
-	if err != nil {
+	if !serveHTMLDocument(c, fsys, "index.html", apiPrefix, csp, http.StatusOK) {
 		abortNotFound(c)
-		return
 	}
-	data = injectAPIPrefixHTML(data, apiPrefix)
-	applyBrowserSecurityHeaders(c, csp)
-	writeBytes(c, "text/html; charset=utf-8", data)
 }
 
 func injectAPIPrefixHTML(data []byte, apiPrefix string) []byte {
@@ -99,12 +94,14 @@ func injectAPIPrefixHTML(data []byte, apiPrefix string) []byte {
 	return bytes.ReplaceAll(data, []byte(apiPrefixPlaceholder), []byte(escaped))
 }
 
-func writeBytes(c *gin.Context, contentType string, data []byte) {
+func writeBytes(c *gin.Context, status int, contentType string, data []byte) {
 	c.Header("Content-Type", contentType)
 	c.Header("Content-Length", strconv.Itoa(len(data)))
 	if c.Request.Method == http.MethodHead {
-		c.Status(http.StatusOK)
+		c.Status(status)
+		// Written now, or Gin adds its own body to a 404 nothing was written for.
+		c.Writer.WriteHeaderNow()
 		return
 	}
-	c.Data(http.StatusOK, contentType, data)
+	c.Data(status, contentType, data)
 }

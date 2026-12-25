@@ -1,6 +1,6 @@
-# Application Lifecycle
+# Application lifecycle
 
-The `framework` package owns the application lifecycle introduced in M1-2.
+The `framework` package owns the application lifecycle.
 Applications construct an `App`, register optional hooks, and run it through
 `framework.Run`.
 

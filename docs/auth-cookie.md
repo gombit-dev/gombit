@@ -1,7 +1,7 @@
-# Cookie/session auth + CSRF (`--auth cookie`)
+# Cookie sessions and CSRF (`--auth cookie`)
 
-[M5-3] adds HttpOnly cookie session auth as a first-class alternative to the
-[Bearer JWT default](auth.md) (C3 / D3). Select it with `gombit new --auth
+HttpOnly cookie session auth is a first-class alternative to the
+[Bearer JWT default](auth.md). Select it with `gombit new --auth
 cookie`; Bearer JWT (`--auth jwt`) stays the default. The two modes are
 mutually exclusive per app — `framework.New` mounts one route shape or the
 other from `Config.Auth.EffectiveMode()`, never both.
@@ -65,7 +65,9 @@ app — including feature routes added later via `app.Router()` — not just
 [`framework/app.go`](../framework/app.go)'s `runtimeMiddlewareStack`.
 
 - **Safe methods** (`GET`, `HEAD`, `OPTIONS`): the middleware ensures a
-  signed `gombit_csrf` cookie exists, minting one if missing. It never
+  signed `gombit_csrf` cookie exists, minting one if missing (the embedded
+  frontend's static files are the exception: they set no cookie, so a CDN can
+  store them). It never
   rejects a safe request.
 - **Unsafe methods** (`POST`, `PUT`, `PATCH`, `DELETE`): the request must
   carry a `gombit_csrf` cookie **and** an identical `X-CSRF-Token` header,

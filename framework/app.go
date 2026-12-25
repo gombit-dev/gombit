@@ -96,6 +96,9 @@ type App struct {
 	shutdownDrainDelay time.Duration
 	drainDelaySet      bool // WithShutdownDrainDelay set it: zero is a delay too
 	embeddedFrontend   fs.FS
+	spaFallback        []string // WithSPAFallback's paths; every path when it was not used
+	spaFallbackSet     bool
+	immutableAssets    []string
 	csrfExemptPaths    []string
 	rawBodyPaths       []string
 	authMailer         auth.Mailer
@@ -278,7 +281,17 @@ func New(options ...Option) (_ *App, err error) {
 		}
 	}
 	if app.embeddedFrontend != nil {
-		mountEmbeddedFrontend(app.router, app.embeddedFrontend, app.cfg.API.Prefix, app.spaStorageOrigins()...)
+		fallback := app.spaFallback
+		if !app.spaFallbackSet {
+			fallback = []string{"/"}
+		}
+		mountEmbeddedFrontend(app.router, embeddedFrontend{
+			fsys:            app.embeddedFrontend,
+			apiPrefix:       app.cfg.API.Prefix,
+			csp:             spaCSP(app.spaStorageOrigins()),
+			spaFallback:     fallback,
+			immutableAssets: app.immutableAssets,
+		})
 	}
 
 	// A /readyz datastore probe exists only when a database is attached

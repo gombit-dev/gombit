@@ -1,4 +1,4 @@
-# Contract (Huma DTOs + envelope)
+# API contract and response envelope
 
 Gombit's public API contract conventions: Huma-typed handlers over Gin, D10
 success/error envelopes, validation tags → structured `fields`, and draft §41

@@ -2796,3 +2796,21 @@ releases:
           document`, fix what the error names: `gombit openapi generate` already
           refuses that document.
         refs: [717]
+
+      - id: embedded-frontend-directory-index
+        kind: manual
+        area: behavior
+        summary: "An app that embeds its frontend serves `about/index.html` at `/about`, where it served the root `index.html`; check it if the build has an `index.html` in a subdirectory."
+        details: |
+          `gombit build --embed` copies `frontend/dist` into the binary. A plain
+          Vite build has one `index.html`, at its root, and nothing changes. If
+          yours has others (from `frontend/public`, or a multi-page build),
+          their directories' paths now serve them. Where the client's router
+          owns such a path, move or remove the file.
+        refs: [858]
+
+      - id: embedded-frontend-fallback-and-caching
+        kind: informational
+        area: behavior
+        summary: "`framework.WithSPAFallback` answers unknown frontend paths with a 404, and `framework.WithImmutableAssets` lets caches keep hashed files. Static files no longer set the CSRF cookie."
+        refs: [858]

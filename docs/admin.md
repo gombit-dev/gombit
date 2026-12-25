@@ -1,4 +1,4 @@
-# Admin (ADMIN-1 through ADMIN-3)
+# Admin
 
 Gombit's Django-style admin is a **runtime generic admin** over an explicit
 model registry, a Huma introspection + data-plane API, and a

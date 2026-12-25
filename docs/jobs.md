@@ -1,11 +1,5 @@
 # Background jobs
 
-> **Status:** the job contract (JOBS-1), queue drivers (JOBS-2), the worker
-> (JOBS-3), retries, backoff, and timeouts (JOBS-4), delayed jobs (JOBS-5),
-> failed jobs (JOBS-6), duplicate handling (JOBS-7), and observability
-> (JOBS-8). A test queue lands in the rest of the
-> [JOBS-0 epic](https://github.com/gombit-dev/gombit/issues/278).
-
 A job is work that should not run inside an HTTP request: sending an email,
 resizing an image, delivering a webhook. Application code defines a job as a
 struct, registers a handler for it, and dispatches it. It never imports a

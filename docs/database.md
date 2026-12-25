@@ -1,7 +1,7 @@
 # Database
 
-M1-4 introduces the runtime database boundary. Gombit opens GORM directly and
-keeps `*gorm.DB` reachable; it does not define a second ORM interface.
+Gombit opens GORM directly over SQLite, PostgreSQL or MySQL and keeps
+`*gorm.DB` reachable; it does not define a second ORM interface.
 
 Migration generation is tracked separately in
 [`docs/migrations.md`](migrations.md) and
