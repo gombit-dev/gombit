@@ -20,6 +20,15 @@ version.
   grants it had, where it used to let every role create tables in `public`. A
   `search_path` that Atlas cannot use, such as a list, is refused before anything
   is dropped. See the upgrade notes ([#702](https://github.com/gombit-dev/gombit/issues/702)).
+- A job on its last attempt is no longer filed as failed when Redis was away for
+  a moment as it finished, or when it outlived the worker's shutdown. The worker
+  now repeats a failing ack, release or move to the failed jobs for up to 30
+  seconds, and a stopping worker hands back a last attempt that ignores the
+  cancellation, so it runs again. Both were moved to the failed jobs as
+  `attempts exhausted` when their lease expired, even if the job had succeeded.
+  A worker that is killed still counts as a failed attempt, and the message now
+  says that the job may have finished
+  ([#701](https://github.com/gombit-dev/gombit/issues/701)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,

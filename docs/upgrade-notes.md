@@ -37,6 +37,17 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   - If a reset failed because a schema of your migrations already
     exists, drop that schema once and reset again.
 
+- A job on its last attempt is no longer filed as failed because its ack was lost, or because it outlived the worker's shutdown. (`jobs-unsettled-last-attempt`, behavior, [#701](https://github.com/gombit-dev/gombit/issues/701))
+
+  The worker repeats a failing ack, release or move to the failed jobs
+  for up to 30 seconds, and the job keeps its concurrency slot
+  meanwhile. A last attempt that ignores the cancellation at shutdown
+  runs again.
+
+  A failed job from before the upgrade with the error "previous worker
+  did not settle the job before its lease expired" may have succeeded:
+  check that before you run `gombit jobs retry` on it.
+
 ## v0.11.0
 
 ### Manual: action required
