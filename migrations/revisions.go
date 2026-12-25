@@ -13,6 +13,7 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 )
 
 const revisionsTable = "framework_migrations"
@@ -97,9 +98,23 @@ func (e *UnrecognizedFilesError) Error() string {
 		"move a down migration to %s/<version>_<name>.down.sql; then run gombit db hash", strings.Join(quoted, ", "), downSubdir)
 }
 
+// missingDirError is a migration directory that does not exist. It is not an
+// empty one, or a typo in --dir would look like a database that is up to date.
+type missingDirError struct {
+	dir string
+	err error
+}
+
+func (e *missingDirError) Error() string {
+	return fmt.Sprintf("migrations: the migration directory %s does not exist: check --dir, and that you are in the root of the app", e.dir)
+}
+
+func (e *missingDirError) Unwrap() error { return e.err }
+
 // ListMigrationFiles lists Atlas up migrations in dir, with optional down paths.
 // Companion downs live under downs/ and are not listed as up files. It returns
-// an *UnrecognizedFilesError when dir has a *.sql file it cannot list.
+// an *UnrecognizedFilesError when dir has a *.sql file it cannot list, and an
+// error that wraps os.ErrNotExist when there is no dir.
 func ListMigrationFiles(dir string) ([]MigrationFile, error) {
 	files, unrecognized, err := ListMigrationFilesWithSkipped(dir)
 	if err != nil {
@@ -119,7 +134,7 @@ func ListMigrationFilesWithSkipped(dir string) ([]MigrationFile, []string, error
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil, nil
+			return nil, nil, &missingDirError{dir: dir, err: err}
 		}
 		return nil, nil, fmt.Errorf("migrations: read dir: %w", err)
 	}
@@ -171,6 +186,14 @@ func ListMigrationFilesWithSkipped(dir string) ([]MigrationFile, []string, error
 func ensureRevisionsTable(db *gorm.DB) error {
 	if db == nil {
 		return errors.New("migrations: nil db")
+	}
+	// Two runs that find an empty database both create the table, and all but one
+	// fail, with an error that depends on the driver. The table is there by then,
+	// so the second try has nothing to create. It is the one to tell of any other
+	// error, and to log it.
+	quiet := db.Session(&gorm.Session{Logger: logger.Discard})
+	if quiet.AutoMigrate(&Revision{}) == nil {
+		return nil
 	}
 	if err := db.AutoMigrate(&Revision{}); err != nil {
 		return fmt.Errorf("migrations: ensure %s: %w", revisionsTable, err)

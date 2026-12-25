@@ -26,6 +26,9 @@ type ApplyOptions struct {
 	runner commandRunner
 	openDB func(config.DatabaseConfig) (*database.DB, error)
 	now    func() time.Time
+	// afterDrop: Reset has just emptied the schema, so no migration ran in it,
+	// whatever a revisions table elsewhere says.
+	afterDrop bool
 }
 
 func withApplyDefaults(opts ApplyOptions) ApplyOptions {
@@ -106,6 +109,12 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 	if err != nil {
 		return err
 	}
+	// Before the database: that would create framework_migrations, and a SQLite
+	// file, for a directory that is not there.
+	files, err := ListMigrationFiles(migrationDir)
+	if err != nil {
+		return err
+	}
 	atlasURL, err := AtlasURL(opts.Database)
 	if err != nil {
 		return err
@@ -118,11 +127,6 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 	defer func() { _ = db.Close() }()
 
 	if err := ensureRevisionsTable(db.DB); err != nil {
-		return err
-	}
-
-	files, err := ListMigrationFiles(migrationDir)
-	if err != nil {
 		return err
 	}
 
@@ -139,8 +143,10 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := misplacedAtlasRevisions(db.DB, schema, pending); err != nil {
-		return err
+	if !opts.afterDrop {
+		if err := misplacedAtlasRevisions(db.DB, schema, pending); err != nil {
+			return err
+		}
 	}
 
 	absWorkDir, err := filepath.Abs(opts.WorkDir)
