@@ -12,6 +12,13 @@ version.
 
 ### Fixed
 
+- The code `gombit generate` writes for decimals, clocks, durations and UUIDs
+  no longer depends on the name it imports their package under. In a package
+  named `types`, or next to a field from an app's own `types` package, a
+  decimal's `min=` and `max=` were not checked (a create answered 500, not
+  422), and a default did not build. An app's own `types.Date`, `types.TimeOfDay`
+  or `types.Duration` is no longer documented as Gombit's
+  ([#726](https://github.com/gombit-dev/gombit/issues/726)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,

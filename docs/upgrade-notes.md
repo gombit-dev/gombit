@@ -20,6 +20,16 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+- The generated create request checks a decimal's `min=` and `max=`, and has the right defaults and formats, also when Gombit's `types` package is imported under another name. (`generated-code-import-alias`, scaffold, [#726](https://github.com/gombit-dev/gombit/issues/726))
+
+  Only for a resource whose `dto.gen.go` imports
+  `github.com/gombit-dev/gombit/types` as `types1`, or that has a field
+  of an app's own `types.Date`, `types.TimeOfDay` or `types.Duration`, or
+  of a UUID type whose import path does not end in `uuid`, such as
+  `github.com/gofrs/uuid/v5` (it gets `format: uuid`): run `gombit generate`, then regenerate the OpenAPI document and the
+  TypeScript client. A create with a decimal out of its bounds then
+  answers 422; it was a 500 from the database's check.
+
 ## v0.11.0
 
 ### Manual: action required
