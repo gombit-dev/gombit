@@ -10,16 +10,6 @@ version.
 
 ## [Unreleased]
 
-
-### Changed
-
-- The admin refuses to create a resource whose string primary key it cannot
-  address: a key containing `/`, or one that is `.` or `..`, answers a 422
-  on the key field instead of storing a row that could be listed but never
-  opened, edited or deleted. The key a field default or a model hook writes
-  is judged too, and a refused create is rolled back
-  ([#695](https://github.com/gombit-dev/gombit/issues/695)).
-
 ### Fixed
 
 - `gombit db rollback` can undo a migration that does not run in a transaction,
@@ -31,6 +21,40 @@ version.
   the references have `ON DELETE CASCADE`, deleted the rows of those tables while
   the rollback succeeded
   ([#709](https://github.com/gombit-dev/gombit/issues/709)).
+
+## [0.11.0] — 2026-12-24
+
+### Changed
+
+- The admin refuses to create a resource whose string primary key it cannot
+  address: a key containing `/`, or one that is `.` or `..`, answers a 422
+  on the key field instead of storing a row that could be listed but never
+  opened, edited or deleted. The key a field default or a model hook writes
+  is judged too, and a refused create is rolled back
+  ([#695](https://github.com/gombit-dev/gombit/issues/695)).
+- The framework requires newer dependencies; Go's minimal version selection
+  moves an app's build to them with the framework upgrade:
+  `github.com/coreos/go-oidc/v3` v3.22.0 and `github.com/go-jose/go-jose/v4`
+  v4.1.8 (the `auth/oidc` provider), which fix security issues in go-jose and
+  refuse RSA keys larger than 4096 bits, also in a provider's key set (see the
+  upgrade notes); the AWS SDK for Go v2 (the S3 storage driver) at
+  `github.com/aws/aws-sdk-go-v2` v1.51.1, `/config` v1.33.30, `/credentials`
+  v1.21.11 and `github.com/aws/smithy-go` v1.31.2;
+  `github.com/pb33f/libopenapi` v0.45.5, which changes its Go API; and
+  `golang.org/x/mod` v0.44.0, `golang.org/x/sys` v0.51.0, `golang.org/x/term`
+  v0.49.0 and `golang.org/x/tools` v0.53.0
+  ([#785](https://github.com/gombit-dev/gombit/pull/785),
+  [#786](https://github.com/gombit-dev/gombit/pull/786),
+  [#787](https://github.com/gombit-dev/gombit/pull/787),
+  [#788](https://github.com/gombit-dev/gombit/pull/788),
+  [#789](https://github.com/gombit-dev/gombit/pull/789),
+  [#805](https://github.com/gombit-dev/gombit/pull/805),
+  [#807](https://github.com/gombit-dev/gombit/pull/807),
+  [#808](https://github.com/gombit-dev/gombit/pull/808),
+  [#809](https://github.com/gombit-dev/gombit/pull/809)).
+
+### Fixed
+
 - On PostgreSQL, a list filter with a number that its `int16`, `int32` or
   smaller column has no room for, such as `?qty=40000`, gives an empty list, as
   on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,
@@ -2947,7 +2971,8 @@ First tagged release. Milestones M0–M5 plus ADMIN-1 through ADMIN-3.
   multi-tenancy, i18n — are **not** included. See
   [the build plan](docs/GOMBIT_BUILD_PLAN.md).
 
-[Unreleased]: https://github.com/gombit-dev/gombit/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/gombit-dev/gombit/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/gombit-dev/gombit/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/gombit-dev/gombit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/gombit-dev/gombit/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/gombit-dev/gombit/compare/v0.8.0...v0.9.0
