@@ -16,6 +16,30 @@ application module.
 go run ./cmd/gombit --help
 ```
 
+## Interrupting a command
+
+A command that SIGINT, SIGTERM or SIGHUP stops before it has finished prints
+that it was interrupted and exits with 128 plus the signal's number: 130 for
+SIGINT (Ctrl+C), 143 for SIGTERM, 129 for SIGHUP. So
+`gombit build --embed && ./deploy.sh` does not deploy after a canceled build.
+`gombit dev` and `gombit worker` run until a signal stops them, and exit 0 then.
+
+The programs a command runs, such as npm, Atlas and the go command, are stopped
+with everything they started. They get a few seconds to stop before they are
+killed. They run without the terminal, so git or ssh cannot ask for a password:
+a private dependency needs credentials that work without a prompt, such as an SSH
+agent, a git credential helper or a token in `.npmrc`.
+
+In an app, `cmd/gombit/main.go` takes the signals from `cli.SignalContext` and
+the exit status from `cli.ExitCode`. An app-owned command gets the canceled
+context in `cmd.Context()`. Return its error when the work was not finished, and
+`nil` from a command that runs until it is stopped.
+
+SIGHUP cancels that context too. A command that catches SIGHUP itself, to reload
+for example, takes the context it runs with from the signals that should stop
+it: `signal.NotifyContext(context.WithoutCancel(cmd.Context()), os.Interrupt,
+syscall.SIGTERM)`.
+
 ## Command families
 
 | Family | Role | Milestone |
@@ -180,7 +204,8 @@ explicitly (no reflection), and `framework.Run`. The placeholder embed has
 no `index.html`, so `go run ./cmd/server` after `gombit new` does not
 install SPA fallback. See [build.md](build.md) for `gombit build --embed`.
 `cmd/gombit/main.go` calls `cli.NewRoot`, `product.RegisterCommands(root)`,
-and `cli.ExecuteRoot`. Public product routes are Huma-typed under `/api/v1`.
+and `cli.ExecuteRoot` (see [Interrupting a command](#interrupting-a-command)
+for its signals and exit status). Public product routes are Huma-typed under `/api/v1`.
 There is no generated `service.go` or `repo.go` until
 `gombit make resource --service` / `--repo`.
 
@@ -209,7 +234,8 @@ One command starts:
 
 1. The Go API with reload when `air` or `watchexec` is on `PATH`. If neither
    is installed, Gombit runs `go run ./cmd/server` and prints a hint.
-2. The Vite frontend with HMR (`pnpm` when available, otherwise `npm`). Vite
+2. The Vite frontend with HMR (`pnpm` when `frontend/pnpm-lock.yaml` exists,
+   otherwise `npm`; `pnpm` only if `npm` is absent). Vite
    proxies `/api`, `/openapi.json`, `/docs`, and `/admin` to the Go origin.
    Prefixes that do not start with `/api` get an extra proxy entry from the live
    `GOMBIT_API_PREFIX`.
@@ -258,6 +284,16 @@ value came from. An address that
 cannot be listened on is refused before anything starts, named by where it was
 read: `--http` when the flag is set, `GOMBIT_HTTP_ADDR` when configuration
 supplied it.
+
+An address another program already listens on is refused as well, before
+anything starts: stop that program, or choose another address. If another
+server takes the address later, for example while `air` rebuilds the backend,
+`gombit dev` prints a warning and does not regenerate the TypeScript client from
+it. It knows its own backend by an id that it passes in `GOMBIT_DEV_INSTANCE`
+and that the app returns in the `Gombit-Dev-Instance` header of
+`/openapi.json`. An app on a framework release without this id sends none, and
+its document is used as it is.
+
 `--http` and the Vite proxy
 origin are written into the child environment
 (`GOMBIT_HTTP_ADDR`, `GOMBIT_DEV_BACKEND`, `GOMBIT_API_PREFIX`,
@@ -297,12 +333,15 @@ is an error — it does not silently switch production to a single binary.
 production build:
 
 1. Require `frontend/package.json` (same class of error as `gombit dev`).
-2. Vite production build in `frontend/` (`pnpm` when available or when
-   `frontend/pnpm-lock.yaml` exists, otherwise `npm run build`).
+2. Vite production build in `frontend/` (`pnpm` when
+   `frontend/pnpm-lock.yaml` exists, otherwise `npm`; `pnpm` only if `npm`
+   is absent).
 3. Copy `frontend/dist` → `internal/web/static` (replace previous assets;
    do not delete `internal/web/embed.go`). Fail if `frontend/dist/index.html`
    is missing after the Vite build.
-4. `go build ./cmd/server` to `--out` (default `bin/server`).
+4. `go build ./cmd/server` to `--out` (default `bin/server`, or
+   `bin/server.exe` when the build target is Windows — the suffix comes from
+   `go env GOEXE`).
 
 The compiled binary serves Huma `/api/*`, `/openapi.json`, `/docs`,
 `/livez`, `/readyz`, `/metrics`, real files from the embed FS, and
@@ -315,7 +354,7 @@ The compiled binary serves Huma `/api/*`, `/openapi.json`, `/docs`,
 | Flag | Default | Role |
 | --- | --- | --- |
 | `--embed` | off (required to run this command; split deploy stays the default) | Opt in to collectstatic + `go:embed` |
-| `--out` | `bin/server` | Output binary path |
+| `--out` | `bin/server` (`bin/server.exe` when the build target is Windows) | Output binary path, taken literally like `go build -o`; only the default gains the target's executable suffix |
 | `--dry-run` | | Print the plan without writing or compiling |
 
 `frontend/package.json` is required. `--dry-run` writes nothing.
@@ -375,12 +414,28 @@ a Huma `enum` on the create body. The form and the admin show the label.
 
 Route registration is appended in `cmd/server/main.go` via `go/ast` +
 `go/parser` + `go/format` (never regex), next to `product.Register(app)`.
-`internal/platform` AutoMigrate is updated the same way. Re-running does not
-duplicate the `Register` call. A second resource whose plural HTTP path
+`internal/platform` AutoMigrate is updated the same way. Both files are yours
+to edit: comments stay where they are, and the call is passed the app under
+the name it has there. With several `AutoMigrate` calls, the model goes to the
+one `func AutoMigrate` always makes, not to one inside an `if`. When the generator finds neither a registration nor a
+`framework.Run` call with the app in a variable, or when `AutoMigrate` is
+passed a slice (`models()...`), it writes nothing and says what to add
+yourself. Re-running does not duplicate the `Register` call. A second resource whose plural HTTP path
 collides with an existing feature-package (`Bus` and `Buse` both become
 `/buses`) is refused. `Product` is reserved: every `gombit new` app already
 owns `internal/product` and the `/products` SPA routes (same as
-`make command --package product`). The module path is read from `go.mod` with trailing
+`make command --package product`). A name whose table the framework owns is
+refused too: `User`, `Group`, `Permission` and `RefreshToken` (auth's
+`users`, `groups`, `permissions`, `refresh_tokens`), and any resource or
+`many_to_many` field that maps to another of the framework's tables (auth's
+join tables, `storage_claims`, the migration bookkeeping). For data about a
+user, give the resource its own name (`Profile`, `Member`). A name whose
+package `cmd/server/main.go` or `internal/platform/database.go` cannot import
+is refused before anything is written: one the file already imports (`Log`,
+`Context`, `Auth`), one a local variable hides (`App`, `Db`), or a predeclared
+Go identifier (`Error`, `Copy`). An import the file already has is kept, under its alias if it has
+one. `make command --package` is held to the same rule in
+`cmd/gombit/main.go`. The module path is read from `go.mod` with trailing
 `//` comments stripped, so `module example.com/demo // app` does not leak
 into generated imports.
 
@@ -416,6 +471,16 @@ The type is any generated kind in [fields.md](fields.md): `string`, `text`,
 `one_to_one`, `has_many`, and `many_to_many`. An unknown type errors with the
 list of supported scalar types (one spelling each; relation kinds are not
 listed).
+
+A field has one name in the API, the forms and the database, derived from its Go
+name in the model. It is the name you type, in snake_case, except where a Go name
+cannot keep an underscore, such as before a digit or between two single letters:
+`address_line_1` is `AddressLine1`, named `address_line1`, and `x_y` is `XY`,
+named `xy`. `make resource` prints a `note:` for each such field, and refuses two
+fields that end up with one name (`line_1` and `line1`). It also refuses a name
+that cannot be the same in the API and the database, because a word in it
+starts or ends with an accented letter (`édition`, `café`): GORM reads capitals in
+ASCII letters only.
 
 Modifiers are `required`, `nullable` (the opposite of `required`), `unique`,
 `index`, the [list-query](contract.md#list-query-filter--sort--search) modifiers
@@ -513,7 +578,8 @@ Identical re-runs are no-ops. A user-owned file (no generated banner) or a
 generated file that differs from this run is refused unless `--force`.
 `frontend/src/resources.tsx` is the exception: it is always rewritten as a
 scanned registry of generated feature pages (banner present), so edits to
-that file are not preserved.
+that file are not preserved. It imports each resource under the name its
+`list.tsx` exports.
 
 ### Migrations
 
@@ -538,6 +604,14 @@ Install Atlas and retry, or run:
 
 to create the resource without generating migration SQL
 ```
+
+The SQL is written for the database the app is configured for, the same one
+`gombit db makemigrations` uses: `GOMBIT_DATABASE_DRIVER`, from the environment
+or `.env`. The `database:` line of `gombit.yaml` records what `gombit new` was
+given and does not choose the driver. When the variable is set nowhere, as in a
+fresh clone without a `.env`, and that line names something other than the
+`sqlite` default, `make resource` fails before writing anything. It also fails
+on a configuration the app would not start with.
 
 Pass `--skip-migrations` to scaffold the resource and persist the
 loader/registry state (`models.json`) now, deferring only the SQL diff — a
@@ -640,7 +714,8 @@ Registration edits use `go/ast` + `go/parser` + `go/format` (never regex).
 `--dry-run` writes nothing. Re-running does not duplicate `RegisterCommands` or
 `AddCommand` calls. A generated command file that differs from this run
 (or a user-owned file) is refused unless `--force`. `commands.go` and
-`cmd/gombit/main.go` are additive AST edits of known registration points.
+`cmd/gombit/main.go` are additive AST edits of known registration points,
+and use the name your code has for the root command.
 
 Command names that collide with framework families (`new`, `dev`, `worker`,
 `jobs`, `build`, `make`, `generate`, `db`, `openapi`, `contract`, `client`,
@@ -768,7 +843,7 @@ Prints a status table. A `FAIL` row exits non-zero.
 | `redis` | ping when `GOMBIT_CACHE_DRIVER=redis` (timeout-bounded) |
 | `migrations` | pending Atlas SQL in `--dir` (**warn**); skip if the directory is absent |
 | `http` | `GOMBIT_HTTP_ADDR` parses; **warn** if the port is in use |
-| `insecure` | production `/docs`, unwritable SQLite path, production JWT secret shorter than 32 characters or equal to the generated-app development placeholder |
+| `insecure` | production `/docs`, unwritable SQLite path, production JWT secret shorter than 32 characters or equal to one that Gombit publishes (the generated-app development placeholder, the secret of the examples) |
 
 Network checks use a short timeout so CI cannot hang. Doctor does not start
 Postgres/Redis containers; an invalid driver, broken `config.Load()`, or an

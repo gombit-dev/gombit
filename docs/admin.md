@@ -102,6 +102,11 @@ form PATCHes only the fields the operator changed (compared with the values
 it loaded): an untouched field is not written back through the form, which
 shows a datetime to the minute and reads an integer past 2^53 rounded. An
 integer typed past 2^53 is sent as a string, which the server reads exactly.
+A `json` field shows and takes the document's JSON text, so a string document
+has its quotes (`"42"` is a string, `42` a number). The API stores a string for
+a `json.RawMessage`, or another JSON type stored as bytes such as
+`gorm.io/datatypes.JSON`, as a string too: it does not parse JSON text inside
+one. A `[]byte` field is read and written as a base64 string.
 Empty optional (non-boolean) inputs — string, text, date, datetime, json,
 number, relation — are sent as JSON `null` (on an edit, a field changed to
 empty), so a partial PATCH can clear them. On create, booleans and numeric `0` are always included; an edit sends
@@ -203,6 +208,21 @@ arbitrary Go types.
   addresses a row by one column, so the other key columns would not be
   part of the URL. Naming one of them in `PK` does not lift the
   restriction. Give an admin-managed model a single-column primary key.
+  A string key must also be a value the admin can address in one path
+  segment: a key containing `/`, or a key that is `.` or `..`, is refused
+  on create with a 422 on the key field. A `/` splits the `{id}` segment,
+  and a URL parser removes a dot segment before the request is sent, so
+  neither value could ever name the row. The rule judges the key the row
+  would be created with, including one from a field default or a model
+  hook: a hook runs inside the create, so its key is checked after the
+  INSERT and the row is rolled back. Rows written outside the admin (app
+  code, a seed, a migration) are not checked — such a row stays
+  unaddressable in the admin until someone renames or deletes it there —
+  and an update cannot change a key.
+
+- The admin keeps integer primary keys and relation IDs outside JavaScript's
+  safe integer range exact when building record links and submitting selections.
+  The data-plane API retains its existing JSON representation.
 - **Empty `Fields`** derives a default from the struct once, inside
   `Register`, via `admin.FieldsFrom(T)`. That helper may use `reflect`
   **only at registration time**. Do not call it from request handlers.
@@ -425,11 +445,21 @@ List query parameters:
   present (`?ordering=-created_at` is `created_at DESC, id DESC`, which an
   index on `created_at` serves on MySQL/InnoDB, and one on `(created_at, id)`
   on PostgreSQL), so pages neither repeat nor skip a row
-- one query key per `Options.Filter` field
+- one query key per `Options.Filter` field: a string filter binds the value as
+  sent, whitespace included, without trimming; only an empty value means "not
+  supplied" (equality is up to the column's collation, and MySQL's default
+  ignores case and accents). Non-string filters continue to trim surrounding
+  whitespace
 
 Row JSON is keyed by registered field names, plus implicit `created_at` /
 `updated_at` when the GORM model has them and they were omitted from
-`Fields`. Create/update accept only writable (non-readonly) fields.
+`Fields`, plus the model's optimistic-lock `version` column when it has one.
+The lock version is always on the row, whatever `Fields` or the field's
+`WriteOnly` flag says: a lock token is not row data, and a row without it
+produces a version-less `PATCH` that cannot be refused as stale. A `version`
+column hidden from JSON (`json:"-"`) has no name on the wire; it is left off,
+and `meta` advertises no version for that model.
+Create/update accept only writable (non-readonly) fields.
 `PATCH` is partial: omitted keys are left unchanged. The update writes only
 the columns whose value the request, a model hook or a GORM callback
 changed from the row as loaded (`database.ScopeEdit`), so another request's
@@ -457,7 +487,10 @@ declared `Type: admin.TypeUUID` must be the hyphenated 36-character form and
 keeps the spelling sent, written and compared: in a text (`char(36)`) column,
 which holds whatever spelling was written, it is found on SQLite and
 PostgreSQL by that spelling only (a native PostgreSQL `uuid` column stores
-and compares any spelling canonically).
+and compares any spelling canonically). A string primary key in path `{id}` binds the value as sent, preserving
+leading and trailing whitespace without trimming (`GET/PATCH/DELETE …/%20sku`),
+addressing the exact row. Equality is up to the column's collation (MySQL's
+default collation ignores case and accents).
 
 The application's public CRUD API stays the feature's own typed Huma
 routes. Admin does not replace them.

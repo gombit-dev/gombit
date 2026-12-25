@@ -36,6 +36,9 @@ type DriftOptions struct {
 	// OutDir is the committed generated-client directory, relative to WorkDir unless absolute.
 	// Default: SampleOutDir.
 	OutDir string
+	// APIPrefix is the API prefix of the app that serves the document, as in
+	// Options.
+	APIPrefix string
 	// API is the Huma API to emit. Nil and SpecBytes nil means SampleApp().
 	API huma.API
 	// SpecBytes is a pre-fetched OpenAPI document (e.g. from a live /openapi.json
@@ -193,8 +196,9 @@ func writeSampleFixtures(ctx context.Context, opts DriftOptions, spec []byte) er
 	}
 	return Generate(ctx, Options{
 		WorkDir:   opts.WorkDir,
-		SpecPath:  specPath,
-		OutDir:    resolvePath(opts.WorkDir, opts.OutDir),
+		SpecPath:  opts.SpecPath,
+		OutDir:    opts.OutDir,
+		APIPrefix: opts.APIPrefix,
 		NPXBinary: opts.NPXBinary,
 		Stdout:    opts.Stdout,
 		Stderr:    opts.Stderr,
@@ -244,6 +248,7 @@ func clientFilesDrift(ctx context.Context, opts DriftOptions, tmpDir string, spe
 		WorkDir:   tmpDir,
 		SpecPath:  generatedSpecPath,
 		OutDir:    generatedOut,
+		APIPrefix: opts.APIPrefix,
 		NPXBinary: opts.NPXBinary,
 		Stdout:    io.Discard,
 		Stderr:    opts.Stderr,

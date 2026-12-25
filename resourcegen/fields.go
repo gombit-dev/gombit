@@ -17,6 +17,9 @@ import (
 // Field is one parsed resource field from the CLI grammar
 // name:type[:modifier[,modifier...]] (docs/cli.md).
 type Field struct {
+	// Name is the name as typed. GoName is the model field, and JSONName the
+	// one name the API, the frontend and the column have for it, derived from
+	// GoName (fieldname.go), so it can differ from Name: line_1 is line1.
 	Name     string
 	JSONName string
 	GoName   string
@@ -109,6 +112,13 @@ func parseRelationField(name, jsonName, goName string, kind FieldType, rawTarget
 		Self:      targetPkg == resourcePkg,
 		FKGoType:  "uint",
 	}
+	// The association itself has no column. has_many and many_to_many have
+	// nothing else on this model.
+	if f.inDTO() {
+		if err := checkOneName(name, f.fkGoName()); err != nil {
+			return Field{}, err
+		}
+	}
 	if strings.TrimSpace(modRaw) != "" {
 		if err := applyRelationModifiers(&f, modRaw); err != nil {
 			return Field{}, err
@@ -198,10 +208,19 @@ func (f Field) reservedJSONKeys() []string {
 	return []string{f.JSONName}
 }
 
+// typedAs says how the CLI spelled the field, for a message about name, when
+// that is not name itself.
+func (f Field) typedAs(name string) string {
+	if f.Name == "" || toSnake(f.Name) == name {
+		return ""
+	}
+	return fmt.Sprintf(" (from %q)", f.Name)
+}
+
 // fkGoName / fkJSONName are the foreign-key field names for a belongs_to (the
-// association is GoName, the FK is GoName+ID).
-func (f Field) fkGoName() string   { return f.GoName + "ID" }
-func (f Field) fkJSONName() string { return f.JSONName + "_id" }
+// association is GoName, the FK is GoName+ID; see foreignKeyGoName).
+func (f Field) fkGoName() string   { return foreignKeyGoName(f.GoName) }
+func (f Field) fkJSONName() string { return wireName(f.fkGoName()) }
 
 func (f Field) fkColumnGoType() string {
 	if f.FKGoType == "" {
@@ -217,8 +236,9 @@ func (f Field) fkDTOType() FieldType {
 	return FieldUint
 }
 
-// joinTable is the many2many join-table name for a relation on resourcePkg.
-func (f Field) joinTable(resourcePkg string) string { return resourcePkg + "_" + f.JSONName }
+// joinTable is the many2many join-table name for a relation on resourcePkg. The
+// model's tag states it, so it keeps the name as typed.
+func (f Field) joinTable(resourcePkg string) string { return resourcePkg + "_" + toSnake(f.Name) }
 
 // dtoFields projects the fields as they appear in the generated handler DTO and
 // frontend: belongs_to becomes its uint foreign key; many_to_many / has_many are
@@ -355,7 +375,7 @@ func parseFieldsWithID(specs []string, resourcePkg string, lookup pkLookup) ([]F
 		for _, key := range field.reservedJSONKeys() {
 			key = strings.ToLower(key)
 			if _, ok := seen[key]; ok {
-				return nil, fmt.Errorf("resourcegen: duplicate field %q", key)
+				return nil, fmt.Errorf("resourcegen: duplicate field %q%s", key, field.typedAs(key))
 			}
 			seen[key] = struct{}{}
 		}
@@ -383,13 +403,13 @@ func parseField(spec, resourcePkg string, lookup pkLookup) (Field, error) {
 		return Field{}, fmt.Errorf("resourcegen: field %q must be name:type[:modifiers]", spec)
 	}
 
-	jsonName := toSnake(name)
-	goName := toPascal(name)
+	goName := fieldGoName(name)
+	jsonName := wireName(goName)
 	if jsonName == "" || !isExportedIdent(goName) {
 		return Field{}, fmt.Errorf("resourcegen: field name %q is not a valid identifier", name)
 	}
 	if _, reserved := reservedFields[jsonName]; reserved {
-		return Field{}, fmt.Errorf("resourcegen: field %q conflicts with the model's generated id/created_at/updated_at columns (or a legacy gorm.Model deleted_at)", jsonName)
+		return Field{}, fmt.Errorf("resourcegen: field %q conflicts with the model's generated id/created_at/updated_at columns (or a legacy gorm.Model deleted_at)", name)
 	}
 	if _, reserved := reservedQueryFields[jsonName]; reserved {
 		return Field{}, fmt.Errorf("resourcegen: field %q is reserved for the list-query params (page, per_page, search, ordering, aggregate); rename it", jsonName)
@@ -409,6 +429,9 @@ func parseField(spec, resourcePkg string, lookup pkLookup) (Field, error) {
 		return parseRelationField(name, jsonName, goName, FieldType(rel), parts[2], resourcePkg, lookup)
 	}
 
+	if err := checkOneName(name, goName); err != nil {
+		return Field{}, err
+	}
 	field := Field{
 		Name:     name,
 		JSONName: jsonName,
@@ -739,7 +762,31 @@ func validateConstraints(field *Field) error {
 			return err
 		}
 	}
+	if field.Type == FieldDecimal {
+		field.Min = trimLeadingZeros(field.Min)
+		field.Max = trimLeadingZeros(field.Max)
+	}
 	return nil
+}
+
+// trimLeadingZeros spells a decimal token the way Go, SQL and TypeScript all
+// read it. The decimal schema accepts 007, which the MUI form would carry as a
+// number literal, and there it is an octal one: a syntax error in a module
+// (#474). Trailing zeros stay, as in 10.50. An integer token never gets here
+// with a leading zero: exactNumberToken refuses it.
+func trimLeadingZeros(raw string) string {
+	body, negative := strings.CutPrefix(raw, "-")
+	whole, frac, hasFrac := strings.Cut(body, ".")
+	if whole != "" {
+		whole = strings.TrimLeft(whole[:len(whole)-1], "0") + whole[len(whole)-1:]
+	}
+	if hasFrac {
+		whole += "." + frac
+	}
+	if negative && strings.Trim(whole, "0.") != "" {
+		return "-" + whole
+	}
+	return whole
 }
 
 func constraintNumeric(t FieldType) bool {
@@ -1497,11 +1544,11 @@ func (f Field) enumLabel(i int) string {
 }
 
 // storageTag is a file or image field's `storage` tag: the prefix it owns,
-// <package>/<field>/, which gombit generate turns into its upload policy
-// (filefield.Policy). Empty for other kinds.
+// <package>/<field>/ with the field as typed, which gombit generate turns into
+// its upload policy (filefield.Policy). Empty for other kinds.
 func (f Field) storageTag(resourcePkg string) string {
 	if f.Type != FieldFile && f.Type != FieldImage {
 		return ""
 	}
-	return `storage:"prefix=` + resourcePkg + "/" + f.JSONName + `/"`
+	return `storage:"prefix=` + resourcePkg + "/" + toSnake(f.Name) + `/"`
 }

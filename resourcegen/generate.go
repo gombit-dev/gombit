@@ -6,12 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	// The read-only Program Mode loader uses the generated app's go.sum.
+	// Gin already brings in this parser, so the loader needs no new checksum.
+	"github.com/goccy/go-yaml"
+
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/goimport"
+	"github.com/gombit-dev/gombit/internal/uipreset"
 	"github.com/gombit-dev/gombit/migrations"
 )
 
@@ -76,8 +84,9 @@ func (p *ResourcePlan) ModelSpec() string { return p.spec.ModelSpec }
 
 // Plan computes a resource scaffold without writing anything. It runs every static
 // check make resource can before touching the tree — app layout, name, HTTP path
-// collision, and the legacy-layout guard — so a caller can preflight
-// the whole operation (including the Program-Mode phase 2) and apply the result
+// collision, framework operation IDs and tables, a package name the wired files
+// cannot import, and the legacy-layout guard — so a caller can preflight the
+// whole operation (including the Program-Mode phase 2) and apply the result
 // atomically.
 func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	if ctx == nil {
@@ -134,19 +143,19 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	if err := checkReservedOperationIDs(name, fields); err != nil {
 		return nil, err
 	}
-	// Fail closed on a missing Atlas here, in the library, not in a caller: whether
-	// Atlas happens to be on PATH must never change what make resource commits
-	// (#300). It runs after the input checks above, so a bad name or field is
-	// reported as such rather than masked by an environment error, and before
-	// anything is written — Plan writes nothing — so the failure stays atomic.
-	if err := opts.ensureAtlas(); err != nil {
+	// Likewise a table the framework owns (#468): the app would build, and the
+	// resource's columns would replace the framework's.
+	if err := checkReservedTables(name, fields); err != nil {
 		return nil, err
 	}
 	module, err := readModulePath(opts.WorkDir)
 	if err != nil {
 		return nil, err
 	}
-	ui := readUI(opts.WorkDir)
+	ui, err := readUI(opts.WorkDir)
+	if err != nil {
+		return nil, err
+	}
 	// OpenAPI path keys stay /api/v1 (placeholder client / D8). The generated
 	// SPA rewrites that prefix to the live GOMBIT_API_PREFIX at request time,
 	// so make-resource pages must not bake gombit.yaml api_prefix.
@@ -187,11 +196,32 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	}
 	newMain, err := AddImportAndRegister(mainSrc, ctxData.ImportPath, name.Package)
 	if err != nil {
-		return nil, err
+		return nil, explainNameError(name, err)
+	}
+	if err := goimport.Check(filepath.Dir(mainPath), serverMainRel, newMain, ctxData.ImportPath, name.Package, "Register"); err != nil {
+		return nil, explainNameError(name, fmt.Errorf("resourcegen: %w", err))
 	}
 	newPlatform, err := AddAutoMigrateModel(platformSrc, ctxData.ImportPath, name.Package, name.TypeName)
 	if err != nil {
+		return nil, explainNameError(name, err)
+	}
+	if err := goimport.Check(filepath.Dir(platformPath), platformDBRel, newPlatform, ctxData.ImportPath, name.Package, name.TypeName); err != nil {
+		return nil, explainNameError(name, fmt.Errorf("resourcegen: %w", err))
+	}
+	// Fail closed on a missing Atlas here, in the library, not in a caller: whether
+	// Atlas happens to be on PATH must never change what make resource commits
+	// (#300). It runs after the input checks above, so a bad name or field is
+	// reported as such rather than masked by an environment error, and before
+	// anything is written — Plan writes nothing — so the failure stays atomic.
+	if err := opts.ensureAtlas(); err != nil {
 		return nil, err
+	}
+	// Likewise the database the SQL is for: SQL in another one's dialect stops
+	// every later migration command (#476).
+	if opts.writesSQL() {
+		if opts.driver, err = databaseDriver(opts.WorkDir); err != nil {
+			return nil, err
+		}
 	}
 	models, err := CollectAutoMigrateModels(newPlatform)
 	if err != nil {
@@ -301,6 +331,9 @@ func (p *ResourcePlan) PrintPlan(artifacts []GeneratedArtifact) error {
 	if err != nil {
 		return err
 	}
+	if err := p.printRenames(); err != nil {
+		return err
+	}
 	for _, item := range planned {
 		if _, err := fmt.Fprintf(p.opts.Stdout, "%s %s\n", item.action, item.display); err != nil {
 			return err
@@ -329,7 +362,21 @@ func (p *ResourcePlan) Apply(artifacts []GeneratedArtifact) error {
 	if err != nil {
 		return err
 	}
+	if err := p.printRenames(); err != nil {
+		return err
+	}
 	return applyWrites(p.opts, planned)
+}
+
+// printRenames says which fields are not named as they were typed (fieldname.go),
+// before any file is written.
+func (p *ResourcePlan) printRenames() error {
+	for _, note := range renameNotes(p.spec.Fields) {
+		if _, err := fmt.Fprintf(p.opts.Stdout, "note: %s\n", note); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Migrate generates the Atlas migration for the scaffolded model. It is a
@@ -466,6 +513,16 @@ func planWrites(opts Options, files []fileSpec) ([]plannedFile, error) {
 	return planned, nil
 }
 
+// explainNameError says which resource name a package name the app cannot
+// import comes from. Any other error is returned as it is.
+func explainNameError(name ResourceName, err error) error {
+	var taken *goimport.NameError
+	if !errors.As(err, &taken) {
+		return err
+	}
+	return fmt.Errorf("resourcegen: resource name %q: %w; choose another name", name.Input, taken)
+}
+
 // ensureNotLegacyResource refuses to scaffold over a resource still on the legacy
 // human-owned handler layout (internal/<pkg>/handler.go or routes.go). See Plan.
 func ensureNotLegacyResource(workDir, pkg string) error {
@@ -555,26 +612,30 @@ func modulePathFromGoModLine(line string) string {
 	return strings.Trim(strings.TrimSpace(rest), `"`)
 }
 
-func readUI(workDir string) string {
+func readUI(workDir string) (string, error) {
 	path := filepath.Join(workDir, "gombit.yaml")
 	// #nosec G304 -- optional project file
 	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return defaultUI, nil
+	}
 	if err != nil {
-		return defaultUI
+		return "", fmt.Errorf("resourcegen: read gombit.yaml: %w", err)
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "ui:") {
-			continue
-		}
-		value := strings.TrimSpace(strings.TrimPrefix(line, "ui:"))
-		value = strings.Trim(value, `"'`)
-		if value == "mui" {
-			return "mui"
-		}
-		return defaultUI
+	var settings struct {
+		UI string `yaml:"ui"`
 	}
-	return defaultUI
+	if err := yaml.Unmarshal(data, &settings); err != nil {
+		return "", fmt.Errorf("resourcegen: parse gombit.yaml: %w", err)
+	}
+	if settings.UI == "" {
+		return defaultUI, nil
+	}
+	choices := uipreset.Choices()
+	if !slices.Contains(choices, settings.UI) {
+		return "", fmt.Errorf("resourcegen: unknown ui preset %q in gombit.yaml (expected one of %s)", settings.UI, strings.Join(choices, ", "))
+	}
+	return settings.UI, nil
 }
 
 func checkHTTPPathConflict(workDir string, name ResourceName) error {
@@ -590,8 +651,11 @@ func checkHTTPPathConflict(workDir string, name ResourceName) error {
 			},
 		},
 		{
-			root:   filepath.Join(workDir, "frontend", "src"),
-			accept: hasGeneratedListPage,
+			root: filepath.Join(workDir, "frontend", "src"),
+			accept: func(root, pkg string) bool {
+				_, ok := generatedListPage(root, pkg)
+				return ok
+			},
 		},
 	}
 	for _, dir := range dirs {
@@ -609,7 +673,7 @@ func checkHTTPPathConflict(workDir string, name ResourceName) error {
 			if !dir.accept(dir.root, entry.Name()) {
 				continue
 			}
-			other, err := parseResourceName(entry.Name())
+			other, err := resourceNameFromDir(entry.Name())
 			if err != nil {
 				continue
 			}
@@ -624,6 +688,11 @@ func checkHTTPPathConflict(workDir string, name ResourceName) error {
 	return nil
 }
 
+// collectFrontendResources lists the resources the frontend registry imports:
+// current, and every feature directory with a generated list page. A resource
+// on disk is imported under the name its page exports. The directory name
+// cannot give that name back: api_key is the directory of APIKey and of ApiKey
+// (#473).
 func collectFrontendResources(workDir string, current ResourceName) []ResourceName {
 	result := []ResourceName{current}
 	seen := map[string]struct{}{current.Package: {}}
@@ -639,14 +708,18 @@ func collectFrontendResources(workDir string, current ResourceName) []ResourceNa
 		if _, ok := seen[entry.Name()]; ok {
 			continue
 		}
-		if !hasGeneratedListPage(dir, entry.Name()) {
+		page, ok := generatedListPage(dir, entry.Name())
+		if !ok {
 			continue
 		}
-		parsed, err := parseResourceName(entry.Name())
+		res, err := resourceNameFromDir(entry.Name())
 		if err != nil {
 			continue
 		}
-		result = append(result, parsed)
+		if typeName, ok := listPageTypeName(page); ok {
+			res.TypeName = typeName
+		}
+		result = append(result, res)
 		seen[entry.Name()] = struct{}{}
 	}
 	sort.Slice(result, func(i, j int) bool {
@@ -655,13 +728,58 @@ func collectFrontendResources(workDir string, current ResourceName) []ResourceNa
 	return result
 }
 
-func hasGeneratedListPage(srcDir, pkg string) bool {
-	for _, name := range []string{"list.tsx", "list.ts"} {
-		if _, err := os.Stat(filepath.Join(srcDir, pkg, name)); err == nil {
-			return true
+// listPageTypeName is the resource type name in a list page's component, X in
+// "export function XListPage(". It reports false for a page that declares no
+// such component, which only an edited page does.
+func listPageTypeName(path string) (string, bool) {
+	// #nosec G304 -- list pages are under the application's frontend/src
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	for _, line := range strings.Split(string(src), "\n") {
+		decl, ok := strings.CutPrefix(line, "export function ")
+		if !ok {
+			continue
+		}
+		component, _, ok := strings.Cut(decl, "(")
+		if !ok {
+			continue
+		}
+		typeName, ok := strings.CutSuffix(strings.TrimSpace(component), "ListPage")
+		if ok && isExportedIdent(typeName) {
+			return typeName, true
 		}
 	}
-	return false
+	return "", false
+}
+
+// generatedListPage is the path of a feature directory's list page, and whether
+// it has one that this generator wrote.
+func generatedListPage(srcDir, pkg string) (string, bool) {
+	// A hand-written page can have the same filename; use the generator's
+	// header to decide whether it belongs in the generated resource registry.
+	banner := []byte(tsBanner())
+	crlfBanner := []byte(strings.ReplaceAll(string(banner), "\n", "\r\n"))
+	header := make([]byte, len(crlfBanner))
+	for _, name := range []string{"list.tsx", "list.ts"} {
+		path := filepath.Join(srcDir, pkg, name)
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		// #nosec G304 -- list pages are under the application's frontend/src
+		file, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		n, _ := io.ReadFull(file, header)
+		_ = file.Close()
+		if bytes.HasPrefix(header[:n], banner) || bytes.HasPrefix(header[:n], crlfBanner) {
+			return path, true
+		}
+	}
+	return "", false
 }
 
 func renderResourcesTS(resources []ResourceName) []byte {
@@ -718,11 +836,10 @@ func maybeMakeMigrations(ctx context.Context, opts Options, spec renderContext, 
 	// No "Atlas not on PATH" fallback: Plan already failed closed if Atlas was
 	// missing, and a silent skip here is what made the committed tree depend on
 	// PATH (#300). If Atlas vanished since Plan, makeMigrations errors loudly.
-	driver := readDatabaseDriver(opts.WorkDir)
 	err := makeMigrations(ctx, migrations.Options{
 		WorkDir:      opts.WorkDir,
 		Name:         "create_" + spec.Resource.PluralSnake,
-		Driver:       driver,
+		Driver:       opts.driver,
 		MigrationDir: "database/migrations",
 		AtlasBinary:  opts.AtlasBin,
 		Models:       models,
@@ -787,30 +904,60 @@ func ensureModel(models []migrations.Model, extra migrations.Model) []migrations
 	return append(models, extra)
 }
 
-func readDatabaseDriver(workDir string) config.DatabaseDriver {
-	path := filepath.Join(workDir, "gombit.yaml")
-	// #nosec G304 -- optional project file
-	data, err := os.ReadFile(path)
+const envDatabaseDriver = "GOMBIT_DATABASE_DRIVER"
+
+// databaseDriver is the driver make resource writes migration SQL for: the
+// application's own, from the environment and .env, as gombit db makemigrations
+// and the running app read it. gombit.yaml records what gombit new was given,
+// which an app outgrows (#476).
+//
+// It does decide one case. With no driver set the configuration defaults to
+// sqlite, as in a fresh clone that has no .env yet. When gombit.yaml says the
+// app was made for another database, that default is a wrong guess, and the
+// migration directory would get SQL its database cannot run.
+func databaseDriver(workDir string) (config.DatabaseDriver, error) {
+	lookup, err := config.LookupFromDir(workDir)
 	if err != nil {
-		return config.DatabaseDriverSQLite
+		return "", fmt.Errorf("resourcegen: read the database driver: %w", err)
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "database:") {
-			continue
-		}
-		value := strings.TrimSpace(strings.TrimPrefix(line, "database:"))
-		value = strings.Trim(value, `"'`)
-		switch value {
-		case "postgres":
-			return config.DatabaseDriverPostgres
-		case "mysql":
-			return config.DatabaseDriverMySQL
-		default:
-			return config.DatabaseDriverSQLite
-		}
+	cfg, err := config.LoadFromEnv(lookup)
+	if err != nil {
+		return "", fmt.Errorf("resourcegen: read the database driver: %w", err)
 	}
-	return config.DatabaseDriverSQLite
+	driver := cfg.Database.Driver
+	if _, set := lookup(envDatabaseDriver); set {
+		return driver, nil
+	}
+	recorded, err := recordedDatabase(workDir)
+	if err != nil {
+		return "", err
+	}
+	if recorded != "" && recorded != string(driver) {
+		return "", fmt.Errorf(
+			"resourcegen: %s is not set, and gombit.yaml says database: %s, so the migration would be written for the default, %s.\n\n"+
+				"Set it in .env or in the environment and retry, or pass --skip-migrations to write no migration SQL",
+			envDatabaseDriver, recorded, driver)
+	}
+	return driver, nil
+}
+
+// recordedDatabase is the database: line of gombit.yaml, or "" without one.
+func recordedDatabase(workDir string) (string, error) {
+	// #nosec G304 -- optional project file
+	data, err := os.ReadFile(filepath.Join(workDir, "gombit.yaml"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("resourcegen: read gombit.yaml: %w", err)
+	}
+	var settings struct {
+		Database string `yaml:"database"`
+	}
+	if err := yaml.Unmarshal(data, &settings); err != nil {
+		return "", fmt.Errorf("resourcegen: parse gombit.yaml: %w", err)
+	}
+	return settings.Database, nil
 }
 
 func displayPath(workDir, full string) (string, error) {

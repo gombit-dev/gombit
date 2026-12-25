@@ -152,7 +152,7 @@ func runCheck(ctx context.Context, o checkOptions) checkReport {
 	r.Layers = append(r.Layers, checkModelRegistry(o))
 	lint, dirLayer, safetyLayer := checkMigrationDirectory(ctx, o)
 	r.Layers = append(r.Layers, dirLayer, safetyLayer)
-	dirOK := lint.Integrity == ""
+	dirOK := lint.Integrity == "" && len(lint.Misplaced) == 0
 	r.Layers = append(r.Layers, checkModelsVsMigrations(ctx, o, dirOK))
 	pending, schemaLayer := checkDatabaseLayers(ctx, o, dirOK)
 	r.Layers = append(r.Layers, pending, schemaLayer)
@@ -320,6 +320,13 @@ func checkDatabaseLayers(ctx context.Context, o checkOptions, dirOK bool) (check
 	} else {
 		inspectErr = nil
 	}
+	var unrecognized *migrations.UnrecognizedFilesError
+	if errors.As(err, &unrecognized) {
+		// The migration directory layer names the files and the fix.
+		pending.Status, pending.Detail = layerSkipped, "the migration directory is inconsistent"
+		schemaLayer.Status, schemaLayer.Detail = layerSkipped, "the migration directory is inconsistent"
+		return pending, schemaLayer
+	}
 	if err != nil {
 		pending.Status, pending.Detail = layerError, oneLine(err.Error())
 		pending.Fix = "configure GOMBIT_DATABASE_*, or pass --no-db where no database is available"
@@ -449,9 +456,14 @@ func checkClient(ctx context.Context, o checkOptions) checkLayer {
 		l.Status, l.Detail = layerError, oneLine(err.Error())
 		return l
 	}
+	apiPrefix, err := clientAPIPrefix(o.dir.WorkDir)
+	if err != nil {
+		l.Status, l.Detail = layerError, oneLine(err.Error())
+		return l
+	}
 	var out bytes.Buffer
 	err = checkClientDrift(ctx, client.DriftOptions{
-		WorkDir: o.dir.WorkDir, SpecPath: client.DefaultSpecPath, OutDir: client.DefaultOutDir,
+		WorkDir: o.dir.WorkDir, SpecPath: client.DefaultSpecPath, OutDir: client.DefaultOutDir, APIPrefix: apiPrefix,
 		SpecBytes: spec, Stdout: &out, Stderr: &out,
 	})
 	switch {

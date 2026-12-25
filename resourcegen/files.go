@@ -298,10 +298,10 @@ func modelStructTag(f Field) string {
 	base := structTag(f.gormTag(), f.gombitPolicy(), logical.FormatConstraints(f.constraints()))
 	var extras []string
 	if format := f.openAPIFormat(); format != "" {
-		extras = append(extras, `format:"`+format+`"`)
+		extras = append(extras, tagPair("format", format))
 	}
 	if pattern := f.semanticPattern(); pattern != "" {
-		extras = append(extras, `pattern:"`+pattern+`"`)
+		extras = append(extras, tagPair("pattern", pattern))
 	}
 	if len(extras) == 0 {
 		return base
@@ -319,18 +319,26 @@ func modelStructTag(f Field) string {
 func structTag(gormPart, gombitPart, validatePart string) string {
 	var parts []string
 	if gormPart != "" {
-		parts = append(parts, `gorm:"`+gormPart+`"`)
+		parts = append(parts, tagPair("gorm", gormPart))
 	}
 	if gombitPart != "" {
-		parts = append(parts, `gombit:"`+gombitPart+`"`)
+		parts = append(parts, tagPair("gombit", gombitPart))
 	}
 	if validatePart != "" {
-		parts = append(parts, `validate:"`+validatePart+`"`)
+		parts = append(parts, tagPair("validate", validatePart))
 	}
 	if len(parts) == 0 {
 		return ""
 	}
 	return " `" + strings.Join(parts, " ") + "`"
+}
+
+// tagPair is one key:"value" of a struct tag, for a tag in back quotes. The
+// value is a Go string literal: with a backslash in it as it is, such as a
+// pattern's \d, reflect.StructTag.Get returns "" for the whole key (#471). A
+// back quote would end the tag, so it is escaped too.
+func tagPair(key, value string) string {
+	return key + ":" + strings.ReplaceAll(strconv.Quote(value), "`", `\x60`)
 }
 
 func passThroughImports(strategy idStrategy) string {
@@ -525,10 +533,10 @@ func renderFormTSX(ctx renderContext) string {
 	return renderMinimalFormTSX(ctx)
 }
 
-// cmpDecimalJS compares two decimal strings by magnitude. It is emitted when a
+// cmpDecimalTS compares two decimal strings by magnitude. It is emitted when a
 // form has a decimal bound so the check does not go through a JavaScript number.
-const cmpDecimalJS = `function cmpDecimal(a, b) {
-  const norm = (raw) => {
+const cmpDecimalTS = `function cmpDecimal(a: string, b: string): number {
+  const norm = (raw: string) => {
     let t = String(raw).trim();
     let neg = false;
     if (t.startsWith("-")) {
@@ -582,7 +590,7 @@ func renderMinimalFormTSX(ctx renderContext) string {
 	b.WriteString("import { unwrap } from \"../api/generated/client\";\n")
 	b.WriteString("import type { paths } from \"../api/generated/schema\";\n\n")
 	if formNeedsDecimalCmp(ctx.Fields) {
-		b.WriteString(cmpDecimalJS)
+		b.WriteString(cmpDecimalTS)
 	}
 	b.WriteString("const createPath = \"" + createPath + "\" as const;\n\n")
 	b.WriteString("type CreateBody =\n")
@@ -1109,7 +1117,7 @@ func renderMUIFormTSX(ctx renderContext) string {
 	b.WriteString("import { unwrap } from \"../api/generated/client\";\n")
 	b.WriteString("import type { paths } from \"../api/generated/schema\";\n\n")
 	if formNeedsDecimalCmp(ctx.Fields) {
-		b.WriteString(cmpDecimalJS)
+		b.WriteString(cmpDecimalTS)
 	}
 	b.WriteString("const createPath = \"" + createPath + "\" as const;\n\n")
 	b.WriteString("type CreateBody =\n")

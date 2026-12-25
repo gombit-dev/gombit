@@ -3,15 +3,16 @@ package migrations
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const revisionsTable = "framework_migrations"
@@ -78,20 +79,43 @@ func DownPath(migrationDir string, version string, name string) string {
 	return filepath.Join(migrationDir, downSubdir, fmt.Sprintf("%s_%s.down.sql", version, name))
 }
 
+// UnrecognizedFilesError reports *.sql files in a migration directory that are
+// not named like a migration. Atlas runs every *.sql file directly in the
+// directory, whatever its name, so one that Gombit left out of its list would
+// still be applied, without being recorded, rolled back or verified.
+type UnrecognizedFilesError struct {
+	Files []string
+}
+
+func (e *UnrecognizedFilesError) Error() string {
+	quoted := make([]string, len(e.Files))
+	for i, name := range e.Files {
+		quoted[i] = strconv.Quote(name)
+	}
+	return fmt.Sprintf("migrations: not named like a migration: %s; Atlas would run them, and gombit could not record or roll them back; "+
+		"rename a migration to <version>_<name>.sql, with only letters, digits, _ and - in the name, and the same version if it is already applied; "+
+		"move a down migration to %s/<version>_<name>.down.sql; then run gombit db hash", strings.Join(quoted, ", "), downSubdir)
+}
+
 // ListMigrationFiles lists Atlas up migrations in dir, with optional down paths.
-// Non-matching *.sql filenames (other than atlas.sum) are skipped with a
-// warning. Companion downs live under downs/ and are not listed as up files.
+// Companion downs live under downs/ and are not listed as up files. It returns
+// an *UnrecognizedFilesError when dir has a *.sql file it cannot list.
 func ListMigrationFiles(dir string) ([]MigrationFile, error) {
-	files, _, err := listMigrationFiles(dir)
-	return files, err
+	files, unrecognized, err := ListMigrationFilesWithSkipped(dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(unrecognized) > 0 {
+		return nil, &UnrecognizedFilesError{Files: unrecognized}
+	}
+	return files, nil
 }
 
-// ListMigrationFilesWithSkipped lists migrations and returns skipped *.sql names.
+// ListMigrationFilesWithSkipped lists the up migrations in dir like
+// ListMigrationFiles, and returns the names of the *.sql files it cannot list
+// instead of failing. Atlas does not skip those: do not apply dir while there
+// are any.
 func ListMigrationFilesWithSkipped(dir string) ([]MigrationFile, []string, error) {
-	return listMigrationFiles(dir)
-}
-
-func listMigrationFiles(dir string) ([]MigrationFile, []string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -111,7 +135,7 @@ func listMigrationFiles(dir string) ([]MigrationFile, []string, error) {
 			continue
 		}
 		if strings.HasSuffix(name, ".down.sql") {
-			// Misplaced companion downs in the Atlas dir panic migrate apply; warn and skip.
+			// Atlas would run it as an up migration.
 			skipped = append(skipped, name)
 			continue
 		}
@@ -142,15 +166,6 @@ func listMigrationFiles(dir string) ([]MigrationFile, []string, error) {
 		return files[i].Version < files[j].Version
 	})
 	return files, skipped, nil
-}
-
-func warnSkippedMigrationFiles(stderr io.Writer, skipped []string) {
-	if stderr == nil || len(skipped) == 0 {
-		return
-	}
-	for _, name := range skipped {
-		_, _ = fmt.Fprintf(stderr, "migrations: warning: skipping unrecognized SQL file %q\n", name)
-	}
 }
 
 func ensureRevisionsTable(db *gorm.DB) error {
@@ -190,6 +205,8 @@ func nextBatch(db *gorm.DB) (int, error) {
 	return *maxBatch + 1, nil
 }
 
+// insertBatch records files as applied. One another gombit db migrate has
+// recorded in the meantime keeps the row it has.
 func insertBatch(db *gorm.DB, batch int, files []MigrationFile, appliedAt time.Time) error {
 	if len(files) == 0 {
 		return nil
@@ -203,7 +220,7 @@ func insertBatch(db *gorm.DB, batch int, files []MigrationFile, appliedAt time.T
 			AppliedAt: appliedAt,
 		})
 	}
-	if err := db.Create(&revisions).Error; err != nil {
+	if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&revisions).Error; err != nil {
 		return fmt.Errorf("migrations: insert batch %d: %w", batch, err)
 	}
 	return nil
@@ -250,29 +267,134 @@ func deleteAtlasRevisions(db *gorm.DB, versions []string) error {
 	return nil
 }
 
-func listAtlasVersions(db *gorm.DB) (map[string]struct{}, error) {
-	out := make(map[string]struct{})
-	if db == nil || !db.Migrator().HasTable(atlasRevisionsTable) {
-		return out, nil
-	}
-	var versions []string
-	if err := db.Table(atlasRevisionsTable).Select("version").Find(&versions).Error; err != nil {
-		return nil, fmt.Errorf("migrations: list atlas revisions: %w", err)
-	}
-	for _, version := range versions {
-		out[version] = struct{}{}
-	}
-	return out, nil
+// atlasRevision is the part of an atlas_schema_revisions row that says how
+// much of a migration ran.
+//
+// A migration that failed partway outside a transaction keeps a row: always on
+// MySQL, which commits DDL as it goes, and elsewhere for a file with
+// `-- atlas:txmode none`. Atlas runs the rest of it on the next apply,
+// also after `atlas migrate set`.
+type atlasRevision struct {
+	Version string
+	// Applied is how many statements ran, and Total how many the file had
+	// when Atlas first ran it: a repair that adds or removes one leaves Total
+	// as it was. Both are 0 for a baseline and a version marked by `atlas
+	// migrate set`.
+	Applied int
+	Total   int
+	// PartialHashes is a JSON list of the statements that ran, which Atlas
+	// clears when the file is finished.
+	PartialHashes []byte
 }
 
-func pendingPresentInAtlas(pending []MigrationFile, atlas map[string]struct{}) []MigrationFile {
-	out := make([]MigrationFile, 0, len(pending))
-	for _, file := range pending {
-		if _, ok := atlas[file.Version]; ok {
+// partial reports whether a part of the migration is still to run. The counts
+// alone do not say: see Total.
+func (r atlasRevision) partial() bool {
+	return r.ran() || r.Applied == 0 && r.Total > 0
+}
+
+// ran reports whether a part of the migration ran, and only a part.
+func (r atlasRevision) ran() bool {
+	switch strings.TrimSpace(string(r.PartialHashes)) {
+	case "", "null", "[]":
+		return false
+	}
+	return true
+}
+
+func listAtlasRevisions(db *gorm.DB) ([]atlasRevision, error) {
+	if db == nil || !db.Migrator().HasTable(atlasRevisionsTable) {
+		return nil, nil
+	}
+	var revisions []atlasRevision
+	if err := db.Table(atlasRevisionsTable).Select("version", "applied", "total", "partial_hashes").Order("version asc").Find(&revisions).Error; err != nil {
+		return nil, fmt.Errorf("migrations: list atlas revisions: %w", err)
+	}
+	return revisions, nil
+}
+
+// correctAtlasTotals makes Total agree with what is left of each migration.
+// Atlas goes by the counts, so after a repair that changed the number of
+// statements it panics on a finished migration whose counts differ, and skips
+// the rest of an unfinished one whose counts happen to be equal.
+//
+// done are migrations known to be finished, because Atlas ran them and
+// succeeded. One that was repaired by removing all it had is only known so.
+func correctAtlasTotals(db *gorm.DB, done []MigrationFile) error {
+	revisions, err := listAtlasRevisions(db)
+	if err != nil {
+		return err
+	}
+	finished := make(map[string]bool, len(done))
+	for _, file := range done {
+		finished[file.Version] = true
+	}
+	for _, rev := range revisions {
+		total := rev.Total
+		switch {
+		case rev.ran() && rev.Applied == rev.Total:
+			total = rev.Applied + 1
+		case !rev.partial(), !rev.ran() && finished[rev.Version]:
+			total = rev.Applied
+		}
+		if total == rev.Total {
+			continue
+		}
+		// Only the row as it was read: another run may be at work on it.
+		if err := db.Table(atlasRevisionsTable).
+			Where("version = ? AND applied = ? AND total = ?", rev.Version, rev.Applied, rev.Total).
+			UpdateColumn("total", total).Error; err != nil {
+			return fmt.Errorf("migrations: correct the atlas revision of %s: %w", rev.Version, err)
+		}
+	}
+	return nil
+}
+
+// appliedInAtlas is the files Atlas has applied, all of each.
+func appliedInAtlas(revisions []atlasRevision, files []MigrationFile) []MigrationFile {
+	applied := make(map[string]bool, len(revisions))
+	for _, rev := range revisions {
+		applied[rev.Version] = !rev.partial()
+	}
+	var out []MigrationFile
+	for _, file := range files {
+		if applied[file.Version] {
 			out = append(out, file)
 		}
 	}
 	return out
+}
+
+// errLedgerBehind is a database where framework_migrations does not have the
+// last migration Atlas ran, so the latest batch is not the latest change.
+var errLedgerBehind = errors.New("migrations: " + revisionsTable + " is behind Atlas")
+
+// ledgerBehind is an errLedgerBehind that names those migrations and says what
+// to do, or nil when there are none.
+//
+// One that is applied and not recorded is what a gombit db migrate that was
+// killed leaves, or one that failed before #481. One that is applied in part
+// cannot be recorded, and Atlas refuses to run anything older than it: were an
+// earlier migration rolled back, no later migrate could apply it again.
+func ledgerBehind(db *gorm.DB, files []MigrationFile, recorded []Revision) error {
+	revisions, err := listAtlasRevisions(db)
+	if err != nil {
+		return err
+	}
+	inLedger := appliedVersionSet(recorded)
+	if unrecorded := appliedInAtlas(revisions, pendingFiles(files, inLedger)); len(unrecorded) > 0 {
+		names := make([]string, len(unrecorded))
+		for i, file := range unrecorded {
+			names[i] = file.Version + "_" + file.Name
+		}
+		return fmt.Errorf("%w: %s applied but not recorded; run gombit db migrate to record what is applied", errLedgerBehind, strings.Join(names, ", "))
+	}
+	for _, rev := range revisions {
+		if _, ok := inLedger[rev.Version]; !ok && rev.partial() {
+			return fmt.Errorf("%w: %s failed after %d statement(s); fix the rest of it and run gombit db migrate", errLedgerBehind, rev.Version, rev.Applied)
+		}
+	}
+	return nil
 }
 
 func pendingFiles(files []MigrationFile, applied map[string]Revision) []MigrationFile {

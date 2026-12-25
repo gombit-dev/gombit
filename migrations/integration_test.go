@@ -254,8 +254,10 @@ func (r *sqlApplyRunner) apply(workDir string, args []string, stdout io.Writer) 
 CREATE TABLE IF NOT EXISTS atlas_schema_revisions (
   version varchar(255) PRIMARY KEY,
   description text,
-  type varchar(255),
-  applied_at timestamp NULL
+  type bigint NOT NULL,
+  applied bigint NOT NULL,
+  total bigint NOT NULL,
+  partial_hashes json
 )`).Error; err != nil {
 		return err
 	}
@@ -284,11 +286,9 @@ CREATE TABLE IF NOT EXISTS atlas_schema_revisions (
 			return err
 		}
 		if err := db.Exec(
-			"INSERT INTO atlas_schema_revisions (version, description, type, applied_at) VALUES (?, ?, ?, ?)",
+			"INSERT INTO atlas_schema_revisions (version, description, type, applied, total) VALUES (?, ?, 2, 1, 1)",
 			file.Version,
 			file.Name,
-			"sql",
-			time.Now().UTC(),
 		).Error; err != nil {
 			return err
 		}

@@ -3,10 +3,13 @@ package cli
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/sqlitedsn"
 )
 
 func TestCheckInsecureFlagsInsecureCookieInProduction(t *testing.T) {
@@ -87,5 +90,23 @@ func TestWriteConfigShowIncludesSecurityField(t *testing.T) {
 	out := buf.String()
 	if !strings.Contains(out, "Security.SanitizeInput") || !strings.Contains(out, "true") {
 		t.Fatalf("config show output missing Security.SanitizeInput=true:\n%s", out)
+	}
+}
+
+func TestSQLiteDSNWritableReadsThePathAsTheDriverDoes(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "My c#")
+	if err := os.Mkdir(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "app.db")
+	for _, dsn := range []string{path, sqlitedsn.FileURI(path) + "?_fk=1", ":memory:", "file:/none/x?mode=memory"} {
+		if err := sqliteDSNWritable(dsn); err != nil {
+			t.Errorf("sqliteDSNWritable(%q) = %v", dsn, err)
+		}
+	}
+	for _, dsn := range []string{path + "/none/app.db", "file:/none/app.db", "file://data/app.db", "file:"} {
+		if err := sqliteDSNWritable(dsn); err == nil {
+			t.Errorf("sqliteDSNWritable(%q) = nil, want an error", dsn)
+		}
 	}
 }

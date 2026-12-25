@@ -1,7 +1,9 @@
 package migrations
 
 import (
+	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -84,6 +86,12 @@ func TestListMigrationFiles(t *testing.T) {
 	}
 	if len(skipped) != 1 || skipped[0] != "typo_migration.sql" {
 		t.Fatalf("skipped = %v, want typo_migration.sql", skipped)
+	}
+
+	files, err = ListMigrationFiles(dir)
+	var unrecognized *UnrecognizedFilesError
+	if files != nil || !errors.As(err, &unrecognized) || !slices.Equal(unrecognized.Files, skipped) {
+		t.Fatalf("ListMigrationFiles() = %v, %v, want an UnrecognizedFilesError", files, err)
 	}
 }
 

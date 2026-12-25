@@ -158,10 +158,11 @@ func Authorize(ctx context.Context, store storage.Storage, cl upload.Claimer, p 
 // a record: nothing for no key; otherwise an upload that passes p
 // (upload.Confirm under cl: under p's prefix, stored, within the size, of
 // an accepted type by its bytes). A file that fails is deleted, but only
-// while its claim is pending: never another record's file. Whether this
-// record may take the file is decided when its transaction holds the key
-// (claims.CreateWith fails with claims.ErrNotPending for a file another
-// record holds, or an upload that expired).
+// while its claim is pending: never another record's file. An upload that was
+// swept or discarded before is upload.ErrExpired (a 422). Whether this
+// record may take the file is decided when its transaction holds the key:
+// claims.CreateWith fails with claims.ErrNotPending (a 409) for a file another
+// record holds, or an upload swept since Accept.
 func Accept(ctx context.Context, store storage.Storage, cl upload.Claimer, key string, p upload.Policy) error {
 	if key == "" {
 		return nil

@@ -40,11 +40,13 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		return err
 	}
 
-	files, skipped, err := listMigrationFiles(migrationDir)
+	files, unrecognized, err := ListMigrationFilesWithSkipped(migrationDir)
 	if err != nil {
 		return err
 	}
-	warnSkippedMigrationFiles(opts.Stderr, skipped)
+	if len(unrecognized) > 0 {
+		_, _ = fmt.Fprintf(opts.Stderr, "warning: %v\n", &UnrecognizedFilesError{Files: unrecognized})
+	}
 	revisions, err := listRevisions(db.DB)
 	if err != nil {
 		return err
@@ -73,6 +75,20 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		return fmt.Errorf("migrations: write status: %w", err)
 	}
 
+	schema, err := ledgerSchema(db.DB, opts.Database.Driver)
+	if err != nil {
+		return err
+	}
+	behind := misplacedAtlasRevisions(db.DB, schema, pending)
+	if behind == nil {
+		behind = ledgerBehind(db.DB, files, revisions)
+	}
+	if errors.Is(behind, errLedgerBehind) {
+		_, _ = fmt.Fprintf(opts.Stderr, "warning: %v\n", behind)
+	} else if behind != nil {
+		return behind
+	}
+
 	absWorkDir, err := filepath.Abs(opts.WorkDir)
 	if err != nil {
 		return fmt.Errorf("migrations: resolve work dir: %w", err)
@@ -85,9 +101,9 @@ func Status(ctx context.Context, opts ApplyOptions) error {
 		"--url",
 		atlasURL,
 		"--dir",
-		"file://" + filepath.ToSlash(migrationDir),
+		fileURL(migrationDir),
 	}
-	args = withAtlasRevisionsSchema(opts.Database.Driver, args)
+	args = withAtlasRevisionsSchema(schema, args)
 	hints := newHintWriter(opts.Stderr)
 	runErr := opts.runner.Run(ctx, absWorkDir, opts.AtlasBinary, args, opts.Stdout, hints)
 	hints.Flush()

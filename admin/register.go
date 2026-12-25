@@ -192,7 +192,7 @@ func registerModel(host Host, model any, opts Options) error {
 		}
 	}
 	m.version = detectVersionField(sch)
-	if m.version != nil {
+	if m.version != nil && m.version.name != "-" {
 		m.meta.Version = m.version.name
 	}
 	// The optimistic-lock update path (updateVersioned) and the many-to-many

@@ -355,6 +355,21 @@ func TestCheckDatabaseHistoryGapsSkipTheSchemaComparison(t *testing.T) {
 	}
 }
 
+// TestCheckUnrecognizedFilesAreADirectoryProblem: the migration directory
+// layer names them, so the database is not the one to fix.
+func TestCheckUnrecognizedFilesAreADirectoryProblem(t *testing.T) {
+	stubInspectDatabase(t, func(context.Context, migrations.ApplyOptions) (migrations.DatabaseState, error) {
+		return migrations.DatabaseState{}, &migrations.UnrecognizedFilesError{Files: []string{"notes.sql"}}
+	})
+	pending, schemaLayer := checkDatabaseLayers(context.Background(), checkOptions{
+		dir:      migrations.DirOptions{Driver: config.DatabaseDriverSQLite},
+		database: config.DatabaseConfig{Driver: config.DatabaseDriverSQLite, DSN: "app.db"},
+	}, false)
+	if pending.Status != layerSkipped || schemaLayer.Status != layerSkipped || !strings.Contains(pending.Detail, "migration directory") {
+		t.Fatalf("pending = %+v, schema = %+v, want both skipped", pending, schemaLayer)
+	}
+}
+
 func TestCheckDatabaseTimesOut(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })

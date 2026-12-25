@@ -382,3 +382,134 @@ func TestRequestBodyLimitIgnoresNonJSON(t *testing.T) {
 		t.Fatalf("status = %d, want 200 (non-JSON body is not size-gated); body: %s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestRequestBodyLimitAllowsTwoMiBJSONOnHumaRoute is the regression guard for
+// #499: Huma's per-operation default (1 MiB) must not undercut the documented
+// 8 MiB JSON cap on Huma-registered routes. A 2 MiB JSON body is within the
+// cap and must reach the Huma handler.
+func TestRequestBodyLimitAllowsTwoMiBJSONOnHumaRoute(t *testing.T) {
+	app := newTestApp(t)
+
+	type createBody struct {
+		X string `json:"x"`
+	}
+	type createInput struct {
+		Body createBody
+	}
+	type createOutput struct {
+		Body contract.Data[createBody]
+	}
+	handlerRan := false
+	prefix := app.Config().API.Prefix
+	huma.Register(app.API(), huma.Operation{
+		OperationID: "create-big-thing",
+		Method:      http.MethodPost,
+		Path:        prefix + "/big-things",
+		Summary:     "Create a big thing",
+	}, func(_ context.Context, input *createInput) (*createOutput, error) {
+		handlerRan = true
+		return &createOutput{Body: contract.Data[createBody]{Data: input.Body}}, nil
+	})
+
+	twoMiB := `{"x":"` + strings.Repeat("a", 2<<20) + `"}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, prefix+"/big-things", strings.NewReader(twoMiB))
+	req.Header.Set("Content-Type", "application/json")
+	app.Router().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 for a 2 MiB body under the 8 MiB cap; body: %s", rec.Code, rec.Body.String())
+	}
+	if !handlerRan {
+		t.Fatal("Huma handler did not run for a body under the cap")
+	}
+}
+
+// TestRequestBodyLimitRaisesExplicitOneMiBOnHumaRoute documents the Huma
+// boundary: Huma normalizes both an unset limit and an explicit 1 MiB limit to
+// the same operation value before HumaConfigFor's OnAddOperation sees it, so
+// both are raised to the framework cap.
+func TestRequestBodyLimitRaisesExplicitOneMiBOnHumaRoute(t *testing.T) {
+	app := newTestApp(t)
+
+	type createBody struct {
+		X string `json:"x"`
+	}
+	type createInput struct {
+		Body createBody
+	}
+	type createOutput struct {
+		Body contract.Data[createBody]
+	}
+	handlerRan := false
+	prefix := app.Config().API.Prefix
+	huma.Register(app.API(), huma.Operation{
+		OperationID:  "create-one-mib",
+		Method:       http.MethodPost,
+		Path:         prefix + "/one-mib",
+		MaxBodyBytes: 1 << 20,
+		Summary:      "Create with an explicit one MiB limit",
+	}, func(_ context.Context, input *createInput) (*createOutput, error) {
+		handlerRan = true
+		return &createOutput{Body: contract.Data[createBody]{Data: input.Body}}, nil
+	})
+
+	twoMiB := `{"x":"` + strings.Repeat("a", 2<<20) + `"}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, prefix+"/one-mib", strings.NewReader(twoMiB))
+	req.Header.Set("Content-Type", "application/json")
+	app.Router().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 because Huma's normalized 1 MiB limit is raised to 8 MiB; body: %s", rec.Code, rec.Body.String())
+	}
+	if !handlerRan {
+		t.Fatal("Huma handler did not run for a body under the framework cap")
+	}
+}
+
+func TestRequestBodyLimitMapsHumaOperation413ToPayloadTooLarge(t *testing.T) {
+	app := newTestApp(t)
+
+	type createBody struct {
+		X string `json:"x"`
+	}
+	type createInput struct {
+		Body createBody
+	}
+	type createOutput struct {
+		Body contract.Data[createBody]
+	}
+	handlerRan := false
+	prefix := app.Config().API.Prefix
+	huma.Register(app.API(), huma.Operation{
+		OperationID:  "create-three-mib",
+		Method:       http.MethodPost,
+		Path:         prefix + "/three-mib",
+		MaxBodyBytes: 3 << 20,
+		Summary:      "Create with a three MiB operation limit",
+	}, func(_ context.Context, input *createInput) (*createOutput, error) {
+		handlerRan = true
+		return &createOutput{Body: contract.Data[createBody]{Data: input.Body}}, nil
+	})
+
+	fourMiB := `{"x":"` + strings.Repeat("a", 4<<20) + `"}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, prefix+"/three-mib", strings.NewReader(fourMiB))
+	req.Header.Set("Content-Type", "application/json")
+	app.Router().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413 for the operation's three MiB limit; body: %s", rec.Code, rec.Body.String())
+	}
+	if handlerRan {
+		t.Fatal("Huma handler ran for a body over its operation limit")
+	}
+	var env contract.ErrorEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode error envelope: %v; body: %s", err, rec.Body.String())
+	}
+	if env.Body.Code != contract.CodePayloadTooLarge {
+		t.Fatalf("code = %q, want %q; body: %s", env.Body.Code, contract.CodePayloadTooLarge, rec.Body.String())
+	}
+}

@@ -164,11 +164,18 @@ export function emptyFormValue(field: FieldMeta): unknown {
   return "";
 }
 
-export function rowToFormValues(row: Row, fields: FieldMeta[]): Row {
+export function rowToFormValues(row: Row, fields: FieldMeta[], version?: string): Row {
   const values: Row = {};
   for (const field of fields) {
     const raw = row[field.name];
     values[field.name] = valueToForm(field, raw);
+  }
+  // The optimistic-lock version rides on the row like the primary key, even
+  // when the model lists no field for it (#696). Keep the loaded value so
+  // editBody can send the guard whatever Options.Fields says; it is not a
+  // form field, so no default or empty value is filled in for it.
+  if (version && row[version] !== undefined && row[version] !== null) {
+    values[version] = row[version];
   }
   return values;
 }
@@ -563,12 +570,11 @@ function valueToForm(field: FieldMeta, raw: unknown): unknown {
     return asFileValue(raw);
   }
   if (field.type === "json") {
-    if (raw === undefined || raw === null || raw === "") {
+    if (raw === undefined || raw === null) {
       return "";
     }
-    if (typeof raw === "string") {
-      return raw;
-    }
+    // The JSON text, which formValuesToBody parses: a string has its quotes
+    // (#697), an empty one included.
     try {
       return JSON.stringify(raw, null, 2);
     } catch {

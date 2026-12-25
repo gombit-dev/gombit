@@ -604,3 +604,110 @@ func TestQuery(t *testing.T) {
 	}
 }
 `
+
+type filterPageModel struct {
+	gorm.Model
+	Page int `gombit:"read,write,filterable"`
+}
+
+type filterPerPageModel struct {
+	gorm.Model
+	PerPage int `gombit:"read,write,filterable"`
+}
+
+type filterSearchModel struct {
+	gorm.Model
+	Title  string `gombit:"read,write,searchable"`
+	Search string `gombit:"read,write,filterable"`
+}
+
+type filterOrderingModel struct {
+	gorm.Model
+	Title    string `gombit:"read,write,sortable"`
+	Ordering string `gombit:"read,write,filterable"`
+}
+
+type filterAggregateModel struct {
+	gorm.Model
+	Price     int64  `gombit:"read,write,aggregatable"`
+	Aggregate string `gombit:"read,write,filterable"`
+}
+
+// The Go name alone, and the query name alone.
+type filterPageGoNameModel struct {
+	gorm.Model
+	Page int `gorm:"column:page_no" gombit:"read,write,filterable"`
+}
+
+type filterPageColumnModel struct {
+	gorm.Model
+	Number int `gorm:"column:page" gombit:"read,write,filterable"`
+}
+
+// TestRenderResourceRefusesFilterNamedLikeListParam: make resource refuses
+// these names, but the model is where the field is added later, and generate
+// wrote a handler that did not compile (issue #475).
+func TestRenderResourceRefusesFilterNamedLikeListParam(t *testing.T) {
+	for _, tc := range []struct {
+		model any
+		want  string
+	}{
+		{&filterPageModel{}, `filterPageModel.Page (column "page") is filterable, and "page" is reserved for the list-query params`},
+		{&filterPerPageModel{}, `"per_page" is reserved for the list-query params`},
+		{&filterSearchModel{}, `"search" is reserved for the list-query params`},
+		{&filterOrderingModel{}, `"ordering" is reserved for the list-query params`},
+		{&filterAggregateModel{}, `"aggregate" is reserved for the list-query params`},
+		{&filterPageGoNameModel{}, `Page (column "page_no") is filterable, and "Page" is reserved`},
+		{&filterPageColumnModel{}, `Number (column "page") is filterable, and "page" is reserved`},
+	} {
+		arts, err := RenderResource(tc.model, "clash")
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("RenderResource(%T) error = %v, want %q", tc.model, err, tc.want)
+		}
+		if arts != nil {
+			t.Errorf("RenderResource(%T) returned files with its error", tc.model)
+		}
+	}
+}
+
+// Names that do not clash keep working: a model with one of them may already
+// be in an app.
+type unfilteredParamNamesModel struct {
+	gorm.Model
+	Page    int    `gombit:"read,write,sortable"`
+	PerPage int    `gombit:"read,write"`
+	Search  string `gombit:"read,write,searchable"`
+}
+
+type filterSearchAloneModel struct {
+	gorm.Model
+	Search    string `gombit:"read,write,filterable"`
+	Ordering  string `gombit:"read,write,filterable"`
+	Aggregate string `gombit:"read,write,filterable"`
+}
+
+func TestRenderModelHandlerAllowsParamNamesThatDoNotClash(t *testing.T) {
+	for _, model := range []any{&unfilteredParamNamesModel{}, &filterSearchAloneModel{}} {
+		res, err := buildModelResource(model, "noclash")
+		if err != nil {
+			t.Fatal(err)
+		}
+		src, err := renderModelHandler(res)
+		if err != nil {
+			t.Errorf("renderModelHandler(%T): %v", model, err)
+			continue
+		}
+		assertParses(t, src)
+		// Every input field once: assertParses does not see a redeclaration.
+		_, input, _ := strings.Cut(src, "Input struct {\n")
+		input, _, _ = strings.Cut(input, "\n}")
+		seen := map[string]bool{}
+		for _, line := range strings.Split(input, "\n") {
+			name := strings.Fields(line)[0]
+			if seen[name] {
+				t.Errorf("%T: list input declares %s twice:\n%s", model, name, input)
+			}
+			seen[name] = true
+		}
+	}
+}

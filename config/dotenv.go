@@ -47,18 +47,29 @@ func loadDotEnv() error {
 // for tooling that inspects a directory other than cwd — e.g. gombit contract
 // app --dir.
 func LoadFromDir(dir string) (Config, error) {
-	fileEnv, err := dotEnvValues(filepath.Join(dir, dotEnvFile))
+	lookup, err := LookupFromDir(dir)
 	if err != nil {
 		return Config{}, err
 	}
-	lookup := func(key string) (string, bool) {
+	return LoadFromEnv(lookup)
+}
+
+// LookupFromDir is the lookup LoadFromDir reads the project rooted at dir
+// through: the process environment, then dir/.env. It tells tooling whether a
+// variable is set at all, which a loaded Config does not: there an unset one
+// is its default.
+func LookupFromDir(dir string) (EnvLookup, error) {
+	fileEnv, err := dotEnvValues(filepath.Join(dir, dotEnvFile))
+	if err != nil {
+		return nil, err
+	}
+	return func(key string) (string, bool) {
 		if v, ok := os.LookupEnv(key); ok {
 			return v, true
 		}
 		v, ok := fileEnv[key]
 		return v, ok
-	}
-	return LoadFromEnv(lookup)
+	}, nil
 }
 
 // dotEnvValues parses KEY=VALUE pairs from the .env file at path, first

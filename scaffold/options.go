@@ -11,6 +11,8 @@ import (
 
 	"golang.org/x/mod/module"
 	"golang.org/x/term"
+
+	"github.com/gombit-dev/gombit/internal/uipreset"
 )
 
 const (
@@ -21,20 +23,19 @@ const (
 	// DefaultAuth is Bearer JWT (C3). Cookie mode is first-class (M5-3).
 	DefaultAuth = "jwt"
 	// DefaultUI is minimal/headless (C4). --ui mui scaffolds the MUI CRUD preset.
-	DefaultUI = "minimal"
+	DefaultUI = uipreset.Default
 	// DefaultAPIPrefix is D8.
 	DefaultAPIPrefix = "/api/v1"
 	// DefaultModulePrefix is the module path used when --module is omitted.
 	DefaultModulePrefix = "github.com/example"
 
-	generatedGoVersion = "1.26.9"
+	generatedGoVersion = "1.26.10"
 )
 
 var (
 	validDatabases = []string{"sqlite", "postgres", "mysql"}
 	validCaches    = []string{"memory", "redis", "noop"}
 	validAuths     = []string{"jwt", "cookie"}
-	validUIs       = []string{"minimal", "mui"}
 )
 
 // Options configures application scaffolding.
@@ -119,7 +120,7 @@ func (opts *Options) validate() error {
 	if err := validateChoice("auth", opts.Auth, validAuths); err != nil {
 		return err
 	}
-	if err := validateChoice("ui", opts.UI, validUIs); err != nil {
+	if err := validateChoice("ui", opts.UI, uipreset.Choices()); err != nil {
 		return err
 	}
 	if opts.Module == "" {

@@ -24,6 +24,10 @@ statement-level reading cannot see (a NOT NULL column added to a populated
 table, a foreign key delete rule inside a SQLite table rebuild), use
 [`gombit db plan`](migrations.md#planning-a-change).
 
+It fails without a report when the directory has a `*.sql` file that is not
+named `<version>_<name>.sql`: Atlas would run it, and no report would mention
+it.
+
 ## What it classifies
 
 `gombit db verify` reads each `database/migrations/*.sql` file, strips comments,
@@ -33,19 +37,33 @@ that lose data:
 | Operation | Safety |
 | --- | --- |
 | `create_table`, `add_column`, `create_index`, `drop_index`, `rename_table`, `rename_column` | `non_destructive` |
-| `drop_column`, `drop_table`, `alter_column`, `DELETE` / `TRUNCATE` (as `other`) | **`data_loss`** |
+| `drop_column`, `drop_table`, `alter_column`, `UPDATE` / `DELETE` / `TRUNCATE` / an upsert (as `other`) | **`data_loss`** |
 
 A migration with any `data_loss` operation sets `requires_confirmation: true`.
 It is a statement-level DDL classifier, not a full SQL parser, and it is
 **fail-safe**: only statements it positively recognizes as additive or metadata
 (create table/index/view, add column, insert, grant, …) are `non_destructive`.
-Everything else — `UPDATE`, `TRUNCATE`, any `DELETE` (including MySQL
-multi-table `DELETE t FROM …`), `DROP SCHEMA`/`DROP DATABASE`, every
-`alter_column` (widening or narrowing), and any statement it cannot parse — classifies as `data_loss`
-so a host reviews it. It handles the Postgres (`"`), MySQL (`` ` ``) and SQLite
+Everything else — `UPDATE`, an `INSERT` that can overwrite a row (`INSERT OR
+REPLACE`, `ON CONFLICT … DO UPDATE`, `ON DUPLICATE KEY UPDATE`), `TRUNCATE`, any
+`DELETE` (including MySQL multi-table `DELETE t FROM …`), `DROP SCHEMA`/`DROP
+DATABASE`, every `alter_column` (widening or narrowing), and any statement it
+cannot parse — classifies as `data_loss` so a host reviews it. It handles the Postgres (`"`), MySQL (`` ` ``) and SQLite
 quoting Atlas emits; where SQLite rewrites a drop-column as a table rebuild, the
 old-table `DROP` still flags data loss, and a multi-action `ALTER`
 (`ADD a, DROP b`) still surfaces the drop.
+
+An `ALTER TABLE` action it does not know is `data_loss` too: MySQL's
+`TRUNCATE PARTITION`, `DISCARD TABLESPACE` and `ENGINE = ...` (an engine can be
+one that stores nothing), or PostgreSQL's `SET UNLOGGED`. Adding, renaming,
+constraints, indexes, ownership, storage parameters, triggers, row level
+security and table comments are known.
+
+The databases do not agree on where a string or a comment ends: `5--1` is a
+subtraction only in MySQL, `$$` quotes only in PostgreSQL, and a backslash
+escapes a quote in MySQL. `gombit db verify` does not know which one a
+migration is for, so it reads the SQL as each of them does, and flags it if any
+reading loses data. It also follows an `-- atlas:delimiter` line. In Go,
+`manifest.ClassifyFor` reads for one driver, as `gombit db lint` does.
 
 ## The manifest
 

@@ -10,6 +10,7 @@ import (
 	"github.com/gombit-dev/gombit/contract"
 	"github.com/gombit-dev/gombit/database"
 	"github.com/gombit-dev/gombit/field"
+	"github.com/gombit-dev/gombit/internal/wideint"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -277,7 +278,7 @@ func (h *handlers) updateVersioned(ctx context.Context, m *registered, inst any,
 	if err := h.writeFiles(ctx, cl, db, m, before, inst, func(tx *gorm.DB) error {
 		res := database.ScopeEdit(tx, inst, stored).WithContext(ctx).
 			Model(inst).
-			Where(clause.Eq{Column: clause.Column{Name: m.version.column}, Value: expected}).
+			Where(clause.Eq{Column: clause.Column{Name: m.version.column}, Value: wideint.Arg(tx, inst, m.version.column, expected)}).
 			Clauses(clause.Where{Exprs: m.fileFence(before)}).
 			Select("*").
 			Omit(withAssociations(m.updateOmits(before, inst))...).
@@ -412,7 +413,7 @@ func (h *handlers) loadByID(ctx context.Context, m *registered, id string) (any,
 	}
 	inst := m.newInstance()
 	q := withM2MPreloads(db.WithContext(ctx), m)
-	err = q.Where(clause.Eq{Column: clause.Column{Name: m.pkColumn}, Value: pk}).First(inst).Error
+	err = q.Where(clause.Eq{Column: clause.Column{Name: m.pkColumn}, Value: wideint.Arg(q, inst, m.pkColumn, pk)}).First(inst).Error
 	if err != nil {
 		return nil, database.MapLoadError(ctx, err, "unknown resource", "load resource")
 	}
@@ -472,8 +473,10 @@ func splitM2M(ctx context.Context, m *registered, body map[string]any) (ids map[
 
 // persistWithM2M writes the base row and syncs the many-to-many join tables in
 // a single transaction, so a bad related id (a 422 from the sync) rolls back the
-// parent insert/update instead of leaving an orphan row. A model with no m2m
-// fields writes directly (no transaction needed).
+// parent insert/update instead of leaving an orphan row. An update for a model
+// with no m2m fields writes directly (no transaction needed); a create always
+// runs in a transaction, because the key check after the INSERT has to roll the
+// row back when a model hook wrote a key the admin cannot address.
 // An update leaves the omit columns out of its write (registered.updateOmits)
 // and, for a model with file fields, writes only while the record's file
 // columns still hold the keys it loaded (fence: registered.fileFence), a
@@ -483,7 +486,21 @@ func persistWithM2M(ctx context.Context, db *gorm.DB, m *registered, inst any, i
 		var perr error
 		switch {
 		case creating:
-			perr = tx.WithContext(ctx).Create(inst).Error
+			if perr = tx.WithContext(ctx).Create(inst).Error; perr == nil {
+				// Judge the key the INSERT wrote, not the one the request
+				// read: a model hook can set the primary key, and a row the
+				// admin cannot address must not be stored (issue #695).
+				// Returning the same validation envelope rolls the insert
+				// back, because a create runs in a transaction (below).
+				if m.meta.PK != "" {
+					if msg := unaddressableKey(m.pkString(inst)); msg != "" {
+						perr = contract.WithContext(ctx, contract.Validation(
+							"The request contains invalid fields.",
+							map[string][]string{m.meta.PK: {msg}},
+						))
+					}
+				}
+			}
 		case len(fence) > 0:
 			perr = updateFenced(ctx, tx, m, inst, omit, fence)
 		default:
@@ -498,9 +515,12 @@ func persistWithM2M(ctx context.Context, db *gorm.DB, m *registered, inst any, i
 		}
 		return syncM2M(ctx, tx, m, inst, ids)
 	}
-	if len(m.m2m) == 0 {
+	if len(m.m2m) == 0 && !creating {
 		return write(db)
 	}
+	// A create always takes a transaction: the key check after Create has to
+	// roll the insert back when a model hook wrote a key the admin cannot
+	// address (issue #695).
 	return db.WithContext(ctx).Transaction(write)
 }
 
@@ -670,11 +690,42 @@ func applyWrite(ctx context.Context, m *registered, inst any, body map[string]an
 			}
 			fields[name] = []string{"is set by the server and cannot be stored empty"}
 		}
+		// A row is addressed by the {id} path segment, and the router matches
+		// on the decoded path, so a key with "/" arrives as two segments and
+		// never reaches the detail, update or delete route: a row that can be
+		// listed but not opened, edited or deleted (issue #695). "." and ".."
+		// are one segment, but a URL parser removes dot segments before the
+		// request is sent, so no client can address them either. This is the
+		// cheap refusal of the value the request or a field default supplies;
+		// persistWithM2M checks the key a model hook writes as well.
+		if m.meta.PK != "" {
+			if _, flagged := fields[m.meta.PK]; !flagged {
+				if msg := unaddressableKey(m.pkString(inst)); msg != "" {
+					fields[m.meta.PK] = []string{msg}
+				}
+			}
+		}
 	}
 	if len(fields) > 0 {
 		return contract.WithContext(ctx, contract.Validation("The request contains invalid fields.", fields))
 	}
 	return nil
+}
+
+// unaddressableKey names why the admin cannot reach a row by this primary key
+// value, or "" when it can. Every detail, update and delete path names the row
+// by the {id} segment and the router matches on the decoded path: a "/" makes
+// two segments and matches none of those routes, while "." and ".." are one
+// segment that a URL parser following WHATWG or RFC 3986 removes before the
+// request is sent (issue #695).
+func unaddressableKey(key string) string {
+	switch {
+	case strings.Contains(key, "/"):
+		return `must not contain "/": the admin addresses the row by a single URL path segment`
+	case key == "." || key == "..":
+		return `must not be "." or "..": a URL parser removes that segment`
+	}
+	return ""
 }
 
 // writtenTextProblem refuses a NUL byte or invalid UTF-8 in a string the
@@ -755,21 +806,21 @@ func applyFilters(ctx context.Context, q *gorm.DB, m *registered, values interfa
 		return q, nil
 	}
 	for _, name := range m.meta.Filter {
-		raw := strings.TrimSpace(values.Get(name))
-		if raw == "" {
-			continue
-		}
 		f, ok := m.field(name)
 		if !ok || f.column == "" {
 			continue
 		}
+		raw := values.Get(name)
 		val, err := coerceFilter(raw, f.valueType())
 		if err != nil {
 			return nil, contract.WithContext(ctx, contract.Validation("The request contains invalid fields.", map[string][]string{
 				name: {err.Error()},
 			}))
 		}
-		q = q.Where(clause.Eq{Column: clause.Column{Name: f.column}, Value: val})
+		if val == nil {
+			continue
+		}
+		q = q.Where(clause.Eq{Column: clause.Column{Name: f.column}, Value: wideint.Arg(q, q.Statement.Model, f.column, val)})
 	}
 	return q, nil
 }

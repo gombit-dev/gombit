@@ -45,6 +45,9 @@ var encoderPool = sync.Pool{New: func() any {
 
 // JSONFormat is Huma's JSON format, except that a body that cannot be encoded
 // is answered as an error instead of being handed back to Huma (issue #442).
+// It decodes with Huma's own unmarshaller, so request bodies get every check
+// Huma's default applies, such as refusing duplicate object keys, which would
+// otherwise let a repeated nested object carry values validation never saw.
 //
 // Huma sets the status and then marshals into the response; when marshalling
 // fails it writes the plain-text "error marshaling response" under that status
@@ -84,7 +87,7 @@ func JSONFormat(report func(requestID string, err error)) huma.Format {
 			encoderPool.Put(pe)
 			return nil
 		},
-		Unmarshal: json.Unmarshal,
+		Unmarshal: huma.DefaultJSONFormat.Unmarshal,
 	}
 }
 

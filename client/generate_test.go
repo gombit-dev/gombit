@@ -89,11 +89,12 @@ func TestGenerateNormalizesCustomPrefixPathKeys(t *testing.T) {
 	outDir := filepath.Join(workDir, "frontend", "src", "api", "generated")
 	stderr := new(bytes.Buffer)
 	err := Generate(context.Background(), Options{
-		WorkDir:  workDir,
-		SpecPath: specPath,
-		OutDir:   outDir,
-		Stdout:   ioDiscard{},
-		Stderr:   stderr,
+		WorkDir:   workDir,
+		SpecPath:  specPath,
+		OutDir:    outDir,
+		APIPrefix: "/svc/v2",
+		Stdout:    ioDiscard{},
+		Stderr:    stderr,
 	})
 	if err != nil {
 		t.Fatalf("Generate() error = %v; stderr=%s", err, stderr.String())
@@ -480,6 +481,70 @@ export async function listWidgetRows() {
 	if out, err := tsc.CombinedOutput(); err != nil {
 		t.Fatalf("tsc --noEmit: %v\n%s", err, out)
 	}
+}
+
+// A relative WorkDir is applied once to SpecPath and OutDir, also for the npx
+// process, which runs in WorkDir (issue #698).
+func TestRelativeWorkDir(t *testing.T) {
+	npx := standInNPX(t, `cp "$3" "$5"`)
+	const spec = `{"openapi":"3.1.0","paths":{"/api/v1/widgets":{}}}`
+	for name, write := range map[string]func() error{
+		"Generate": func() error {
+			if err := os.WriteFile(filepath.Join("app", "openapi.json"), []byte(spec), 0o600); err != nil {
+				return err
+			}
+			return Generate(context.Background(), Options{WorkDir: "app", OutDir: "out", NPXBinary: npx})
+		},
+		"CheckDrift": func() error {
+			return CheckDrift(context.Background(), DriftOptions{
+				WorkDir: "app", SpecPath: "openapi.json", OutDir: "out", SpecBytes: []byte(spec), Write: true, NPXBinary: npx,
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			if err := os.Mkdir("app", 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := write(); err != nil {
+				t.Fatal(err)
+			}
+			if schema := readFile(t, filepath.Join("app", "out", "schema.ts")); !strings.Contains(schema, "/api/v1/widgets") {
+				t.Errorf("schema.ts = %s, want the path of the document", schema)
+			}
+			if _, err := os.Stat(filepath.Join("app", "app")); !os.IsNotExist(err) {
+				t.Errorf("app/app exists (%v), want nothing written there", err)
+			}
+		})
+	}
+}
+
+// An openapi-typescript that exits 0 without a schema is a failure: the
+// client's schema.ts must not become an empty file.
+func TestGenerateRefusesAnEmptySchema(t *testing.T) {
+	dir := t.TempDir()
+	writeSampleSpec(t, dir)
+	err := Generate(context.Background(), Options{WorkDir: dir, SpecPath: "openapi.json", OutDir: "out", NPXBinary: standInNPX(t, ":")})
+	if err == nil || !strings.Contains(err.Error(), "wrote no schema") {
+		t.Errorf("Generate() error = %v, want one that says no schema was written", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(dir, "out")); len(entries) != 0 {
+		t.Errorf("out has %v, want nothing", entries)
+	}
+}
+
+// standInNPX is an npx that runs command, called as
+// npx --yes openapi-typescript@x <document> -o <schema>.
+func standInNPX(t *testing.T, command string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in npx is a shell script")
+	}
+	path := filepath.Join(t.TempDir(), "npx")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+command+"\n"), 0o700); err != nil { // #nosec G306 -- it has to be executable.
+		t.Fatal(err)
+	}
+	return path
 }
 
 func requireNode(t *testing.T) {

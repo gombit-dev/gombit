@@ -6,6 +6,7 @@ import (
 	"errors"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -538,6 +539,12 @@ func TestGenerateMUIResourcePages(t *testing.T) {
 	}
 	appDir := filepath.Join(workDir, "demo")
 
+	configPath := filepath.Join(appDir, "gombit.yaml")
+	config := strings.Replace(readFile(t, configPath), "ui: mui", "ui: 'mui' # MUI CRUD preset", 1)
+	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
+		t.Fatalf("write gombit.yaml: %v", err)
+	}
+
 	err := Generate(context.Background(), Options{
 		WorkDir:   appDir,
 		Name:      "Book",
@@ -570,6 +577,47 @@ func TestGenerateMUIResourcePages(t *testing.T) {
 	}
 	if !strings.Contains(formTS, `required: "Title is required"`) {
 		t.Fatalf("MUI form.tsx missing a required-field error message:\n%s", formTS)
+	}
+}
+
+func TestGenerateRejectsInvalidUIConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name, config, want string
+	}{
+		{"unknown preset", "ui: unknown", `ui preset "unknown"`},
+		{"malformed YAML", "ui: [mui", "parse gombit.yaml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workDir := t.TempDir()
+			if err := scaffold.Generate(context.Background(), scaffold.Options{
+				Name:     "demo",
+				Database: "sqlite",
+				WorkDir:  workDir,
+				Stdout:   ioDiscard{},
+			}); err != nil {
+				t.Fatalf("scaffold: %v", err)
+			}
+			appDir := filepath.Join(workDir, "demo")
+			configPath := filepath.Join(appDir, "gombit.yaml")
+			config := strings.Replace(readFile(t, configPath), "ui: minimal", tc.config, 1)
+			if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
+				t.Fatalf("write gombit.yaml: %v", err)
+			}
+
+			err := Generate(context.Background(), Options{
+				WorkDir:   appDir,
+				Name:      "Book",
+				Fields:    []string{"title:string"},
+				Stdout:    ioDiscard{},
+				skipAtlas: true,
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Generate() error = %v, want %q", err, tc.want)
+			}
+			if _, err := os.Stat(filepath.Join(appDir, "internal", "book")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("stat generated resource: %v, want no files written", err)
+			}
+		})
 	}
 }
 
@@ -1010,4 +1058,87 @@ func TestEnsureAtlasKeepsIDFlag(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "gombit make resource Session --id uuid --skip-migrations") {
 		t.Fatalf("error = %v", err)
 	}
+}
+
+// TestPlanRefusesAPackageTheAppCannotImport: a resource whose package name is
+// taken in a file make resource wires it into, by an import, a local variable
+// or the language, used to be written and leave the app not compiling (#469).
+func TestPlanRefusesAPackageTheAppCannotImport(t *testing.T) {
+	appDir := scaffoldNameApp(t)
+	for _, tt := range []struct{ name, want string }{
+		{"Log", `cmd/server/main.go: the file already imports "log"`},
+		{"Context", `cmd/server/main.go: the file already imports "context"`},
+		{"Auth", `internal/platform/database.go: the file already imports "github.com/gombit-dev/gombit/auth"`},
+		{"Error", "error is a predeclared Go identifier"},
+		{"Nil", "nil is a predeclared Go identifier"},
+		{"App", "cmd/server/main.go: a local app"},
+		{"Db", "a local db"},
+		{"Err", "a local err"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// With migrations on and no Atlas: the name is what is reported.
+			_, err := Plan(context.Background(), Options{
+				Name: tt.name, Fields: []string{"title:string"}, WorkDir: appDir, AtlasBin: "no-such-atlas", Stdout: io.Discard,
+			})
+			if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), "choose another name") {
+				t.Fatalf("Plan(%s) error = %v, want a refusal containing %q", tt.name, err, tt.want)
+			}
+		})
+	}
+}
+
+// TestPlanKeepsAnImportTheAppAlreadyHas: the names are refused for a new
+// import only. An app that has a resource named after a builtin, which builds,
+// or one it imports under an alias, can still be re-run, and the call it has is
+// not added a second time.
+func TestPlanKeepsAnImportTheAppAlreadyHas(t *testing.T) {
+	for _, tt := range []struct{ name, imp, call, model string }{
+		{"Copy", `"github.com/example/demo/internal/copy"`, "copy.Register(app)", "&copy.Copy{}"},
+		{"Log", `applog "github.com/example/demo/internal/log"`, "applog.Register(app)", "&applog.Log{}"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			appDir := scaffoldNameApp(t)
+			mainPath := filepath.Join(appDir, "cmd", "server", "main.go")
+			platformPath := filepath.Join(appDir, "internal", "platform", "database.go")
+			product := `"github.com/example/demo/internal/product"`
+			edit := func(path, anchor, extra string) {
+				src := readFile(t, path)
+				src = strings.Replace(src, product, tt.imp+"\n\t"+product, 1)
+				src = strings.Replace(src, anchor, anchor+extra, 1)
+				if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			edit(mainPath, "product.Register(app)", "\n\t"+tt.call)
+			edit(platformPath, "&product.Product{},", " "+tt.model+",")
+
+			plan, err := Plan(context.Background(), Options{
+				Name: tt.name, Fields: []string{"title:string"}, WorkDir: appDir, SkipMigrations: true, Stdout: io.Discard,
+			})
+			if err != nil {
+				t.Fatalf("Plan(%s) error = %v, want nil", tt.name, err)
+			}
+			for _, f := range plan.files {
+				want := map[string]string{serverMainRel: tt.call, platformDBRel: tt.model}[f.relPath]
+				if want == "" {
+					continue
+				}
+				if n := strings.Count(string(f.content), want); n != 1 {
+					t.Errorf("%s has %q %d times, want once:\n%s", f.relPath, want, n, f.content)
+				}
+				if n := strings.Count(string(f.content), "demo/internal/"+strings.ToLower(tt.name)+`"`); n != 1 {
+					t.Errorf("%s imports the package %d times, want once:\n%s", f.relPath, n, f.content)
+				}
+			}
+		})
+	}
+}
+
+func scaffoldNameApp(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := scaffold.Generate(context.Background(), scaffold.Options{Name: "demo", Database: "sqlite", WorkDir: root, Stdout: io.Discard}); err != nil {
+		t.Fatalf("scaffold: %v", err)
+	}
+	return filepath.Join(root, "demo")
 }

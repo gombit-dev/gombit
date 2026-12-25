@@ -1,280 +1,78 @@
 package resourcegen
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"go/ast"
-	"go/format"
 	"go/parser"
 	"go/token"
 	"strconv"
 	"strings"
 
+	"github.com/gombit-dev/gombit/internal/goedit"
+	"github.com/gombit-dev/gombit/internal/goimport"
 	"github.com/gombit-dev/gombit/migrations"
 )
 
 // AddImportAndRegister adds `importPath` and `<pkg>.Register(app)` next to an
 // existing `*.Register(app)` call (the scaffold's product.Register) or, if
-// none exists, immediately before `framework.Run(app)` — including the
+// none exists, immediately before `framework.Run(app)`, including the
 // `if err := framework.Run(app); err != nil` form used by the app template.
+// The call is passed the app the file has there, whatever it is named; see
+// goedit.File.Register for which place is chosen. A file with none is refused.
 // The edit is idempotent: a second call does not duplicate the import or the
-// Register invocation.
+// Register invocation, and an import the file aliases is used by its alias. A
+// package name the file cannot import, because it is predeclared or another
+// import has it, is refused.
 func AddImportAndRegister(src []byte, importPath, pkgName string) ([]byte, error) {
 	if strings.TrimSpace(importPath) == "" || !isGoIdent(pkgName) {
 		return nil, fmt.Errorf("resourcegen: invalid import %q package %q", importPath, pkgName)
 	}
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, serverMainRel, src, parser.ParseComments)
+	file, err := goedit.Parse(serverMainRel, src)
 	if err != nil {
-		return nil, fmt.Errorf("resourcegen: parse %s: %w", serverMainRel, err)
+		return nil, fmt.Errorf("resourcegen: %w", err)
 	}
-	addImport(file, importPath)
-	if err := insertRegisterCall(file, pkgName); err != nil {
-		return nil, err
+	local, err := goimport.Add(file, importPath, pkgName)
+	if err != nil {
+		return nil, fmt.Errorf("resourcegen: %w", err)
 	}
-	return formatFile(fset, file)
+	if err := file.Register(goedit.App(), importPath, local); err != nil {
+		return nil, fmt.Errorf("resourcegen: could not find where to register %s in %s: %w (a product.Register(app) or framework.Run(app) call, with the app in a variable); import %q, call %s.Register with the app yourself, and run this again",
+			pkgName, serverMainRel, err, importPath, local)
+	}
+	return source(file)
 }
 
 // AddAutoMigrateModel adds `&<pkg>.<type>{}` to the AutoMigrate call in
-// internal/platform and ensures importPath is imported. Idempotent.
+// internal/platform that always runs (see migrateTargets for a file with
+// several) and ensures importPath is imported. Idempotent, and
+// refuses a package name as AddImportAndRegister does. A call that passes a
+// slice is refused: no argument can follow it, and
+// CollectAutoMigrateModels would not see the models in it.
 func AddAutoMigrateModel(src []byte, importPath, pkgName, typeName string) ([]byte, error) {
 	if strings.TrimSpace(importPath) == "" || !isGoIdent(pkgName) || !isExportedIdent(typeName) {
 		return nil, fmt.Errorf("resourcegen: invalid AutoMigrate target %s.%s", pkgName, typeName)
 	}
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, platformDBRel, src, parser.ParseComments)
+	file, err := goedit.Parse(platformDBRel, src)
 	if err != nil {
-		return nil, fmt.Errorf("resourcegen: parse %s: %w", platformDBRel, err)
+		return nil, fmt.Errorf("resourcegen: %w", err)
 	}
-	addImport(file, importPath)
-	if err := insertAutoMigrateArg(file, pkgName, typeName); err != nil {
+	local, err := goimport.Add(file, importPath, pkgName)
+	if err != nil {
+		return nil, fmt.Errorf("resourcegen: %w", err)
+	}
+	if err := addAutoMigrateArg(file, local, typeName); err != nil {
 		return nil, err
 	}
-	return formatFile(fset, file)
+	return source(file)
 }
 
-func formatFile(fset *token.FileSet, file *ast.File) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := format.Node(&buf, fset, file); err != nil {
-		return nil, fmt.Errorf("resourcegen: format: %w", err)
-	}
-	formatted, err := format.Source(buf.Bytes())
+func source(file *goedit.File) ([]byte, error) {
+	src, err := file.Source()
 	if err != nil {
-		return nil, fmt.Errorf("resourcegen: format source: %w", err)
+		return nil, fmt.Errorf("resourcegen: %w", err)
 	}
-	return formatted, nil
+	return src, nil
 }
-
-func addImport(file *ast.File, importPath string) {
-	quoted := strconv.Quote(importPath)
-	for _, imp := range file.Imports {
-		if imp.Path != nil && imp.Path.Value == quoted {
-			return
-		}
-	}
-	spec := &ast.ImportSpec{
-		Path: &ast.BasicLit{Kind: token.STRING, Value: quoted},
-	}
-	file.Imports = append(file.Imports, spec)
-
-	for _, decl := range file.Decls {
-		gen, ok := decl.(*ast.GenDecl)
-		if !ok || gen.Tok != token.IMPORT {
-			continue
-		}
-		gen.Specs = append(gen.Specs, spec)
-		if len(gen.Specs) > 1 && gen.Lparen == token.NoPos {
-			gen.Lparen = 1
-		}
-		return
-	}
-
-	decl := &ast.GenDecl{
-		Tok:    token.IMPORT,
-		Lparen: 1,
-		Specs:  []ast.Spec{spec},
-	}
-	file.Decls = append([]ast.Decl{decl}, file.Decls...)
-}
-
-func insertRegisterCall(file *ast.File, pkgName string) error {
-	if countSelectorCalls(file, pkgName, "Register") > 0 {
-		return nil
-	}
-
-	stmt := &ast.ExprStmt{
-		X: &ast.CallExpr{
-			Fun: &ast.SelectorExpr{
-				X:   ast.NewIdent(pkgName),
-				Sel: ast.NewIdent("Register"),
-			},
-			Args: []ast.Expr{ast.NewIdent("app")},
-		},
-	}
-
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
-		}
-		if insertIntoBlock(fn.Body, stmt) {
-			return nil
-		}
-	}
-	return fmt.Errorf("resourcegen: no product.Register(app) or framework.Run(app) registration point in %s", serverMainRel)
-}
-
-func insertIntoBlock(block *ast.BlockStmt, stmt ast.Stmt) bool {
-	if block == nil {
-		return false
-	}
-	afterRegister := -1
-	beforeRun := -1
-	for i, item := range block.List {
-		if stmtAnchorsSelectorCall(item, "", "Register") {
-			afterRegister = i + 1
-		}
-		if stmtAnchorsSelectorCall(item, "framework", "Run") {
-			beforeRun = i
-		}
-	}
-	insertAt := -1
-	switch {
-	case afterRegister >= 0:
-		insertAt = afterRegister
-	case beforeRun >= 0:
-		insertAt = beforeRun
-	}
-	if insertAt >= 0 {
-		list := block.List
-		block.List = append(list[:insertAt:insertAt], append([]ast.Stmt{stmt}, list[insertAt:]...)...)
-		return true
-	}
-	for _, item := range block.List {
-		for _, child := range nestedBlocks(item) {
-			if insertIntoBlock(child, stmt) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func nestedBlocks(stmt ast.Stmt) []*ast.BlockStmt {
-	switch s := stmt.(type) {
-	case *ast.BlockStmt:
-		return []*ast.BlockStmt{s}
-	case *ast.IfStmt:
-		var blocks []*ast.BlockStmt
-		if s.Body != nil {
-			blocks = append(blocks, s.Body)
-		}
-		if s.Else != nil {
-			blocks = append(blocks, nestedBlocks(s.Else)...)
-		}
-		return blocks
-	case *ast.ForStmt:
-		if s.Body != nil {
-			return []*ast.BlockStmt{s.Body}
-		}
-	case *ast.RangeStmt:
-		if s.Body != nil {
-			return []*ast.BlockStmt{s.Body}
-		}
-	}
-	return nil
-}
-
-// stmtAnchorsSelectorCall reports whether stmt itself wraps a selector call,
-// including IfStmt.Init and AssignStmt RHS. Nested bodies are ignored so the
-// caller can recurse and insert at the inner block.
-func stmtAnchorsSelectorCall(stmt ast.Stmt, pkgName, selName string) bool {
-	switch s := stmt.(type) {
-	case *ast.ExprStmt:
-		return exprContainsSelectorCall(s.X, pkgName, selName)
-	case *ast.AssignStmt:
-		for _, rhs := range s.Rhs {
-			if exprContainsSelectorCall(rhs, pkgName, selName) {
-				return true
-			}
-		}
-	case *ast.IfStmt:
-		if s.Init != nil && stmtAnchorsSelectorCall(s.Init, pkgName, selName) {
-			return true
-		}
-		if exprContainsSelectorCall(s.Cond, pkgName, selName) {
-			return true
-		}
-	case *ast.ReturnStmt:
-		for _, result := range s.Results {
-			if exprContainsSelectorCall(result, pkgName, selName) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func exprContainsSelectorCall(expr ast.Expr, pkgName, selName string) bool {
-	if expr == nil {
-		return false
-	}
-	found := false
-	ast.Inspect(expr, func(n ast.Node) bool {
-		if found || n == nil {
-			return false
-		}
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		if isSelectorCall(call, pkgName, selName) {
-			found = true
-			return false
-		}
-		return true
-	})
-	return found
-}
-
-func insertAutoMigrateArg(file *ast.File, pkgName, typeName string) error {
-	found := false
-	ast.Inspect(file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || sel.Sel == nil || sel.Sel.Name != "AutoMigrate" {
-			return true
-		}
-		found = true
-		if hasAutoMigrateModel(call, pkgName, typeName) {
-			return false
-		}
-		call.Args = append(call.Args, &ast.UnaryExpr{
-			Op: token.AND,
-			X: &ast.CompositeLit{
-				Type: &ast.SelectorExpr{
-					X:   ast.NewIdent(pkgName),
-					Sel: ast.NewIdent(typeName),
-				},
-			},
-		})
-		return false
-	})
-	if !found {
-		return fmt.Errorf("resourcegen: %w in %s", errNoAutoMigrate, platformDBRel)
-	}
-	return nil
-}
-
-// errNoAutoMigrate is a platform database.go that calls no AutoMigrate
-// method, as in an app whose schema comes from its migrations. The file then
-// lists no models; a migration the app runs some other way (auth.Migrate, a
-// helper in another file) is not visible in it.
-var errNoAutoMigrate = errors.New("no AutoMigrate call")
 
 // CollectAutoMigrateModels returns every `&pkg.Type{}` argument of AutoMigrate
 // calls in src, resolved to import path + type name via the file's imports.

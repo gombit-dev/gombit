@@ -114,11 +114,16 @@ func open(driver Driver, dialector gorm.Dialector) (*DB, error) {
 	// parameter values inlined and reports every not-found lookup as an error
 	// (issue #439). framework.New replaces it with the app's logger.
 	dropRecorderParams()
+	//
+	// It is set after the connection: GORM logs the error of one that fails,
+	// which can have a piece of the password when the DSN is wrong. The caller
+	// gets that error, and can clean it with config.SanitizeError.
 	installed := newDefaultLogger()
-	gormDB, err := gorm.Open(dialector, &gorm.Config{TranslateError: true, Logger: installed})
+	gormDB, err := gorm.Open(dialector, &gorm.Config{TranslateError: true, Logger: gormlogger.Discard})
 	if err != nil {
 		return nil, fmt.Errorf("database: open %s: %w", driver, err)
 	}
+	gormDB.Logger = installed
 
 	// Narrow a scoped edit of a loaded row (ScopeEdit) to the columns it
 	// changed, before the write checks judge what is written (issue #450).

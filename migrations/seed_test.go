@@ -3,6 +3,7 @@ package migrations
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -130,55 +131,6 @@ INSERT INTO widgets (id, name) VALUES (3, 'gamma');
 	}
 	if len(names) != 3 || names[0] != "alpha" || names[1] != "semi;colon" || names[2] != "gamma" {
 		t.Fatalf("names = %#v, want [alpha semi;colon gamma]", names)
-	}
-}
-
-func TestSplitSQLStatements(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		sql  string
-		want []string
-	}{
-		{
-			name: "two inserts",
-			sql:  "INSERT INTO t VALUES (1); INSERT INTO t VALUES (2);",
-			want: []string{"INSERT INTO t VALUES (1)", "INSERT INTO t VALUES (2)"},
-		},
-		{
-			name: "semicolon inside string",
-			sql:  "INSERT INTO t VALUES ('a;b'); INSERT INTO t VALUES (2)",
-			want: []string{"INSERT INTO t VALUES ('a;b')", "INSERT INTO t VALUES (2)"},
-		},
-		{
-			name: "escaped quote",
-			sql:  "INSERT INTO t VALUES ('it''s;ok');",
-			want: []string{"INSERT INTO t VALUES ('it''s;ok')"},
-		},
-		{
-			name: "line comment with semicolon",
-			sql:  "INSERT INTO t VALUES (1); -- skip; me\nINSERT INTO t VALUES (2);",
-			want: []string{"INSERT INTO t VALUES (1)", "-- skip; me\nINSERT INTO t VALUES (2)"},
-		},
-		{
-			name: "comment only",
-			sql:  "-- just a comment\n/* also comment */",
-			want: nil,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := splitSQLStatements(tt.sql)
-			if len(got) != len(tt.want) {
-				t.Fatalf("len = %d (%#v), want %d (%#v)", len(got), got, len(tt.want), tt.want)
-			}
-			for i := range got {
-				if got[i] != tt.want[i] {
-					t.Fatalf("stmt[%d] = %q, want %q", i, got[i], tt.want[i])
-				}
-			}
-		})
 	}
 }
 
@@ -358,5 +310,29 @@ func TestResetAllowsProductionWithForce(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	if !db.Migrator().HasTable("widgets") {
 		t.Fatal("expected widgets after forced production reset")
+	}
+}
+
+// TestResetKeepsTheDatabaseWithUnrecognizedFiles: migrate refuses them, so the
+// reset must before it drops anything.
+func TestResetKeepsTheDatabaseWithUnrecognizedFiles(t *testing.T) {
+	workDir := t.TempDir()
+	writeFile(t, filepath.Join(workDir, "database", "migrations", "20260101000000.sql"), "CREATE TABLE a (id integer);")
+	cfg := config.DatabaseConfig{Driver: config.DatabaseDriverSQLite, DSN: "file:" + filepath.Join(workDir, "app.db") + "?cache=shared&_fk=1"}
+	db, err := database.Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Exec("CREATE TABLE kept (id integer)").Error; err != nil {
+		t.Fatal(err)
+	}
+	err = Reset(context.Background(), ResetOptions{
+		ApplyOptions: ApplyOptions{WorkDir: workDir, Database: cfg, Stdout: io.Discard, Stderr: io.Discard, runner: &applyFakeAtlas{t: t}},
+		Environment:  config.EnvironmentDevelopment,
+	})
+	var unrecognized *UnrecognizedFilesError
+	if !errors.As(err, &unrecognized) || !db.Migrator().HasTable("kept") {
+		t.Fatalf("Reset() error = %v, table kept = %v, want a refusal that drops nothing", err, db.Migrator().HasTable("kept"))
 	}
 }

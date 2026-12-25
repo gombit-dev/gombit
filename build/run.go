@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/gombit-dev/gombit/internal/procgroup"
 )
 
 const (
@@ -69,6 +70,16 @@ func Run(ctx context.Context, opts Options) error {
 		return fmt.Errorf("build: go not found in PATH")
 	}
 
+	// Only the default --out takes the target's suffix. An explicit --out keeps
+	// go build -o semantics, including the directory form (`--out bin/`).
+	if opts.outDefaulted {
+		goexe, err := toolchainGOEXE(opts, goBin)
+		if err != nil {
+			return err
+		}
+		opts.Out = withGOEXE(opts.Out, goexe)
+	}
+
 	distDir := filepath.Join(opts.WorkDir, filepath.FromSlash(frontendDistRel))
 	staticDir := filepath.Join(opts.WorkDir, filepath.FromSlash(staticRel))
 	outPath := opts.Out
@@ -117,6 +128,24 @@ func Run(ctx context.Context, opts Options) error {
 	return nil
 }
 
+// toolchainGOEXE asks the Go toolchain for the target's executable suffix, so
+// GOOS in the environment, a `go env -w` setting and the toolchain default all
+// resolve exactly as they do for go build itself. It is read-only, so --dry-run
+// stays free of side effects.
+func toolchainGOEXE(opts Options, goBin string) (string, error) {
+	cmd := opts.Command(goBin, "env", "GOEXE")
+	if cmd == nil {
+		return "", errors.New("build: nil command for go env GOEXE")
+	}
+	cmd.Dir = opts.WorkDir
+	cmd.Stderr = opts.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("build: %s env GOEXE: %w", goBin, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 func printPlan(opts Options, frontend frontendPlan, goBin, distDir, staticDir, outPath string) error {
 	var lines []string
 	frontendDir := filepath.Join(opts.WorkDir, frontendDirRel)
@@ -144,30 +173,10 @@ func runCommand(ctx context.Context, opts Options, dir, path string, args []stri
 	cmd.Dir = dir
 	cmd.Stdout = opts.Stdout
 	cmd.Stderr = opts.Stderr
-	if err := runCmdContext(ctx, cmd); err != nil {
+	if err := procgroup.Run(ctx, cmd); err != nil {
 		return err
 	}
 	return nil
-}
-
-func runCmdContext(ctx context.Context, cmd *exec.Cmd) error {
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	done := make(chan error, 1)
-	go func() {
-		done <- cmd.Wait()
-	}()
-	select {
-	case <-ctx.Done():
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		<-done
-		return ctx.Err()
-	case err := <-done:
-		return err
-	}
 }
 
 func displayRel(workDir, full string) string {

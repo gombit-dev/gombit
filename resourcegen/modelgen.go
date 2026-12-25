@@ -495,14 +495,14 @@ func (r modelResource) responseFields() []modelField {
 func (r modelResource) dataType() string       { return unexported(r.TypeName) + "Data" }
 func (r modelResource) createBodyType() string { return unexported(r.TypeName) + "CreateBody" }
 
-// jsonName is the wire field name: derived from the Go field name, the same way
-// the legacy field-grammar path derives it (toSnake, fields.go). It is
+// jsonName is the wire field name: derived from the Go field name, as make
+// resource derives the frontend's (wireName, fieldname.go). It is
 // deliberately NOT f.Column: Column is a persistence decision (ADR-016 puts it
 // under "GORM schema owns"), and a `gorm:"column:..."` override — e.g. legacy
 // database naming inside an embedded struct — must not silently become part of
 // the wire contract without that being an explicit, separate choice (issue #352
 // review).
-func (f modelField) jsonName() string { return toSnake(f.GoName) }
+func (f modelField) jsonName() string { return wireName(f.GoName) }
 
 // responseTag is the struct tag for f in the response DTO: wire name plus doc.
 func (f modelField) responseTag() string {
@@ -512,10 +512,10 @@ func (f modelField) responseTag() string {
 func (f modelField) schemaExtras() string {
 	s := schemaAttr(f.GoType)
 	if f.Format != "" && !strings.Contains(s, `format:"`) {
-		s += ` format:"` + f.Format + `"`
+		s += " " + tagPair("format", f.Format)
 	}
 	if f.Pattern != "" && f.Constraints.Pattern == "" && !strings.Contains(s, `pattern:"`) {
-		s += ` pattern:"` + f.Pattern + `"`
+		s += " " + tagPair("pattern", f.Pattern)
 	}
 	// Huma sets Nullable from a pointer. omitempty clears that unless
 	// nullable:"true" is also set. requestTag adds omitempty when a
@@ -632,10 +632,10 @@ func (f modelField) requestTag() string {
 			tag += ` maxLength:"` + strconv.Itoa(maxLen) + `"`
 		}
 		if f.Constraints.Pattern != "" {
-			tag += ` pattern:"` + f.Constraints.Pattern + `"`
+			tag += " " + tagPair("pattern", f.Constraints.Pattern)
 		}
 		if len(f.Constraints.Enum) > 0 {
-			tag += ` enum:"` + strings.Join(f.Constraints.Enum, ",") + `"`
+			tag += " " + tagPair("enum", strings.Join(f.Constraints.Enum, ","))
 		}
 	}
 	if !f.isDecimal() {
@@ -646,6 +646,9 @@ func (f modelField) requestTag() string {
 		}
 		if f.Constraints.Max != "" {
 			tag += ` maximum:"` + f.Constraints.Max + `"`
+		}
+		if f.exceedsInt64() {
+			tag += ` exclusiveMaximum:"9223372036854775808"`
 		}
 	}
 	tag += ` doc:"` + f.GoName + `"`
@@ -705,6 +708,24 @@ func isUnsignedKind(k reflect.Kind) bool {
 	default:
 		return false
 	}
+}
+
+// exceedsInt64 reports that the field's type and its max accept a value over
+// math.MaxInt64, which no driver has to store: SQLite wraps it to a negative
+// one that no longer scans into the field, so every read of the row fails
+// (#472). The bound in the request is an exclusive 2^63, not a maximum of
+// MaxInt64: Huma compares float64s, where MaxInt64 is 2^63 and the values just
+// above it would pass. That refuses the last 512 legal values too, which JSON
+// numbers do not keep apart either.
+func (f modelField) exceedsInt64() bool {
+	if f.Kind != reflect.Uint && f.Kind != reflect.Uint64 {
+		return false
+	}
+	if f.Constraints.Max == "" {
+		return true
+	}
+	limit, err := strconv.ParseFloat(f.Constraints.Max, 64)
+	return err != nil || limit >= 1<<63
 }
 
 // renderModelDTOs emits the generator-owned DTO/mapper source for one resource:

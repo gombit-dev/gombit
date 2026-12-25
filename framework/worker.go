@@ -32,12 +32,25 @@ const WorkerCommand = "worker"
 // Lease and ShutdownTimeout to its values. opts.Logger defaults to the app's
 // logger. Like RunContext, every return runs the stop hooks and closes what
 // the app opened, so the App cannot be run again.
+//
+// A worker in the web process, next to RunContext, shares the app with it: the
+// start hooks run once, a worker that returns leaves the app open, and the
+// worker stops when RunContext does, which then runs the stop hooks. Start it
+// from a start hook, in a goroutine. Several workers without a web process
+// share the app in the same way, and the last one runs the stop hooks.
 func RunWorker(ctx context.Context, app *App, opts jobs.WorkerOptions) error {
 	if app == nil {
 		return errors.New("framework: nil app")
 	}
+	runner, err := app.join(ctx, false)
+	if err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return nil // it was told to stop as well
+		}
+		return err
+	}
 	if ctx == nil {
-		return errors.Join(errors.New("framework: nil context"), app.runStopHooks())
+		return errors.Join(errors.New("framework: nil context"), runner.leave())
 	}
 	dispatcher := app.Jobs()
 	opts = app.declaredWorkerOptions(opts)
@@ -54,13 +67,13 @@ func RunWorker(ctx context.Context, app *App, opts jobs.WorkerOptions) error {
 	worker, err := jobs.NewWorker(dispatcher.Registry(), dispatcher.Queue(), opts)
 	if err != nil {
 		// Released as on every other return (issue #435).
-		return errors.Join(err, app.runStopHooks())
+		return errors.Join(err, runner.leave())
 	}
-	if err := app.runStartHooks(ctx); err != nil {
-		return errors.Join(err, app.runStopHooks())
+	if err := runner.start(); err != nil {
+		return errors.Join(err, runner.leave())
 	}
-	runErr := worker.Run(ctx)
-	return errors.Join(runErr, app.runStopHooks())
+	runErr := worker.Run(runner.ctx)
+	return errors.Join(runErr, runner.leave())
 }
 
 // declaredWorkerOptions fills opts's zero queues, concurrency, lease and
@@ -318,7 +331,7 @@ func WorkerKillAfterFor(cfg config.Config, args []string) time.Duration {
 
 // WorkerKillAfter is WorkerKillAfterFor at gombit's default configuration.
 //
-// Deprecated: since v0.11.0, use WorkerKillAfterFor with the app's config:
+// Deprecated: since v0.10.1, use WorkerKillAfterFor with the app's config:
 // the app's declared worker and shutdown settings change the figure, and
 // WorkerKillAfter counts gombit's defaults instead.
 func WorkerKillAfter(args []string) time.Duration {

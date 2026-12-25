@@ -1,9 +1,12 @@
 package client
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/gombit-dev/gombit/internal/urlbase"
 )
 
 // TypedAPIPrefix is D8 / DEFAULT_API_PREFIX. Scaffolded pages and the
@@ -13,113 +16,65 @@ import (
 // changes. rewriteAPIRequest maps them back to the live prefix on the wire.
 const TypedAPIPrefix = "/api/v1"
 
-// rewriteSpecPathsForTypedClient copies spec and rewrites OpenAPI path keys
-// from the live API prefix to TypedAPIPrefix. The caller's document on disk
-// is not modified (examples/client contract-drift still compares live Huma
-// paths). A spec that already uses /api/v1 is returned unchanged.
-func rewriteSpecPathsForTypedClient(spec []byte) ([]byte, error) {
+// liveAPIPrefix is the canonical form of an APIPrefix option.
+func liveAPIPrefix(option string) (string, error) {
+	if option == "" {
+		return TypedAPIPrefix, nil
+	}
+	live := urlbase.CanonicalAPIPrefix(option)
+	if live == "" {
+		return "", fmt.Errorf("client: API prefix %q %s", option, urlbase.APIPrefixProblem(option))
+	}
+	return live, nil
+}
+
+// rewriteSpecPathsForTypedClient copies spec and rewrites the OpenAPI path
+// keys under live, the API prefix the app runs with, to TypedAPIPrefix. The
+// caller's document on disk is not modified (examples/client contract-drift
+// still compares live Huma paths). A path outside live keeps its key, and a
+// spec with nothing to rewrite is returned unchanged.
+//
+// live has to be given: the paths alone do not tell it (issue #506). When all
+// of them are /svc/auth/..., the prefix can be /svc or /svc/auth.
+//
+// found reports whether a path is under live. A spec that has paths, but none
+// there, most likely comes from an app that runs with another prefix.
+func rewriteSpecPathsForTypedClient(spec []byte, live string) (out []byte, found bool, err error) {
 	var doc map[string]any
-	if err := json.Unmarshal(spec, &doc); err != nil {
-		return nil, fmt.Errorf("client: parse spec for path rewrite: %w", err)
+	decoder := json.NewDecoder(bytes.NewReader(spec))
+	decoder.UseNumber() // an int64 bound does not fit a float64
+	if err := decoder.Decode(&doc); err != nil {
+		return nil, false, fmt.Errorf("client: parse spec for path rewrite: %w", err)
 	}
 	rawPaths, ok := doc["paths"].(map[string]any)
 	if !ok || len(rawPaths) == 0 {
-		return spec, nil
-	}
-	keys := make([]string, 0, len(rawPaths))
-	for path := range rawPaths {
-		keys = append(keys, path)
-	}
-	live := inferLiveAPIPrefix(keys)
-	if live == "" || live == TypedAPIPrefix {
-		return spec, nil
+		return spec, true, nil
 	}
 
 	rewritten := make(map[string]any, len(rawPaths))
 	for path, value := range rawPaths {
-		newPath := path
 		if path == live || strings.HasPrefix(path, live+"/") {
-			newPath = TypedAPIPrefix + path[len(live):]
+			rewritten[TypedAPIPrefix+path[len(live):]] = value
+			found = true
 		}
-		rewritten[newPath] = value
+	}
+	if !found || live == TypedAPIPrefix {
+		return spec, found, nil
+	}
+	for path, value := range rawPaths {
+		if path == live || strings.HasPrefix(path, live+"/") {
+			continue
+		}
+		// An app can also have a path that is literally /api/v1/x. The client
+		// sends that key to live, so a path under live keeps it.
+		if _, taken := rewritten[path]; !taken {
+			rewritten[path] = value
+		}
 	}
 	doc["paths"] = rewritten
-	out, err := json.Marshal(doc)
+	out, err = json.Marshal(doc)
 	if err != nil {
-		return nil, fmt.Errorf("client: marshal rewritten spec: %w", err)
+		return nil, false, fmt.Errorf("client: marshal rewritten spec: %w", err)
 	}
-	return out, nil
-}
-
-// inferLiveAPIPrefix returns the Huma mount prefix shared by every path.
-// Longest common string prefix is walked back to a slash boundary until no
-// operation path equals the candidate and every remainder starts with a
-// non-parameter segment (so /svc/v2/widgets + /svc/v2/widgets/{id} yields
-// /svc/v2, not /svc/v2/widgets).
-func inferLiveAPIPrefix(paths []string) string {
-	if len(paths) == 0 {
-		return TypedAPIPrefix
-	}
-	if allTypedAPIPrefix(paths) {
-		return TypedAPIPrefix
-	}
-	candidate := paths[0]
-	for _, path := range paths[1:] {
-		candidate = commonStringPrefix(candidate, path)
-	}
-	for {
-		candidate = strings.TrimSuffix(candidate, "/")
-		if candidate == "" || candidate == "/" {
-			return TypedAPIPrefix
-		}
-		if isValidAPIPrefix(candidate, paths) {
-			return candidate
-		}
-		slash := strings.LastIndex(candidate, "/")
-		if slash <= 0 {
-			return TypedAPIPrefix
-		}
-		candidate = candidate[:slash]
-	}
-}
-
-func allTypedAPIPrefix(paths []string) bool {
-	for _, path := range paths {
-		if path != TypedAPIPrefix && !strings.HasPrefix(path, TypedAPIPrefix+"/") {
-			return false
-		}
-	}
-	return true
-}
-
-func isValidAPIPrefix(prefix string, paths []string) bool {
-	if prefix == "" || strings.Contains(prefix, "{") {
-		return false
-	}
-	for _, path := range paths {
-		if path == prefix {
-			return false
-		}
-		if !strings.HasPrefix(path, prefix+"/") {
-			return false
-		}
-		rest := strings.TrimPrefix(path, prefix+"/")
-		seg, _, _ := strings.Cut(rest, "/")
-		if seg == "" || strings.HasPrefix(seg, "{") {
-			return false
-		}
-	}
-	return true
-}
-
-func commonStringPrefix(a, b string) string {
-	n := len(a)
-	if len(b) < n {
-		n = len(b)
-	}
-	i := 0
-	for i < n && a[i] == b[i] {
-		i++
-	}
-	return a[:i]
+	return out, true, nil
 }

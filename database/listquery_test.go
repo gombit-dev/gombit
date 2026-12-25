@@ -48,8 +48,8 @@ func assertListQueryHelpers(t *testing.T, db *DB) {
 		if len(all) != 3 {
 			t.Fatalf("empty filter returned %d rows, want 3 (no-op)", len(all))
 		}
-		// Coerced uint match.
-		q, err = FilterEq(ctx, db.Model(&lqItem{}), "author_id", FilterUint, "1")
+		// Coerced uint match (surrounding whitespace is trimmed for non-string kinds).
+		q, err = FilterEq(ctx, db.Model(&lqItem{}), "author_id", FilterUint, " 1 ")
 		if err != nil {
 			t.Fatalf("author filter: %v", err)
 		}
@@ -58,7 +58,45 @@ func assertListQueryHelpers(t *testing.T, db *DB) {
 			t.Fatalf("author filter find: %v", err)
 		}
 		if len(byAuthor) != 2 {
-			t.Fatalf("author_id=1 returned %d rows, want 2", len(byAuthor))
+			t.Fatalf("author_id=' 1 ' returned %d rows, want 2", len(byAuthor))
+		}
+		// Empty string filter is a no-op.
+		q, err = FilterEq(ctx, db.Model(&lqItem{}), "title", FilterString, "")
+		if err != nil {
+			t.Fatalf("empty string filter: %v", err)
+		}
+		var emptyStringRows []lqItem
+		if err := q.Find(&emptyStringRows).Error; err != nil {
+			t.Fatalf("empty string filter find: %v", err)
+		}
+		if len(emptyStringRows) != 3 {
+			t.Fatalf("empty string filter returned %d rows, want 3 (no-op)", len(emptyStringRows))
+		}
+		// String filter preserves whitespace byte for byte (issue #694).
+		for _, raw := range []string{" sku", "sku ", " "} {
+			dry, err := FilterEq(ctx, db.Session(&gorm.Session{DryRun: true}).Model(&lqItem{}), "code", FilterString, raw)
+			if err != nil {
+				t.Fatalf("FilterString(%q) error: %v", raw, err)
+			}
+			stmt := dry.Find(&[]lqItem{}).Statement
+			if !reflect.DeepEqual(stmt.Vars, []any{raw}) {
+				t.Fatalf("FilterString(%q) vars = %#v, want %#v", raw, stmt.Vars, []any{raw})
+			}
+		}
+		// In-database exact match: leading/trailing space does not match untrimmed row,
+		// and whitespace-only string is an exact filter rather than a no-op.
+		for _, raw := range []string{"Beta 50% off ", " Beta 50% off", " "} {
+			q, err = FilterEq(ctx, db.Model(&lqItem{}), "title", FilterString, raw)
+			if err != nil {
+				t.Fatalf("FilterEq(%q): %v", raw, err)
+			}
+			var rows []lqItem
+			if err := q.Find(&rows).Error; err != nil {
+				t.Fatalf("find: %v", err)
+			}
+			if len(rows) != 0 {
+				t.Fatalf("FilterEq(%q) returned %d rows, want 0", raw, len(rows))
+			}
 		}
 		// A value that does not parse as the kind is a 422 on the column.
 		_, err = FilterEq(ctx, db.Model(&lqItem{}), "author_id", FilterUint, "not-a-number")
@@ -390,4 +428,52 @@ func decodeList(t *testing.T, resp *httptest.ResponseRecorder) ctDecoded {
 		t.Fatalf("decode %s: %v", resp.Body.String(), err)
 	}
 	return out
+}
+
+type narrowRow struct {
+	ID    uint `gorm:"primaryKey"`
+	Small int16
+	Mid   *int32
+	Tiny  uint8
+	Typed int64 `gorm:"type:smallint"`
+	Big   int64
+	Money int `gorm:"type:decimal(12,0)"`
+}
+
+// TestFilterEqBeyondTheColumn is issue #707: PostgreSQL failed the query for a
+// number that does not fit the column, where the others find no row.
+func TestFilterEqBeyondTheColumn(t *testing.T) {
+	assertFilterEqBeyondTheColumn(t, openSQLite(t))
+}
+
+func assertFilterEqBeyondTheColumn(t *testing.T, db *DB) {
+	t.Helper()
+	ctx := context.Background()
+	_ = db.Migrator().DropTable(&narrowRow{})
+	t.Cleanup(func() { _ = db.Migrator().DropTable(&narrowRow{}) })
+	if err := db.AutoMigrate(&narrowRow{}); err != nil {
+		t.Fatal(err)
+	}
+	five := int32(5)
+	if err := db.Create(&narrowRow{Small: 5, Mid: &five, Tiny: 5, Typed: 5, Big: 5, Money: 5}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, column := range []string{"small", "mid", "tiny", "typed", "big", "money"} {
+		for _, kind := range []FilterKind{FilterInt, FilterInt64, FilterUint} {
+			for raw, want := range map[string]int64{"5": 1, "6": 0, "40000": 0, "3000000000": 0, "9223372036854775807": 0} {
+				q, err := FilterEq(ctx, db.Model(&narrowRow{}), column, kind, raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var total int64
+				var rows []narrowRow
+				if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil || total != want {
+					t.Errorf("%s = %s (kind %d): count = %d, %v, want %d", column, raw, kind, total, err, want)
+				}
+				if err := q.Order("id").Limit(10).Find(&rows).Error; err != nil || int64(len(rows)) != want {
+					t.Errorf("%s = %s (kind %d): %d rows, %v, want %d", column, raw, kind, len(rows), err, want)
+				}
+			}
+		}
+	}
 }

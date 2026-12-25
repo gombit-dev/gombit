@@ -511,6 +511,29 @@ func TestPolicyIsValidated(t *testing.T) {
 	}
 }
 
+// TestLargestMaxBytes: the largest MaxBytes a policy may have works, with the
+// limit of a multipart request at math.MaxInt64 (#687).
+func TestLargestMaxBytes(t *testing.T) {
+	p := upload.Policy{MaxBytes: math.MaxInt64 - upload.MaxFormBytes, Types: []string{"*/*"}}
+	store := memory.New()
+	check := func(name string, f upload.File, err error) {
+		t.Helper()
+		if err != nil || f.Size != int64(len(png)) {
+			t.Errorf("%s = %d bytes, %v; want %d, nil", name, f.Size, err, len(png))
+		}
+	}
+	f, err := upload.Receive(store, form(t, part{field: "note", body: []byte("n")}, part{field: "file", filename: "a.png", body: png}), p)
+	check("Receive", f, err)
+	f, err = upload.ReceiveBody(store, httptest.NewRequest(http.MethodPut, "/upload", bytes.NewReader(png)), p)
+	check("ReceiveBody", f, err)
+	f, err = upload.Save(context.Background(), store, bytes.NewReader(png), "a.png", p)
+	check("Save", f, err)
+	p.MaxBytes++
+	if err := p.Validate(); err == nil {
+		t.Error("Validate accepts a larger MaxBytes")
+	}
+}
+
 // TestLongFilenameFitsTheMetadata: a filename that would push the policy's
 // metadata over the limit is shortened, not a failed upload.
 func TestLongFilenameFitsTheMetadata(t *testing.T) {

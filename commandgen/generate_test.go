@@ -5,6 +5,7 @@ import (
 	"context"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -473,4 +474,33 @@ type ioDiscard struct{}
 
 func (ioDiscard) Write(p []byte) (int, error) {
 	return len(p), nil
+}
+
+// TestGenerateRejectsAPackageTheMainCannotImport: a --package whose name is
+// taken in cmd/gombit/main.go, by an import, a local variable or the language,
+// used to be written and leave the app not compiling (#469).
+func TestGenerateRejectsAPackageTheMainCannotImport(t *testing.T) {
+	appDir := scaffoldApp(t)
+	mainBefore := readFile(t, filepath.Join(appDir, "cmd", "gombit", "main.go"))
+	for _, tt := range []struct{ pkg, want string }{
+		{"fmt", `already imports "fmt"`},
+		{"context", `already imports "context"`},
+		{"cli", `already imports "github.com/gombit-dev/gombit/cli"`},
+		{"root", "a local root"},
+		{"stop", "a local stop"},
+		{"print", "predeclared"},
+	} {
+		t.Run(tt.pkg, func(t *testing.T) {
+			err := Generate(context.Background(), Options{Name: "report", Package: tt.pkg, WorkDir: appDir, Stdout: io.Discard})
+			if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), "--package") {
+				t.Fatalf("Generate(--package %s) error = %v, want a refusal containing %q", tt.pkg, err, tt.want)
+			}
+			if _, err := os.Stat(filepath.Join(appDir, "internal", tt.pkg)); !os.IsNotExist(err) {
+				t.Fatalf("internal/%s exists after a refusal (stat: %v)", tt.pkg, err)
+			}
+			if got := readFile(t, filepath.Join(appDir, "cmd", "gombit", "main.go")); got != mainBefore {
+				t.Fatal("cmd/gombit/main.go changed after a refusal")
+			}
+		})
+	}
 }

@@ -165,9 +165,9 @@ a signed URL carries them.
 
 **Local and memory.** `framework.New` mounts `GET` and `HEAD` at
 `GOMBIT_STORAGE_LOCAL_URL`. That is a plain path (`/_storage`, without
-percent-escapes), or an absolute http(s) URL with one, when the files are
-served from another address. `gombit config` and the driver check it with the
-same rule. Its behavior:
+percent-escapes and without `.`, `..` or empty segments), or an absolute
+http(s) URL with one, when the files are served from another address.
+`gombit config` and the driver check it with the same rule. Its behavior:
 
 - A public key is served to anyone without a signature. A request that does
   carry one (an `expires` or `signature` parameter) is checked like any signed
@@ -185,7 +185,8 @@ same rule. Its behavior:
   `/admin`, the health or metrics routes, the docs, or the OpenAPI documents
   fails `framework.New`.
 
-URLs are signed with `GOMBIT_STORAGE_URL_SECRET` (at least 32 bytes). When
+URLs are signed with `GOMBIT_STORAGE_URL_SECRET` (at least 32 bytes; production
+refuses the ones that Gombit's examples publish). When
 that is unset, the key is derived from `GOMBIT_JWT_SECRET`. With neither
 secret, or with `GOMBIT_STORAGE_LOCAL_URL` empty, `URL` returns
 `ErrUnsupported`. A signature also covers the app's name and environment and
@@ -305,9 +306,10 @@ A claim that is `pending` or `deleting` is not the record's to release:
 
 **Abandoned uploads.** Some uploads are never recorded: a direct upload
 granted but never confirmed, or a crash between storing a file and writing
-its record. Their claims stay `pending`. Run `cl.Sweep(ctx, grace)`
-periodically, as a job. It abandons every `pending` claim older than
-`grace` and finishes every `deleting` one. Set `grace` longer than an
+its record. Their claims stay `pending`, or `promoting` where the file was
+copied to its key (below). Run `cl.Sweep(ctx, grace)` periodically, as a job.
+It abandons every such claim older than `grace`, counted from when the key was
+claimed, and finishes every `deleting` one. Set `grace` longer than an
 upload can take to be recorded: more than `Policy.GrantExpiry` plus the
 confirmation, for direct uploads (the example uses twice
 `upload.DefaultGrantExpiry`).
@@ -383,8 +385,10 @@ though: a part still being processed can land after the last fence. Such a
 part is never an object (it cannot be read or published), only storage
 billed to an aborted upload; a bucket lifecycle rule aborting incomplete
 multipart uploads after a day reclaims it, and is recommended on S3. A
-fence that fails keeps the claim for the next sweep. A sweep abandons a `promoting` claim only once the
-promotion's lease (`Policy.UploadTimeout`) has ended. With the local and
+fence that fails keeps the claim for the next sweep. A claim stays `promoting`
+once its copy is done, until a record takes it. A sweep abandons it when it is
+older than `grace`, like a `pending` one, but not before the promotion's lease
+(`Policy.UploadTimeout`) has ended. With the local and
 memory drivers the copy runs in the application process and publishes
 nothing after its call returns.
 
@@ -830,9 +834,10 @@ GOMBIT_STORAGE_S3_FORCE_PATH_STYLE=false      # true for MinIO and most S3-compa
   `gombit config` and the driver check it with the same rule
   (`storage.ValidatePrefix`), so a configuration that validates is one the
   driver accepts.
-- **Metadata** values that aren't printable ASCII (or that contain `=?`) are
-  sent RFC 2047 encoded, which is S3's own encoding for non-ASCII metadata,
-  and decoded on the way back, so they round-trip exactly. The contract's
+- **Metadata** values that aren't printable ASCII are sent RFC 2047 encoded,
+  which is S3's own encoding for non-ASCII metadata, and decoded on the way
+  back, so they round-trip exactly. A value that contains `=?`, which starts
+  such an encoding, is refused, as on every driver. The contract's
   size limit counts the encoded headers, which is exactly how MinIO measures
   them.
 - **Errors.** A missing object is `ErrNotFound`. Throttling, a 5xx or a

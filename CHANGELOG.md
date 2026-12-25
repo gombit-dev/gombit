@@ -10,6 +10,370 @@ version.
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-24
+
+### Changed
+
+- The admin refuses to create a resource whose string primary key it cannot
+  address: a key containing `/`, or one that is `.` or `..`, answers a 422
+  on the key field instead of storing a row that could be listed but never
+  opened, edited or deleted. The key a field default or a model hook writes
+  is judged too, and a refused create is rolled back
+  ([#695](https://github.com/gombit-dev/gombit/issues/695)).
+- The framework requires newer dependencies; Go's minimal version selection
+  moves an app's build to them with the framework upgrade:
+  `github.com/coreos/go-oidc/v3` v3.22.0 and `github.com/go-jose/go-jose/v4`
+  v4.1.8 (the `auth/oidc` provider), which fix security issues in go-jose and
+  refuse RSA keys larger than 4096 bits, also in a provider's key set (see the
+  upgrade notes); the AWS SDK for Go v2 (the S3 storage driver) at
+  `github.com/aws/aws-sdk-go-v2` v1.51.1, `/config` v1.33.30, `/credentials`
+  v1.21.11 and `github.com/aws/smithy-go` v1.31.2;
+  `github.com/pb33f/libopenapi` v0.45.5, which changes its Go API; and
+  `golang.org/x/mod` v0.44.0, `golang.org/x/sys` v0.51.0, `golang.org/x/term`
+  v0.49.0 and `golang.org/x/tools` v0.53.0
+  ([#785](https://github.com/gombit-dev/gombit/pull/785),
+  [#786](https://github.com/gombit-dev/gombit/pull/786),
+  [#787](https://github.com/gombit-dev/gombit/pull/787),
+  [#788](https://github.com/gombit-dev/gombit/pull/788),
+  [#789](https://github.com/gombit-dev/gombit/pull/789),
+  [#805](https://github.com/gombit-dev/gombit/pull/805),
+  [#807](https://github.com/gombit-dev/gombit/pull/807),
+  [#808](https://github.com/gombit-dev/gombit/pull/808),
+  [#809](https://github.com/gombit-dev/gombit/pull/809)).
+
+### Fixed
+
+- On PostgreSQL, a list filter with a number that its `int16`, `int32` or
+  smaller column has no room for, such as `?qty=40000`, gives an empty list, as
+  on SQLite and MySQL. It was a 500. In the admin, so were a filter, a row id,
+  a related id and the `version` of an update like that
+  ([#707](https://github.com/gombit-dev/gombit/issues/707)).
+- `gombit db verify` classifies an `INSERT` that can overwrite a row as data
+  loss: `INSERT OR REPLACE`, `ON CONFLICT … DO UPDATE` and `ON DUPLICATE KEY
+  UPDATE`. `gombit db lint` already did, but `gombit db verify --strict`
+  reported them as safe. See the upgrade notes
+  ([#704](https://github.com/gombit-dev/gombit/issues/704)).
+- `gombit upgrade contract --write` works with a relative `--dir`. It applied the
+  directory twice, so `--dir app` failed with "open app/app/openapi.json: no
+  such file or directory". With `--url` it reported the client as written, but
+  put an empty one in `app/app` and left the app's own stale. Generating a
+  client now also fails when `openapi-typescript` writes no schema
+  ([#698](https://github.com/gombit-dev/gombit/issues/698)).
+- One `Increment`, `cache.IncrementTTL` or `cache.DecrementExisting` call on the
+  Redis cache driver is applied at most once. When the connection was lost after
+  Redis ran the command and before its reply, the client sent it again, and the
+  call counted twice; the sign-in throttle's counters are among those. The call
+  now returns the error
+  ([#700](https://github.com/gombit-dev/gombit/issues/700)).
+- On the Redis cache driver, `cache.IncrementTTL` and `cache.DecrementExisting`
+  return the value the counter holds over the whole `int64` range, as the memory
+  driver does. Above 2^53 they returned a rounded one, and a counter at the
+  maximum came back as the minimum. The value in Redis was always right
+  ([#699](https://github.com/gombit-dev/gombit/issues/699)).
+- The admin keeps a JSON string in a `json` field a string. The edit form showed
+  it without its quotes, so saving `"hello"` failed with "must be valid JSON",
+  and `"42"` became the number 42. The admin API did the same to a
+  `json.RawMessage` field, and to other JSON types stored as bytes such as
+  `gorm.io/datatypes.JSON`: it stored the string `"{\"a\":1}"` as the object
+  `{"a":1}`. A client that sends a document as JSON text in a string has to send
+  the document itself. A `[]byte` field is written as base64, as it is read, so
+  saving the value back keeps the bytes; plain text is refused. See the upgrade
+  notes
+  ([#697](https://github.com/gombit-dev/gombit/issues/697)).
+- `panic(http.ErrAbortHandler)` in a handler cuts the connection, as with plain
+  `net/http`. Gin's recovery swallowed it, so the client got an empty 200, or a
+  truncated body it took for complete, for example when the upstream of an
+  `httputil.ReverseProxy` failed midway. It is no longer logged as a broken pipe
+  either ([#692](https://github.com/gombit-dev/gombit/issues/692)).
+- `claims.Sweep(ctx, grace)` keeps a stored file that no record has taken yet for
+  `grace` on every driver. On S3 a file from `upload.Save` or `upload.Receive`,
+  and on every driver a direct upload that was confirmed, was deleted after
+  `Policy.UploadTimeout` (an hour by default), however long `grace` was, and
+  the record that then named it was refused
+  ([#689](https://github.com/gombit-dev/gombit/issues/689)).
+- `GOMBIT_STORAGE_LOCAL_URL` with a `.`, `..` or empty segment in its path, such
+  as `/files/../_storage` or `/a//b`, is refused. It was accepted, but every
+  storage URL answered 404, and `/x/../api/v1/files` got past the check that
+  keeps the storage route off the API and the framework's own routes.
+  `presign.New` refuses such a `Base` too
+  ([#688](https://github.com/gombit-dev/gombit/issues/688)).
+- `upload.Receive` no longer panics when `Policy.MaxBytes` is the largest value
+  `Policy.Validate` accepts, `math.MaxInt64 - upload.MaxFormBytes`
+  ([#687](https://github.com/gombit-dev/gombit/issues/687)).
+- An interrupted `gombit` command fails. `gombit build --embed`, `gombit new` and
+  the other commands that end by themselves exited 0 without a message after
+  Ctrl+C or a SIGTERM, so `gombit build --embed && ./deploy.sh` deployed after a
+  canceled build. They now say that they were interrupted and exit with 130 for
+  SIGINT, 143 for SIGTERM and 129 for SIGHUP; in an existing app, the app's own
+  `cmd/gombit` exits with 1 until its `main.go` is updated. They also stop
+  everything they started: the package manager's child processes were left
+  running. `gombit dev` and `gombit worker` still exit 0. An app's own command
+  that runs until a signal stops it now has to return `nil` then, and the
+  programs a command runs can no longer ask for a password on the terminal: see
+  the upgrade notes
+  ([#511](https://github.com/gombit-dev/gombit/issues/511)).
+- Old `refresh_tokens` rows are deleted. Every sign-in and refresh wrote a row
+  that nothing removed, so the table grew without bound and kept the device
+  details of sessions long over. A row now goes 7 days after its token expired:
+  each sign-in and refresh deletes the old rows of its user, and the new
+  `auth.Service.PruneRefreshTokens` those of every user, for an app to run on a
+  schedule. A revoked or rotated token's row stays until then, so a reused token
+  is still detected. An app that reads old rows, as a login history for example,
+  has to copy them before it upgrades: see the upgrade notes
+  ([#578](https://github.com/gombit-dev/gombit/issues/578)).
+- `gombit dev` no longer replaces the app's TypeScript client with the schema of
+  another program. It refuses to start when another program listens on the
+  backend's address; it kept running, and generated the client from whatever
+  answered there. When another server takes the address later, it prints a
+  warning and leaves the client as it is
+  ([#510](https://github.com/gombit-dev/gombit/issues/510)).
+- `gombit dev` and `gombit build --embed` work in a new app when pnpm 11 is on
+  `PATH`. Gombit chose pnpm whenever it was installed, and pnpm 11 fails the
+  install with `ERR_PNPM_IGNORED_BUILDS` until esbuild's build script is
+  approved. They now run `npm` unless `frontend/pnpm-lock.yaml` exists, and
+  `pnpm` without that file only when `npm` is absent. A new app also has a
+  `frontend/pnpm-workspace.yaml` that approves the script, so `pnpm install`
+  works in it too. An existing app that uses pnpm 11 needs that file, or a fix
+  to the one a failed install left there, and an app that uses pnpm without a
+  lockfile in `frontend/`, as in a larger pnpm workspace, needs to have one
+  there: see the upgrade notes
+  ([#509](https://github.com/gombit-dev/gombit/issues/509)).
+- The TypeScript client of an app with a custom `GOMBIT_API_PREFIX` has the
+  right paths when all routes share a first segment. The prefix was guessed
+  from the paths: with only `/svc/auth/...` routes it became `/svc/auth`, and
+  the client had `/api/v1/login` for `/svc/auth/login`. `gombit client
+  generate`, `gombit client check`, `gombit upgrade contract`, `gombit db check
+  --openapi-url` and `gombit dev` now take it from the app's configuration, and
+  large integers in the document are no longer rounded
+  ([#506](https://github.com/gombit-dev/gombit/issues/506)).
+- Production refuses the secrets that this repository's examples publish, as it
+  already did the generated-app placeholders. The JWT secret in the examples'
+  READMEs is 40 characters long, so an app deployed with it signed its access
+  tokens with a key anyone can read, and `gombit doctor` did not report it. The
+  published secrets are refused for `GOMBIT_JWT_SECRET`, `GOMBIT_AUTH_MFA_KEY`
+  and `GOMBIT_STORAGE_URL_SECRET`
+  ([#504](https://github.com/gombit-dev/gombit/issues/504)).
+- `HEAD` works on every path that has a `GET` route, with the status and headers
+  of the `GET` and no body. It was a 405 on `/livez`, `/readyz`, `/metrics`,
+  `/openapi.json`, and every API and app route, so health checks and uptime
+  monitors that probe with `HEAD` saw a healthy app as down. The `Allow` header
+  of a 405 lists `HEAD` next to `GET`
+  ([#502](https://github.com/gombit-dev/gombit/issues/502)).
+- The Redis jobs driver takes a `Unique` or `UniqueFor` time, a `LockFor` or a
+  `KeepFor` below one millisecond, as the memory driver does. It sent Redis a
+  `0`, and the dispatch, or every attempt of the job, failed with
+  `ERR invalid expire time`. A part of a millisecond is now rounded up
+  ([#498](https://github.com/gombit-dev/gombit/issues/498)).
+- A worker that is told to stop while it reserves a job hands it back without
+  using one of its attempts. The attempt was counted although the handler never
+  ran, so deploys could use up `MaxAttempts` of a waiting job
+  ([#495](https://github.com/gombit-dev/gombit/issues/495)).
+- A jobs worker inside the web process (`framework.RunWorker` next to
+  `RunContext`) no longer takes the app down with it. The start hooks ran twice,
+  and when the worker stopped it ran the stop hooks and closed the app's job
+  queue and cache while the server was still serving. The hooks now run once,
+  and the worker's return leaves the app open. When the web process stops, it
+  stops the worker, gives its jobs `GOMBIT_SHUTDOWN_TIMEOUT` to finish, as it
+  does requests, and then runs the stop hooks
+  ([#492](https://github.com/gombit-dev/gombit/issues/492)).
+- `gombit db` commands work when the path of the project or of the SQLite
+  database has a space, `#`, `%` or any other character that a URL cannot
+  have. Atlas got the path as it was, and failed or used another one: `/apps/c`
+  for `/apps/c#-apps`, and a database file named `%C3%A9.db` for `é.db`.
+  `gombit new` creates the database in such a directory too, and
+  `gombit doctor` reads the path of a `file:` DSN as SQLite does
+  ([#490](https://github.com/gombit-dev/gombit/issues/490)).
+- On PostgreSQL and SQLite, `gombit db rollback` refuses a down file with
+  transaction statements (`BEGIN`, `COMMIT`, `ROLLBACK`, ...) before it runs any
+  SQL. The file's `COMMIT` ended the transaction of the whole rollback, so when
+  a later down file failed, a part of the rollback was permanent and the error
+  said it was aborted. An empty down file is also refused before any SQL runs,
+  and the error no longer says that the transaction was aborted when aborting it
+  failed ([#489](https://github.com/gombit-dev/gombit/issues/489)).
+- Generated `config/README.md` no longer tells apps to copy `.env.example` over
+  the per-project `.env` JWT secret
+  ([#742](https://github.com/gombit-dev/gombit/issues/742)).
+- `gombit db rollback` and `gombit db seed` run files whose SQL has a `;` that
+  does not end a statement: in the body of a trigger or a stored program, after
+  a backslash-escaped quote or in a `#` comment on MySQL, in a dollar-quoted
+  string, an `E'...'` string or a nested comment on PostgreSQL, and in a
+  backtick-quoted name. They cut the statement there, and the database refused
+  it. A file can also set its delimiter, with `-- atlas:delimiter` or
+  `DELIMITER`, as an up migration can. A statement that is only a MySQL
+  `/*! ... */` comment, as `mysqldump` writes them, is run and no longer
+  skipped
+  ([#488](https://github.com/gombit-dev/gombit/issues/488)).
+- A model's `Validate` sees the row as an update leaves it.
+  `db.Model(&row).Updates(...)` and `.Update(col, val)` used to validate the
+  row as loaded, so an invalid value was committed, and
+  `db.Model(&Product{}).Where(...).Update(...)` validated the empty model, so a
+  valid update was refused. The rows such an update matches are now read, and
+  locked on PostgreSQL and MySQL, to validate them
+  ([#487](https://github.com/gombit-dev/gombit/issues/487)).
+- `Updates` with a struct passed by value no longer panics when the model has
+  a nil embedded pointer with a string, time, float or decimal column, and
+  writing a model no longer allocates that pointer
+  ([#487](https://github.com/gombit-dev/gombit/issues/487)).
+- When the build target is Windows, the default `--out` for `gombit build
+  --embed` is `bin/server.exe`: the suffix comes from the toolchain's
+  `go env GOEXE`, so `GOOS`, `go env -w` and the toolchain default resolve as
+  they do for `go build`. An explicit `--out` keeps `go build -o` semantics
+  and is never rewritten, so `--out bin/` and `--out dist/app-v1.2` mean what
+  they always meant. `go build -o` does not add the suffix when `-o` names a
+  file, so the documented `./bin/server` could not be run (`is not recognized
+  as an internal or external command`). `gombit new` now writes `.air.toml`
+  with `./tmp/server.exe` on every platform, so a scaffold cloned onto Windows
+  works ([#741](https://github.com/gombit-dev/gombit/issues/741)).
+
+- Huma-registered root-API operations now use the framework's 8MiB default
+  body limit instead of Huma's 1MiB default, and Huma-generated 413 responses
+  use `payload_too_large`
+  ([#499](https://github.com/gombit-dev/gombit/issues/499)). `Hidden` and
+  `huma.NewGroup` operations, and operations that document
+  `multipart/form-data`, are left alone and need an explicit `MaxBodyBytes`.
+- `gombit make resource` reads the UI preset as YAML, preserving MUI when
+  `ui: mui` has an inline comment. Unknown presets and malformed
+  `gombit.yaml` files are reported before generation ([#735](https://github.com/gombit-dev/gombit/issues/735)).
+- `gombit make resource` refuses a resource whose table the framework owns:
+  `User`, `Group`, `Permission` and `RefreshToken`, and any name or
+  `many_to_many` field that maps to another auth table, `storage_claims` or
+  the migration bookkeeping tables. The app used to build with the
+  framework's table replaced by the resource's (`users` without `email` or
+  `password_hash`), so register and login answered 500. The check runs while
+  the resource is planned, so nothing is written
+  ([#468](https://github.com/gombit-dev/gombit/issues/468)).
+- `gombit config show`, `gombit doctor`, `config.RedactDSN` and
+  `config.SanitizeError` hide the whole database password for every DSN the
+  driver accepts. They printed part of a MySQL password with an `@` and of a
+  quoted PostgreSQL password with an escaped quote, and all of one written
+  with spaces around the `=` (`password = x`). `gombit createsuperuser` hides
+  it too when it cannot open the database, and `database.Open` no longer lets
+  GORM log the error it returns, which can have a piece of the password
+  ([#486](https://github.com/gombit-dev/gombit/issues/486)).
+- `gombit generate` refuses a model whose `filterable` field has the name of a
+  parameter the list already has: `page` or `per_page`, and `search`,
+  `ordering` or `aggregate` where the resource declares one. It used to exit 0
+  and write a `handler.gen.go` that did not compile, or, for a field that only
+  shares the column name (`gorm:"column:page"`), a list where `?page=2` also
+  filtered by it. Nothing is written now
+  ([#475](https://github.com/gombit-dev/gombit/issues/475)).
+- `gombit db migrate`, `status` and `check` read a MySQL DSN and a PostgreSQL
+  `key=value` DSN as the app's driver does. They refused a MySQL password with
+  an `@`, a unix socket and the default address, and sent `password='secret'`
+  to Atlas with its quotes. A `key=value` DSN without a host, port or database
+  now means the ones the app connects to, not `localhost:5432`, and a MySQL
+  DSN needs no `parseTime=true` for them. No `gombit db` command prints a DSN
+  its driver cannot read: the error had the password. A `postgres://` DSN
+  with an unescaped `@` or `/` in the password is refused before it connects,
+  since the rest of the password was looked up, and printed, as a host
+  ([#485](https://github.com/gombit-dev/gombit/issues/485)).
+- With a PostgreSQL DSN or role that sets a `search_path`, `gombit db migrate`
+  records what it applies, so `gombit db status` and `gombit db rollback` work
+  there. It kept Atlas's table in `public` and looked for it in the app's
+  schema, and failed on every run after applying the migration. Each schema now
+  has its own migration history
+  ([#482](https://github.com/gombit-dev/gombit/issues/482)).
+- `gombit make resource` imports each resource's pages into
+  `frontend/src/resources.tsx` under the names the pages export. It used to
+  guess them from the directory name, so once another resource was generated,
+  one such as `APIKey`, `OrderId` or `HTTPLog` was imported as `ApiKey`,
+  `OrderID` or `HttpLog` and the frontend no longer built. `UrlId` was also
+  imported from a directory that does not exist, and the check for two
+  resources on one path missed it, so `UrlIds` could be generated beside it
+  ([#473](https://github.com/gombit-dev/gombit/issues/473)).
+- `gombit db migrate`, `rollback`, `reset`, `verify` and the other migration
+  commands refuse a migration directory with a `*.sql` file that is not named
+  `<version>_<name>.sql`. They said they were skipping it, but Atlas ran it, it
+  was never recorded, and `gombit db verify --strict` passed without
+  mentioning it. `migrations.ListMigrationFiles` returns an
+  `*migrations.UnrecognizedFilesError` for such a directory
+  ([#483](https://github.com/gombit-dev/gombit/issues/483)).
+- `gombit db lint` and `gombit db verify` no longer miss a statement that
+  follows a `--` inside a string: `INSERT INTO settings VALUES ('--');` hid the
+  `DELETE FROM users;` after it. They read strings and comments as the database
+  does, and follow `-- atlas:delimiter`. An `ALTER TABLE` action they do not
+  know, such as `TRUNCATE PARTITION`, needs a confirmation, where it passed as
+  safe, and so does `DROP key` where that is a column. `manifest.ClassifyFor`
+  and `manifest.StatementsFor` read SQL for one driver
+  ([#484](https://github.com/gombit-dev/gombit/issues/484)).
+- `gombit make resource` writes its migration for the database the app is
+  configured for (`GOMBIT_DATABASE_DRIVER`, from the environment or `.env`), as
+  `gombit db makemigrations` does. It used the `database:` line of
+  `gombit.yaml`, so an app made with SQLite and moved to Postgres got SQLite
+  SQL, after which every migration command failed. With the variable set
+  nowhere and a `gombit.yaml` that names another database than the default, it
+  now refuses, before writing anything
+  ([#476](https://github.com/gombit-dev/gombit/issues/476)).
+- `gombit db migrate` records the migrations it applied before one that fails,
+  as a batch of their own. They were left out of `framework_migrations`, so
+  `gombit db status` listed them as pending and `gombit db rollback` rolled
+  back an older batch, dropping tables they depend on. `gombit db rollback`
+  now also refuses while Atlas has applied a migration that is not recorded,
+  or only a part of one, and `gombit db status` warns about it, saying what to
+  do. A migration that failed partway can be repaired with more or fewer
+  statements than it had, which used to make Atlas crash on the next
+  migration, or skip the rest of the repaired one ([#481](https://github.com/gombit-dev/gombit/issues/481)).
+- `gombit make resource` and `gombit make command` edit `main.go`,
+  `database.go` and `commands.go` without moving your comments: one that ended
+  the line of `product.Register(app)` used to land inside the new call, and a
+  block comment above `framework.Run` made the command fail. The new call is
+  passed the app or root command under the name it has at that place, no longer
+  always `app` or `root`, and an unrelated `Register` such as `sql.Register` is
+  not taken for a registration point. With no place to register at, or an
+  `AutoMigrate(models()...)` call, which used to become invalid Go, nothing is
+  written and the error says what to add
+  ([#477](https://github.com/gombit-dev/gombit/issues/477)).
+- `gombit make resource` leaves hand-written frontend list pages out of the
+  generated route registry and HTTP-path check
+  ([#734](https://github.com/gombit-dev/gombit/issues/734)).
+- The generated create request refuses an unsigned value of 2^63 or more with a
+  422. SQLite stored it as a negative number, which made the create, every later
+  read of the row, and any list with it a 500. Run `gombit generate` to get the bound: see
+  the [upgrade notes](docs/upgrade-notes.md)
+  ([#472](https://github.com/gombit-dev/gombit/issues/472)).
+- `gombit make resource` uses one name for a field in the form, the list page,
+  the `min`/`max` CHECK, the API and the database. The form and the CHECK used
+  the name as typed, which for `address_line_1`, `x_y` or `url_id` is not what
+  the API called the field: the create form failed, and an app with a CHECK on
+  such a field did not start. `url_id` now keeps its name everywhere. A Go name
+  can't keep `address_line_1` or `x_y`, so those are `address_line1` and `xy`,
+  as the API and the database already had them, and `make resource` prints a note
+  saying so. No column name changes, but the API name does, for a new or
+  `--force`d resource, wherever it differed from the column: `url_id` was
+  `urlid`, `x_id` was `xid`, `webURLs` was `web_ur_ls`. A field whose column
+  can't have the API's name is refused, such as `édition` or `café`: GORM reads
+  capitals in ASCII letters only. Pages and models generated before are not
+  rewritten: see the [upgrade notes](docs/upgrade-notes.md)
+  ([#470](https://github.com/gombit-dev/gombit/issues/470)).
+- `gombit make resource` and `gombit make command --package` refuse a name
+  whose package the files they wire it into cannot import, before anything is
+  written: one already imported there (`Log`, `Context`, `Auth`,
+  `--package errors`), one a local variable hides (`App`, `Db`), or a
+  predeclared Go identifier (`Error`, `Nil`). They used to exit 0 and leave an
+  app that did not compile. An app that already has such an import keeps it,
+  and an aliased one is now used by its alias instead of being wired in a
+  second time ([#469](https://github.com/gombit-dev/gombit/issues/469)).
+- `gombit make resource` and `gombit generate` escape a backslash in the struct
+  tags they write. A `regex=^\d+$` (or a `default=` with a backslash) made the
+  model's whole `validate` tag unreadable, so the API and the admin dropped the
+  pattern and the default in it, while the form still enforced the pattern.
+  A model generated before has to be corrected by hand: see the
+  [upgrade notes](docs/upgrade-notes.md)
+  ([#471](https://github.com/gombit-dev/gombit/issues/471)).
+- The form `gombit make resource` writes for a decimal field with `min=` or
+  `max=` passes the app's own typecheck. Its comparison helper had no parameter
+  types, which the scaffold's strict `tsconfig.json` refuses, so
+  `npm run build` and `gombit build --embed` failed. A bound with leading zeros
+  (`min=007`) also reached the MUI form as an octal literal; the zeros are now
+  dropped. A form generated before has to be corrected by hand: see the
+  [upgrade notes](docs/upgrade-notes.md)
+  ([#474](https://github.com/gombit-dev/gombit/issues/474)).
+
+- The admin keeps large integer primary keys and relation IDs exact when
+  opening, editing or deleting records ([#693](https://github.com/gombit-dev/gombit/issues/693)).
+
+## [0.10.1] — 2026-12-16
+
 ### Added
 
 - [The app's processes](docs/app-contract.md#processes) in the application
@@ -55,6 +419,51 @@ version.
   `--metrics-addr`: `gombit worker` waits 60s at the defaults instead of 58s
   (`framework.WorkerKillAfterFor`,
   [#684](https://github.com/gombit-dev/gombit/issues/684)).
+- The framework requires **Go 1.26.10** (`go 1.26.10` in `go.mod`, up from
+  `go 1.26.9`), which `github.com/danielgtaylor/huma/v2` v2.41.0 and
+  `ariga.io/atlas` v1.4.0 require, and `gombit new` pins it in a new app's
+  `go.mod`. An app that moves to this release gets its `go` line raised by
+  `go get` or `go mod tidy`: with the default `GOTOOLCHAIN=auto` the go
+  command downloads the toolchain, and with `GOTOOLCHAIN=local` (or in a
+  build image) Go 1.26.10 or later must be installed first. The benchmark
+  Docker images build with Go 1.26.10
+  ([#768](https://github.com/gombit-dev/gombit/pull/768)).
+- A JSON request body is refused with a 422 `validation_error`, before the
+  handler runs, when it repeats an object key (`{"a":{...},"a":{...}}`), or
+  holds a key that matches a property only case-insensitively and fails that
+  property's validation (`{"role":"user","Role":"admin"}`). Validation saw
+  only the last duplicate while decoding into the input struct merged them,
+  so a repeated nested object could hand the handler values that were never
+  validated. Both bodies were accepted before. `contract.JSONFormat` now
+  decodes with Huma's own unmarshaller, so it gets the duplicate-key check
+  huma v2.41.0 added instead of overriding it with `encoding/json`
+  ([#768](https://github.com/gombit-dev/gombit/pull/768)).
+- The framework requires newer dependencies; Go's minimal version selection
+  moves an app's build to them with the framework upgrade:
+  `github.com/golang-jwt/jwt/v5` v5.4.0, which rejects a token with a line
+  break in any segment, treats `exp: 0` in `MapClaims` as expired and returns
+  `ErrInvalidType` for a mistyped `aud`; `github.com/shopspring/decimal`
+  v1.6.0 (decimal model fields), which refuses to decode exponents above
+  10000, rounds `Pow` and `Ln` correctly and changes other edge behavior (see
+  its [changelog](https://github.com/shopspring/decimal/blob/v1.6.0/CHANGELOG.md));
+  the AWS SDK for Go v2 (the S3 storage driver) at
+  `github.com/aws/aws-sdk-go-v2` v1.48.2, `/service/s3` v1.116.2 and
+  `github.com/aws/smithy-go` v1.28.11; `ariga.io/atlas` v1.4.0;
+  `github.com/danielgtaylor/huma/v2` v2.41.0;
+  `github.com/redis/go-redis/v9` v9.24.1;
+  `github.com/pb33f/libopenapi-validator` v0.16.5 and
+  `github.com/pb33f/libopenapi` v0.43.2; and `golang.org/x/crypto` v0.59.0,
+  `golang.org/x/net` v0.63.0 and `golang.org/x/oauth2` v0.38.0
+  ([#757](https://github.com/gombit-dev/gombit/pull/757),
+  [#758](https://github.com/gombit-dev/gombit/pull/758),
+  [#759](https://github.com/gombit-dev/gombit/pull/759),
+  [#760](https://github.com/gombit-dev/gombit/pull/760),
+  [#761](https://github.com/gombit-dev/gombit/pull/761),
+  [#767](https://github.com/gombit-dev/gombit/pull/767),
+  [#768](https://github.com/gombit-dev/gombit/pull/768),
+  [#769](https://github.com/gombit-dev/gombit/pull/769),
+  [#782](https://github.com/gombit-dev/gombit/pull/782)).
+
 
 ### Deprecated
 
@@ -74,6 +483,14 @@ version.
   and SQLite extended code `275` (`SQLITE_CONSTRAINT_CHECK`), with a wording
   fallback only when no driver error is present
   ([#708](https://github.com/gombit-dev/gombit/issues/708)).
+- Admin rows carry the model's optimistic-lock `version` even when
+  `Options.Fields` does not list it. `meta` still advertised the guard, but the
+  detail row omitted the column, so the SPA's edit body went out version-less,
+  the server guarded on the version it had just loaded inside the PATCH, and a
+  stale edit overwrote a concurrent one with 200 instead of a 409. The version
+  now rides on every row like the primary key, and the SPA keeps the loaded
+  value when it builds the edit body, whether or not `Options.Fields` lists the
+  column ([#696](https://github.com/gombit-dev/gombit/issues/696)).
 - `gombit dev --http` normalises the address it validates, instead of checking
   one value and passing another to the backend. A bare port (`8080`) now reaches
   `GOMBIT_HTTP_ADDR` as `:8080`, and a port outside 1–65535 (`:99999`, `:-1`,
@@ -86,6 +503,16 @@ version.
   dev only fixes the copy it hands the child, so a `.env` value of
   `GOMBIT_HTTP_ADDR=8080` still fails outside dev
   ([#513](https://github.com/gombit-dev/gombit/issues/513)).
+- Admin string/text path IDs, admin string filters, and generated list
+  string/enum filters (`database.FilterEq` for `FilterString`) bind leading,
+  trailing, and whitespace-only values as sent without trimming them: requests
+  targeting a string key with surrounding whitespace (`/%20sku`, `?code=%20sku`)
+  match the intended row rather than the trimmed row (`sku`), and in generated
+  list handlers `?status=%20` filters for `" "` rather than returning all rows
+  while `?status=active%20` no longer matches `"active"`. Only an empty value
+  is treated as unsupplied; equality itself is up to the column's collation
+  (MySQL's default ignores case and accents)
+  ([#694](https://github.com/gombit-dev/gombit/issues/694)).
 
 ## [0.10.0] — 2026-11-21
 
@@ -2532,7 +2959,9 @@ First tagged release. Milestones M0–M5 plus ADMIN-1 through ADMIN-3.
   multi-tenancy, i18n — are **not** included. See
   [the build plan](docs/GOMBIT_BUILD_PLAN.md).
 
-[Unreleased]: https://github.com/gombit-dev/gombit/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/gombit-dev/gombit/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/gombit-dev/gombit/compare/v0.10.1...v0.11.0
+[0.10.1]: https://github.com/gombit-dev/gombit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/gombit-dev/gombit/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/gombit-dev/gombit/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/gombit-dev/gombit/compare/v0.7.1...v0.8.0

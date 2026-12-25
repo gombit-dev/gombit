@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"github.com/gombit-dev/gombit/cache"
 	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/database"
+	"github.com/gombit-dev/gombit/internal/sqlitedsn"
 	"github.com/gombit-dev/gombit/migrations"
 	"github.com/spf13/cobra"
 )
@@ -336,7 +336,7 @@ func checkInsecure(cfg config.Config) doctorCheck {
 	if cfg.Environment == config.EnvironmentProduction && cfg.Auth.JWTSecret != "" {
 		switch {
 		case config.IsInsecureJWTSecret(cfg.Auth.JWTSecret):
-			issues = append(issues, "production JWT secret is the generated-app development placeholder")
+			issues = append(issues, "production JWT secret is a development placeholder or example secret that Gombit's repository publishes")
 		case len(cfg.Auth.JWTSecret) < config.MinProductionJWTSecretLength:
 			issues = append(issues, fmt.Sprintf("production JWT secret is shorter than %d characters", config.MinProductionJWTSecretLength))
 		}
@@ -357,10 +357,14 @@ func checkInsecure(cfg config.Config) doctorCheck {
 }
 
 func sqliteDSNWritable(dsn string) error {
-	path, memory := sqlitePathFromDSN(dsn)
-	if memory {
+	db, err := sqlitedsn.Parse(strings.TrimSpace(dsn))
+	if err != nil {
+		return err
+	}
+	if db.Memory {
 		return nil
 	}
+	path := db.Path
 	if strings.TrimSpace(path) == "" {
 		return errors.New("sqlite DSN path is empty")
 	}
@@ -386,21 +390,6 @@ func sqliteDSNWritable(dsn string) error {
 	_ = file.Close()
 	_ = os.Remove(name)
 	return nil
-}
-
-func sqlitePathFromDSN(dsn string) (path string, memory bool) {
-	trimmed := strings.TrimSpace(dsn)
-	base, query, _ := strings.Cut(trimmed, "?")
-	if base == ":memory:" || strings.Contains(base, ":memory:") || strings.Contains(query, "mode=memory") {
-		return "", true
-	}
-	if strings.HasPrefix(base, "file://") {
-		parsed, err := url.Parse(base)
-		if err == nil && parsed.Path != "" {
-			return parsed.Path, false
-		}
-	}
-	return strings.TrimPrefix(base, "file:"), false
 }
 
 func skippedCheck(name, message string) doctorCheck {

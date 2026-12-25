@@ -79,7 +79,7 @@ import (
 const maxUpload = 10 << 20
 
 // devURLSecret signs this example's links when no secret is configured.
-// Never use a fixed secret outside development.
+// Never use a fixed secret outside development: production refuses this one.
 const devURLSecret = "dev-only-storage-example-url-signing-secret" // #nosec G101 -- a documented development-only value.
 
 // linkLifetime is how long a download link works, counted from the start

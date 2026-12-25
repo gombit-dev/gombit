@@ -50,6 +50,28 @@ discovery" principle — see `framework/router_test.go`'s
 `TestApplicationOwnedRouteRegistrationComposesIndependently`, which proves
 two independently-registered groups compose without cross-module leakage.
 
+## HEAD requests
+
+On the router `framework.New` builds, `HEAD` works on every path that has a
+`GET` route: the probes, the API and the app's own Gin routes. The response has
+the status and headers of the `GET`, without the body, and the `Allow` header of
+a 405 lists `HEAD` next to `GET`.
+
+The `GET` route runs in full, with its middleware (each one once), and its
+middleware and handler see `HEAD` as the request method, as under
+`http.ServeMux`. So:
+
+- A handler registered for both `GET` and `POST` has to test for `POST`, not for
+  "anything but `GET`". Otherwise a `HEAD` runs the write, and in cookie mode
+  without a CSRF token, because `HEAD` is a safe method.
+- A handler that streams (server-sent events, a large export) runs for a `HEAD`
+  too. Return after the headers, or register a `HEAD` route for the path: a
+  `HEAD` route of the app's own is used as it is.
+
+The metrics count these requests with `method="HEAD"` and the route of the
+`GET`. OpenAPI documents only the `GET`. An app that brings its own router with
+`WithRouter` gets Gin's behavior: `HEAD` needs its own route.
+
 ## Middleware ordering
 
 Framework middleware installed before `New` returns wraps every route
@@ -57,7 +79,7 @@ registered afterward, including application route groups and their own
 group-scoped middleware. Order is:
 
 ```text
-Recovery
+Recovery (a panic is a D10 500; `http.ErrAbortHandler` cuts the connection)
   -> request context (request ID + W3C trace context, and — when
      GOMBIT_HTTP_REQUEST_TIMEOUT > 0 — the per-handler deadline; #268)
   -> request metrics
@@ -192,6 +214,30 @@ Other behavior notes (they describe the opt-in layer):
   a context deadline does not abort `Body.Read`, so the size cap and the
   connection read deadline are the brakes on a slow or never-ending JSON
   body (#137).
+
+Huma-registered routes also have Huma's per-operation `MaxBodyBytes` limit.
+`contract.HumaConfigFor` raises Huma's default from 1MiB to 8MiB
+(`contract.MaxRequestBodyBytes`) so typed routes share the framework cap.
+Huma applies this per-operation limit to non-multipart bodies of any content
+type; the Gin middleware above remains JSON-only. A Huma-generated 413 uses
+the same `payload_too_large` envelope. Because Huma normalizes an unset limit
+and an explicit `1 << 20` to the same value before the config hook sees it,
+that exact explicit value is raised too, except for operations whose
+documented request body includes `multipart/form-data`: those are left alone
+whatever their Go input type, because Huma applies no default to a real
+multipart `RawBody` and an explicit 1MiB upload cap must be preserved. Other
+explicit limits are also preserved; use a different value (for example,
+`1<<20 - 1` for just under 1MiB) to configure one. Real multipart operations
+remain unlimited by Huma unless a limit is set explicitly.
+
+The hook only sees operations that Huma adds to the root API and that are not
+`Hidden`. A `Hidden` operation keeps Huma's 1MiB default. An operation
+registered through `huma.NewGroup` is documented from a copy: its OpenAPI
+record is raised to 8MiB, but its handler keeps the 1MiB default. An
+operation that documents `multipart/form-data` but takes a non-multipart
+`RawBody` is also left alone by the hook and keeps Huma's 1MiB default. Do not
+rely on the record for those routes; set `MaxBodyBytes` explicitly to get the
+8MiB cap in the handler.
 
 Canonical design order (draft §13.3) also includes CORS, rate limiting, and
 auth context; those remain deferred. The request body size limit above is the

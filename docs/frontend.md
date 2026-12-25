@@ -24,7 +24,13 @@ See also [cli.md](cli.md) (`gombit new`, `gombit dev`, `gombit build --embed`),
 - React Hook Form with D10 `error.fields` mapping
 
 Package manager D6: the scaffolded `package.json` works with npm (CI uses
-Node 22). `gombit dev` prefers pnpm when it is available.
+Node 22). `gombit dev` uses pnpm only when `frontend/pnpm-lock.yaml` exists,
+otherwise npm, and pnpm only when npm is absent. The scaffold ships
+`frontend/pnpm-workspace.yaml`, which approves esbuild's build script for
+pnpm 11 and later. The `packages: [.]` entry keeps the workspace file valid
+with pnpm 9. pnpm 10.26+ also honors `allowBuilds`; older pnpm 10 may warn
+that it ignored the build script, but esbuild's optional platform package
+still lets the install succeed.
 
 ## Layout
 
@@ -66,7 +72,8 @@ path keys** from the generated placeholder client (D8 default `/api/v1`)
 (`rewriteAPIRequest` in `src/api/apiPrefix.ts`). Changing `.env` and
 restarting does **not** require regenerating frontend **page** source.
 `gombit client generate` / `gombit dev` rewrite live Huma paths in a
-temporary spec copy to `/api/v1` before `openapi-typescript`, so
+temporary spec copy from `GOMBIT_API_PREFIX` to `/api/v1` before
+`openapi-typescript` ([client.md](client.md#generate)), so
 `schema.ts` keys stay `/api/v1/...` and `tsc` still accepts the
 scaffolded calls. The committed `openapi.json` keeps the live prefix
 (contract-drift compares that document). Cookie-mode CSRF/refresh
@@ -194,8 +201,11 @@ gombit client generate --spec openapi.json
 gombit dev
 ```
 
-`gombit make resource` honors `ui:` in `gombit.yaml`. Default (`minimal`
-or missing) stays headless; `ui: mui` emits MUI Table/TextField pages.
+`gombit make resource` reads `ui:` in `gombit.yaml`. The `minimal` preset
+stays headless and is also used when the setting is empty or missing.
+The `mui` preset emits MUI Table/TextField pages. An unknown preset or
+malformed YAML stops the command, including `--dry-run`, before any files
+are written.
 
 A `file` or `image` field gets a file input in the generated form. On
 submit, the form asks the field's upload operation for a grant, sends the
