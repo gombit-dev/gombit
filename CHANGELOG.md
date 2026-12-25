@@ -17,6 +17,11 @@ version.
   routes that end sessions sent it. This covers the routes of the app that use
   `auth.RequireBearer`; a handler that sends its own `WWW-Authenticate` keeps it
   ([#720](https://github.com/gombit-dev/gombit/issues/720)).
+- `gombit upgrade contract --url` and `gombit client check --url` refuse a
+  response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
+  does. With `--write`, they replaced the committed `openapi.json` with any JSON,
+  such as the body of a health endpoint
+  ([#717](https://github.com/gombit-dev/gombit/issues/717)).
 
 ## [0.11.0] — 2026-12-24
 
