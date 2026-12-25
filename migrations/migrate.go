@@ -26,6 +26,9 @@ type ApplyOptions struct {
 	runner commandRunner
 	openDB func(config.DatabaseConfig) (*database.DB, error)
 	now    func() time.Time
+	// afterDrop: Reset has just emptied the schema, so no migration ran in it,
+	// whatever a revisions table elsewhere says.
+	afterDrop bool
 }
 
 func withApplyDefaults(opts ApplyOptions) ApplyOptions {
@@ -140,8 +143,10 @@ func Migrate(ctx context.Context, opts ApplyOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := misplacedAtlasRevisions(db.DB, schema, pending); err != nil {
-		return err
+	if !opts.afterDrop {
+		if err := misplacedAtlasRevisions(db.DB, schema, pending); err != nil {
+			return err
+		}
 	}
 
 	absWorkDir, err := filepath.Abs(opts.WorkDir)

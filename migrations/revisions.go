@@ -13,6 +13,7 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 )
 
 const revisionsTable = "framework_migrations"
@@ -185,6 +186,14 @@ func ListMigrationFilesWithSkipped(dir string) ([]MigrationFile, []string, error
 func ensureRevisionsTable(db *gorm.DB) error {
 	if db == nil {
 		return errors.New("migrations: nil db")
+	}
+	// Two runs that find an empty database both create the table, and all but one
+	// fail, with an error that depends on the driver. The table is there by then,
+	// so the second try has nothing to create. It is the one to tell of any other
+	// error, and to log it.
+	quiet := db.Session(&gorm.Session{Logger: logger.Discard})
+	if quiet.AutoMigrate(&Revision{}) == nil {
+		return nil
 	}
 	if err := db.AutoMigrate(&Revision{}); err != nil {
 		return fmt.Errorf("migrations: ensure %s: %w", revisionsTable, err)
