@@ -22,7 +22,7 @@ gombit new tasks --database sqlite --auth cookie --ui mui
 cd tasks && gombit dev
 ```
 
-> **Status: pre-1.0 (v0.10).** The CRUD loop, the admin, and schema-safety
+> **Status: pre-1.0 (v0.11).** The CRUD loop, the admin, and schema-safety
 > tooling are shipped and CI-gated across SQLite, PostgreSQL, and MySQL;
 > background jobs are shipped and CI-gated against Redis; object storage and
 > upgrade tooling are shipped; and a fault-injection suite runs on every PR.
