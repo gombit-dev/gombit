@@ -141,6 +141,29 @@ const (
 	storePath = "github.com/gombit-dev/gombit/store"
 )
 
+// TestFixWriteThroughASymlink: a symlinked file stays a symlink, and the file
+// it points to is rewritten (#716).
+func TestFixWriteThroughASymlink(t *testing.T) {
+	app := codemodApp(t, map[string]string{"main.go": renameApp})
+	shared := filepath.Join(t.TempDir(), "shared.go")
+	if err := os.WriteFile(shared, []byte(renameApp), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(app, "main.go")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	symlinkOrSkip(t, shared, link)
+	fix, err := upgrade.RunCodemods(context.Background(), app, renames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if written, err := fix.Write(); err != nil || len(written) != 1 {
+		t.Fatalf("Write = %v, %v", written, err)
+	}
+	writtenThrough(t, link, renamedApp)
+}
+
 // codemodApp is an application using codemodFramework, with files.
 func codemodApp(t *testing.T, files map[string]string) string {
 	t.Helper()

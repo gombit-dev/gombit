@@ -2796,3 +2796,13 @@ releases:
           document`, fix what the error names: `gombit openapi generate` already
           refuses that document.
         refs: [717]
+
+      - id: upgrade-writes-through-symlinks
+        kind: informational
+        area: cli
+        summary: "`gombit upgrade` writes a symlinked `gombit.yaml`, `go.mod`, `go.sum` or Go file through its link."
+        details: |
+          `baseline --write`, `fix --write` and the restore after a failed
+          `--to` replaced the link with a new file, and left the file it points
+          to as it was. The link now stays, and that file changes.
+        refs: [716]

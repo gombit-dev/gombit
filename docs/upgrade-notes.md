@@ -20,6 +20,14 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- `gombit upgrade` writes a symlinked `gombit.yaml`, `go.mod`, `go.sum` or Go file through its link. (`upgrade-writes-through-symlinks`, cli, [#716](https://github.com/gombit-dev/gombit/issues/716))
+
+  `baseline --write`, `fix --write` and the restore after a failed
+  `--to` replaced the link with a new file, and left the file it points
+  to as it was. The link now stays, and that file changes.
+
 ## v0.11.0
 
 ### Manual: action required

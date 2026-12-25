@@ -12,6 +12,12 @@ version.
 
 ### Fixed
 
+- `gombit upgrade baseline --write` and `gombit upgrade fix --write` write
+  through a symlink: the link stays, and the file it points to changes. They
+  replaced the link with a new file, and so did `gombit upgrade --to` for `go.mod`
+  and `go.sum` when it restored them. A `gombit.yaml` link that points to nothing
+  is an error
+  ([#716](https://github.com/gombit-dev/gombit/issues/716)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -176,6 +177,43 @@ func TestApplyDependenciesRestoresOnFailure(t *testing.T) {
 				t.Fatalf("go.sum = %v; want it removed, as it did not exist", err)
 			}
 		})
+	}
+}
+
+// TestApplyDependenciesRestoresThroughSymlinks: go.mod and go.sum that are
+// symlinks still are after the restore, and the files they point to are as they
+// were, one that did not exist included (#716).
+func TestApplyDependenciesRestoresThroughSymlinks(t *testing.T) {
+	m, err := ParseManifest([]byte(applyFixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	withFakeGo(t, &fakeGo{fail: "get"})
+	dir, shared := applyApp(t, applyGoMod), t.TempDir()
+	if err := os.Rename(filepath.Join(dir, "go.mod"), filepath.Join(shared, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"go.mod", "go.sum"} { // there is no go.sum yet
+		if err := os.Symlink(filepath.Join(shared, name), filepath.Join(dir, name)); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("cannot make symlinks: %v", err)
+			}
+			t.Fatal(err)
+		}
+	}
+	if _, err := ApplyDependencies(context.Background(), dir, m, "v0.8.0"); err == nil || !strings.Contains(err.Error(), "(go.mod and go.sum are restored)") {
+		t.Fatalf("ApplyDependencies = %v; want a failure, restored", err)
+	}
+	for _, name := range []string{"go.mod", "go.sum"} {
+		if info, err := os.Lstat(filepath.Join(dir, name)); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("%s is no symlink any more (%v)", name, err)
+		}
+	}
+	if got, err := os.ReadFile(filepath.Join(shared, "go.mod")); err != nil || string(got) != applyGoMod { // #nosec G304 -- under t.TempDir()
+		t.Errorf("go.mod = %q, %v; want it restored", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(shared, "go.sum")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("go.sum = %v; want it removed, as it did not exist", err)
 	}
 }
 
