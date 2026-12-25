@@ -2796,3 +2796,9 @@ releases:
           document`, fix what the error names: `gombit openapi generate` already
           refuses that document.
         refs: [717]
+
+      - id: make-resource-path-conflict
+        kind: informational
+        area: cli
+        summary: "`gombit make resource` refuses a name whose HTTP path another resource already serves, also one without frontend pages and the scaffolded `product`. The app panicked at startup before."
+        refs: [725]

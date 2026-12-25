@@ -20,6 +20,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- `gombit make resource` refuses a name whose HTTP path another resource already serves, also one without frontend pages and the scaffolded `product`. The app panicked at startup before. (`make-resource-path-conflict`, cli, [#725](https://github.com/gombit-dev/gombit/issues/725))
+
 ## v0.11.0
 
 ### Manual: action required

@@ -142,6 +142,42 @@ func TestListPageTypeName(t *testing.T) {
 	}
 }
 
+// A resource is found by its package too: an API-only one has no page (#725).
+func TestPathConflictWithoutPages(t *testing.T) {
+	workDir := t.TempDir()
+	write := func(path, content string) {
+		t.Helper()
+		path = filepath.Join(workDir, "internal", path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("bus/"+ResourceMarkerFile, "")
+	write("box/routes.go", "package box\n")
+	write("crate/crate.go", "package crate\n") // the app's own, no resource
+	write("product/routes.go", "package product\n\nconst path = \"/products\"\n")
+	write("web/routes.go", "package web\n") // reserved, and serves another path
+	for input, usedBy := range map[string]string{
+		"Buse": "bus", "Boxe": "box", "Products": "product",
+		"Bus": "", "Crates": "", "Webs": "",
+	} {
+		name, err := parseResourceName(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = checkHTTPPathConflict(workDir, name)
+		if usedBy == "" && err != nil {
+			t.Errorf("%s (%s) = %v, want no conflict", input, name.HTTPPath, err)
+		}
+		if usedBy != "" && (err == nil || !strings.Contains(err.Error(), `already used by "`+usedBy+`"`)) {
+			t.Errorf("%s (%s) = %v, want a conflict with %s", input, name.HTTPPath, err, usedBy)
+		}
+	}
+}
+
 // The path check compares the path a resource on disk really has: url_ids and
 // url_id both serve /url-ids.
 func TestPathConflictUsesTheDirectoryName(t *testing.T) {

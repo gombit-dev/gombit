@@ -12,6 +12,11 @@ version.
 
 ### Fixed
 
+- `gombit make resource` refuses a name whose HTTP path is already served, also
+  when the other resource has no frontend pages, or is the `product` package of
+  a new app (`gombit make resource Products`). It wrote the resource, and the
+  app then panicked at startup with `duplicate operation ID`
+  ([#725](https://github.com/gombit-dev/gombit/issues/725)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,

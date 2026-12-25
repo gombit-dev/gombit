@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	// The read-only Program Mode loader uses the generated app's go.sum.
@@ -638,6 +639,10 @@ func readUI(workDir string) (string, error) {
 	return settings.UI, nil
 }
 
+// checkHTTPPathConflict refuses a resource whose HTTP path another one has: the
+// app would build, and then panic at startup on the second registration. The
+// other one is a package under internal with routes, or a generated frontend
+// page (a resource of which only the pages are left still has its route there).
 func checkHTTPPathConflict(workDir string, name ResourceName) error {
 	dirs := []struct {
 		root   string
@@ -646,7 +651,18 @@ func checkHTTPPathConflict(workDir string, name ResourceName) error {
 		{
 			root: filepath.Join(workDir, "internal"),
 			accept: func(root, pkg string) bool {
-				_, err := os.Stat(filepath.Join(root, pkg, "routes.go"))
+				routes, err := os.ReadFile(filepath.Join(root, pkg, "routes.go")) // #nosec G304 -- the app's own source
+				if _, reserved := reservedPackages[pkg]; reserved {
+					// Not a resource's directory, but it may still serve the
+					// path, as the product package of every new app does.
+					return err == nil && strings.Contains(string(routes), strconv.Quote(httpPathOfDir(pkg)))
+				}
+				if err == nil {
+					return true
+				}
+				// A model-first resource has no routes.go: handler.gen.go
+				// registers its routes.
+				_, err = os.Stat(filepath.Join(root, pkg, ResourceMarkerFile))
 				return err == nil
 			},
 		},
@@ -673,15 +689,8 @@ func checkHTTPPathConflict(workDir string, name ResourceName) error {
 			if !dir.accept(dir.root, entry.Name()) {
 				continue
 			}
-			other, err := resourceNameFromDir(entry.Name())
-			if err != nil {
-				continue
-			}
-			if other.Package == name.Package {
-				continue
-			}
-			if other.HTTPPath == name.HTTPPath {
-				return fmt.Errorf("resourcegen: resource name %q maps to HTTP path %q already used by %q", name.Input, name.HTTPPath, other.Package)
+			if entry.Name() != name.Package && httpPathOfDir(entry.Name()) == name.HTTPPath {
+				return fmt.Errorf("resourcegen: resource name %q maps to HTTP path %q already used by %q", name.Input, name.HTTPPath, entry.Name())
 			}
 		}
 	}

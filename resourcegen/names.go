@@ -139,9 +139,15 @@ func resourceNameFromDir(dir string) (ResourceName, error) {
 	name.FileBase = dir
 	name.PluralSnake = pluralizeSnake(toSnake(dir))
 	name.Kebab = strings.ReplaceAll(name.PluralSnake, "_", "-")
-	name.HTTPPath = "/" + name.Kebab
+	name.HTTPPath = httpPathOfDir(dir)
 	name.Tag = toPascal(name.PluralSnake)
 	return name, nil
+}
+
+// httpPathOfDir is the path that the resource in the feature directory dir
+// serves. Unlike resourceNameFromDir, it also answers for a reserved name.
+func httpPathOfDir(dir string) string {
+	return "/" + strings.ReplaceAll(pluralizeSnake(toSnake(dir)), "_", "-")
 }
 
 func toPascal(s string) string {
