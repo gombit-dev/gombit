@@ -208,6 +208,15 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	if err := goimport.Check(filepath.Dir(platformPath), platformDBRel, newPlatform, ctxData.ImportPath, name.Package, name.TypeName); err != nil {
 		return nil, explainNameError(name, fmt.Errorf("resourcegen: %w", err))
 	}
+	models, err := CollectAutoMigrateModels(newPlatform)
+	if err != nil {
+		return nil, err
+	}
+	self := migrations.Model{ImportPath: ctxData.ImportPath, TypeName: name.TypeName}
+	models = ensureModel(models, self)
+	if err := checkJoinTables(opts.WorkDir, module, name, fields, self, models); err != nil {
+		return nil, err
+	}
 	// Fail closed on a missing Atlas here, in the library, not in a caller: whether
 	// Atlas happens to be on PATH must never change what make resource commits
 	// (#300). It runs after the input checks above, so a bad name or field is
@@ -223,11 +232,6 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 			return nil, err
 		}
 	}
-	models, err := CollectAutoMigrateModels(newPlatform)
-	if err != nil {
-		return nil, err
-	}
-	models = ensureModel(models, migrations.Model{ImportPath: ctxData.ImportPath, TypeName: name.TypeName})
 	files = append(files,
 		fileSpec{relPath: serverMainRel, content: newMain, owned: true},
 		fileSpec{relPath: platformDBRel, content: newPlatform, owned: true},

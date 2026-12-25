@@ -20,6 +20,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- `gombit make resource` refuses a resource or a `many_to_many` field whose table is already a join table of another model, or the other way round, before it writes anything. (`make-resource-join-table-conflict`, cli, [#729](https://github.com/gombit-dev/gombit/issues/729))
+
 ## v0.11.0
 
 ### Manual: action required
