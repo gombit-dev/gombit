@@ -10,6 +10,16 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ## Unreleased
 
+### Manual: action required
+
+- `gombit upgrade contract --url` and `gombit client check --url` fail on a response that is not a valid OpenAPI 3.1 document. (`contract-url-validated`, cli, [#717](https://github.com/gombit-dev/gombit/issues/717))
+
+  They took any JSON, and `--write` replaced the committed document with
+  it. If a CI job fails with `missing openapi 3.1 version`, point `--url`
+  at the app's `/openapi.json`. If it fails with `invalid OpenAPI 3.1
+  document`, fix what the error names: `gombit openapi generate` already
+  refuses that document.
+
 ### Informational
 
 - `gombit new` accepts a prompt's answer in any case, as it does for the flags. (`new-prompt-answers-any-case`, cli, [#744](https://github.com/gombit-dev/gombit/issues/744))
