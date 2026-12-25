@@ -10,6 +10,16 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ## Unreleased
 
+### Manual: action required
+
+- `gombit upgrade contract --url` and `gombit client check --url` fail on a response that is not a valid OpenAPI 3.1 document. (`contract-url-validated`, cli, [#717](https://github.com/gombit-dev/gombit/issues/717))
+
+  They took any JSON, and `--write` replaced the committed document with
+  it. If a CI job fails with `missing openapi 3.1 version`, point `--url`
+  at the app's `/openapi.json`. If it fails with `invalid OpenAPI 3.1
+  document`, fix what the error names: `gombit openapi generate` already
+  refuses that document.
+
 ### Informational
 
 - The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`. (`atlas-with-pgx-dsns`, cli, [#706](https://github.com/gombit-dev/gombit/issues/706))

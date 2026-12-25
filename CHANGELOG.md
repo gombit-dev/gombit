@@ -17,6 +17,11 @@ version.
   knows, such as `default_query_exec_mode=simple_protocol` for PgBouncer. Atlas
   got them as they were and could not connect
   ([#706](https://github.com/gombit-dev/gombit/issues/706)).
+- `gombit upgrade contract --url` and `gombit client check --url` refuse a
+  response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
+  does. With `--write`, they replaced the committed `openapi.json` with any JSON,
+  such as the body of a health endpoint
+  ([#717](https://github.com/gombit-dev/gombit/issues/717)).
 
 ## [0.11.0] — 2026-12-24
 
