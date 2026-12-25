@@ -2796,3 +2796,9 @@ releases:
           document`, fix what the error names: `gombit openapi generate` already
           refuses that document.
         refs: [717]
+
+      - id: client-check-needs-url
+        kind: informational
+        area: cli
+        summary: "`gombit client check` refuses to run without `--url` in an application; it compared the app with the framework's sample API, and `--write` replaced the app's `openapi.json` and client with that API's."
+        refs: [737, 740]

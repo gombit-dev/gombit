@@ -18,6 +18,7 @@ import (
 	"github.com/gombit-dev/gombit/client"
 	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/generate"
+	"github.com/gombit-dev/gombit/internal/shellarg"
 	"github.com/gombit-dev/gombit/migrations"
 	"github.com/gombit-dev/gombit/migrations/schemaplan"
 	"github.com/gombit-dev/gombit/resourcegen"
@@ -461,19 +462,20 @@ func checkClient(ctx context.Context, o checkOptions) checkLayer {
 		l.Status, l.Detail = layerError, oneLine(err.Error())
 		return l
 	}
+	writeClient := "gombit client check --write --url " + shellarg.Quote(withoutPassword(o.openapiURL))
 	var out bytes.Buffer
 	err = checkClientDrift(ctx, client.DriftOptions{
 		WorkDir: o.dir.WorkDir, SpecPath: client.DefaultSpecPath, OutDir: client.DefaultOutDir, APIPrefix: apiPrefix,
-		SpecBytes: spec, Stdout: &out, Stderr: &out,
+		SpecBytes: spec, Stdout: &out, Stderr: &out, WriteCommand: writeClient,
 	})
 	switch {
 	case errors.Is(err, client.ErrDrift):
-		l.Status, l.Detail, l.Fix = layerDrift, oneLine(err.Error()), "gombit client check --write --url "+o.openapiURL
+		l.Status, l.Detail, l.Fix = layerDrift, oneLine(err.Error()), writeClient
 		return l
 	case err != nil:
 		l.Status, l.Detail = layerError, oneLine(err.Error())
 		if errors.Is(err, os.ErrNotExist) {
-			l.Fix = "commit a first client: gombit client check --write --url " + o.openapiURL
+			l.Fix = "commit a first client: " + writeClient
 		}
 		return l
 	}

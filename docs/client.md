@@ -126,12 +126,10 @@ generated client. See that README to typecheck it.
 
 `gombit client check` regenerates the OpenAPI document and TypeScript client
 and fails if committed artifacts would change. The document it compares
-against comes from, in order: `--url` (fetched over HTTP), an in-process
-`huma.API` (only available to Go callers inside this repository, such as
-`client.SampleApp()`), or `client.SampleApp()` itself. `--spec` and `--out`
-default to `openapi.json` and `frontend/src/api/generated` — the same
-defaults as `client generate` — so a bare `gombit client check --url ...` is
-meant to run inside a **generated app**, not this repository.
+against is fetched from `--url`. `--spec` and `--out` default to `openapi.json`
+and `frontend/src/api/generated` — the same defaults as `client generate` — so
+`gombit client check --url ...` is meant to run inside a **generated app**, not
+this repository.
 
 **In a generated app**, with the API running (`gombit dev` or a deployed
 instance):
@@ -144,11 +142,14 @@ A response that is not a valid OpenAPI 3.1 document is an error, and `--write`
 then changes nothing.
 
 `gombit` is a separately compiled binary there, so it has no Go-level
-`huma.API` to compare against — `--url` is required.
+`huma.API` to compare against — `--url` is required, and the command refuses to
+run without it. When it finds drift, the error names the `--write` command with
+the flags you gave.
 
 **In this repository**, the drift check instead guards
 `examples/client/openapi.json` and `examples/client/frontend/src/api/generated`
-against `client.SampleApp()`, so it needs explicit paths:
+against `client.SampleApp()`, with no `--url`. It then needs explicit paths, and
+refuses to run without them:
 
 ```sh
 go run ./cmd/gombit client check --spec examples/client/openapi.json --out examples/client/frontend/src/api/generated

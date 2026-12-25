@@ -12,6 +12,15 @@ version.
 
 ### Fixed
 
+- `gombit client check` needs `--url` in an application. Without it, it compared
+  the app with the framework's sample widget API, always reported drift, and
+  with `--write` replaced the app's `openapi.json` and TypeScript client with
+  that API's. The drift error now names the `--write` command with the flags
+  that were given; it left out `--url`
+  ([#737](https://github.com/gombit-dev/gombit/issues/737)). In this repository it
+  needs `--spec` and `--out`: with their defaults, `--write` left an
+  `openapi.json` and a `frontend/` at the root and never touched the sample client
+  ([#740](https://github.com/gombit-dev/gombit/issues/740)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,

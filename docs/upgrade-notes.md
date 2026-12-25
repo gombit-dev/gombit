@@ -20,6 +20,10 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+### Informational
+
+- `gombit client check` refuses to run without `--url` in an application; it compared the app with the framework's sample API, and `--write` replaced the app's `openapi.json` and client with that API's. (`client-check-needs-url`, cli, [#737](https://github.com/gombit-dev/gombit/issues/737), [#740](https://github.com/gombit-dev/gombit/issues/740))
+
 ## v0.11.0
 
 ### Manual: action required

@@ -48,6 +48,9 @@ type DriftOptions struct {
 	SpecBytes []byte
 	// Write regenerates committed fixtures instead of comparing them.
 	Write bool
+	// WriteCommand is the command line that regenerates them, which the drift
+	// error names. Default: gombit client check --write.
+	WriteCommand string
 	// NPXBinary is the npx executable used by Generate. Default: npx.
 	NPXBinary string
 	Stdout    io.Writer
@@ -108,7 +111,7 @@ func CheckDrift(ctx context.Context, opts DriftOptions) error {
 		for i, d := range drifted {
 			names[i] = displayPath(opts.WorkDir, resolvePath(opts.WorkDir, d.Path))
 		}
-		return fmt.Errorf("%w in %s; regenerate with gombit client check --write", ErrDrift, strings.Join(names, ", "))
+		return fmt.Errorf("%w in %s; regenerate with %s", ErrDrift, strings.Join(names, ", "), opts.WriteCommand)
 	}
 	_, err = fmt.Fprintln(opts.Stdout, "no contract drift")
 	return err
@@ -172,6 +175,9 @@ func normalizeDriftOptions(opts DriftOptions) DriftOptions {
 	}
 	if opts.Stderr == nil {
 		opts.Stderr = io.Discard
+	}
+	if opts.WriteCommand == "" {
+		opts.WriteCommand = "gombit client check --write"
 	}
 	if opts.NPXBinary == "" {
 		opts.NPXBinary = "npx"
