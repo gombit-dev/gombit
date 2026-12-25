@@ -12,6 +12,11 @@ version.
 
 ### Fixed
 
+- `gombit upgrade check` lists the files that build constraints exclude, such as
+  one with `//go:build integration`, when they name a deprecated framework API,
+  and exits 1. It said that no deprecated API is used. `upgrade.CheckDeprecated`
+  returns those files next to the uses
+  ([#712](https://github.com/gombit-dev/gombit/issues/712)).
 - When `.env` has a variable twice, its last value counts, as when a shell loads
   the file with `set -a; . ./.env`. The first one did, so a line added at the end
   to override one above it had no effect

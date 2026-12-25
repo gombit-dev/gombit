@@ -65,7 +65,7 @@ syscall.SIGTERM)`.
 | `gombit version` | Print version and build metadata | REL-4 |
 | `gombit upgrade --dry-run` | Plan an upgrade to a framework release, changing nothing | UPGRADE-3 |
 | `gombit upgrade --to` | Apply an upgrade's dependency changes (go.mod, go.sum) with the go command | UPGRADE-4 |
-| `gombit upgrade check` | Report uses of deprecated framework APIs (from type information); exits 1 when there are any | UPGRADE-5 |
+| `gombit upgrade check` | Report uses of deprecated framework APIs (from type information); exits 1 when there are any, or may be in a file the build excludes | UPGRADE-5 |
 | `gombit upgrade config` | Report an upgrade's configuration changes for the app (never a value from its env files); `--write` upgrades `.env` templates | UPGRADE-7 |
 | `gombit upgrade fix` | Run the framework's codemods: print the patch (default), `--patch FILE`, or `--write` | UPGRADE-6 |
 | `gombit upgrade contract` | Report stale generated contract artifacts (resource `*.gen.go`, OpenAPI document, TypeScript client); `--write` regenerates them | UPGRADE-8 |
@@ -1038,8 +1038,11 @@ information (`go/packages`, `go/types`), never by matching text; the app
 must type-check. When the deprecation names its release (`Deprecated: since
 vX.Y.Z, ...`), a line shows the first release the
 [compatibility policy](compatibility.md#deprecations) lets remove the API,
-and `--json` adds `since`, `removable_from` and `removable_from_major`. It exits 1 when there is
-any use. See [upgrade.md](upgrade.md#checking-for-deprecated-apis).
+and `--json` adds `since`, `removable_from` and `removable_from_major`. Files
+that the current build excludes cannot be checked: those that name a deprecated
+API are listed, to check with their `GOOS`, `GOARCH` or tags
+(`GOFLAGS=-tags=integration`); with `//go:build ignore`, replace the names
+listed, without a rerun. It exits 1 when there is any use or such a file. See [upgrade.md](upgrade.md#checking-for-deprecated-apis).
 
 | Flag | Meaning | Default |
 | --- | --- | --- |
