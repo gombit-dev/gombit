@@ -20,6 +20,23 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+- `gombit db reset` on PostgreSQL drops the schema the migrations run in, and the ones they created, instead of always `public`, and keeps the schema's owner and grants. (`db-reset-postgres-current-schema`, cli, [#702](https://github.com/gombit-dev/gombit/issues/702))
+
+  Nothing changes for an app that uses `public`, has no `CREATE SCHEMA`
+  in its migrations, and connects with one role.
+
+  - If the DSN or the role sets a `search_path`, reset now drops that
+    schema, and `public` stays.
+  - A `search_path` in the DSN that Atlas cannot use is refused before
+    anything is dropped: a list, such as `tenant_1,public`, or a name
+    that needs quotes. Set it to the schema of the app alone.
+  - If another role creates tables in `public`, give it that right
+    yourself: `GRANT CREATE ON SCHEMA public TO <role>`. Reset used to
+    grant everything on `public` to everybody. A database that an
+    earlier reset left that way keeps those grants.
+  - If a reset failed because a schema of your migrations already
+    exists, drop that schema once and reset again.
+
 - A job on its last attempt is no longer filed as failed because its ack was lost, or because it outlived the worker's shutdown. (`jobs-unsettled-last-attempt`, behavior, [#701](https://github.com/gombit-dev/gombit/issues/701))
 
   The worker repeats a failing ack, release or move to the failed jobs
