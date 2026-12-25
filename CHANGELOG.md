@@ -12,6 +12,11 @@ version.
 
 ### Fixed
 
+- A new app's frontend reads `VITE_API_URL` from the root `.env`, where
+  `gombit new` writes it. Vite only read `frontend/.env`, so a split deploy
+  configured as the comment says still called its own origin. An existing app
+  needs a line in `frontend/vite.config.ts`: see the upgrade notes
+  ([#739](https://github.com/gombit-dev/gombit/issues/739)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,

@@ -20,6 +20,17 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+- A new app's `frontend/vite.config.ts` reads `VITE_API_URL` and any other `VITE_*` variable from the app's root `.env`, where `gombit new` writes them; an app generated before ignores them there. (`vite-reads-root-env`, scaffold, [#739](https://github.com/gombit-dev/gombit/issues/739))
+
+  Only an app that sets a `VITE_*` variable in its root `.env` has to
+  act. Either add `envDir: "..",` to `defineConfig` in
+  `frontend/vite.config.ts`, and move what is in `frontend/.env*` to
+  the root, since Vite then stops reading it, or move the variable to
+  `frontend/.env`.
+
+  With `envDir`, `gombit build --embed` reads the root `.env` too:
+  leave `VITE_API_URL` empty there for a single binary.
+
 ## v0.11.0
 
 ### Manual: action required
