@@ -12,6 +12,11 @@ version.
 
 ### Fixed
 
+- `gombit make resource` refuses `min=` / `max=` on every column name that
+  SQLite, PostgreSQL or MySQL does not accept in the CHECK constraint (`rank`,
+  `rows`, `interval`, `placing` and some 220 more). It wrote the resource, and
+  then its migration failed with a syntax error
+  ([#731](https://github.com/gombit-dev/gombit/issues/731)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,
