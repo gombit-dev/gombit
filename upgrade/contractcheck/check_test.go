@@ -427,6 +427,21 @@ func TestCheckContractWithoutDocumentOrNPX(t *testing.T) {
 }
 
 // writeTree writes files (path -> content) under dir.
+// TestCheckRegenerateCommandsQuoteThePaths: the commands to run can be copied
+// into a shell also when a path has a space.
+func TestCheckRegenerateCommandsQuoteThePaths(t *testing.T) {
+	r, err := contractcheck.Check(context.Background(), t.TempDir(), contractcheck.Options{SpecPath: "my docs/openapi.json", OutDir: "web app/generated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := check(r, contractcheck.OpenAPI).Regenerate; !strings.HasSuffix(got, ` --out "my docs/openapi.json"`) {
+		t.Errorf("openapi: %s", got)
+	}
+	if got := check(r, contractcheck.Client).Regenerate; got != `gombit client generate --spec "my docs/openapi.json" --out "web app/generated"` {
+		t.Errorf("client: %s", got)
+	}
+}
+
 func writeTree(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for name, content := range files {

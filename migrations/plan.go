@@ -194,9 +194,13 @@ func (ws *workspace) loadSchema(ctx context.Context, opts Options, models []Mode
 
 // hasMigrations reports whether the migration directory holds any up
 // migration. Before the first one, the current schema is empty and every
-// desired table is new, so there is nothing a gate could flag.
+// desired table is new, so there is nothing a gate could flag. makemigrations
+// creates the directory with that first one, so it need not exist.
 func (ws *workspace) hasMigrations() (bool, error) {
 	files, err := ListMigrationFiles(ws.migrationDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}

@@ -112,7 +112,8 @@ Dependency changes:
   github.com/gombit-dev/gombit v0.7.0 -> v0.7.1 (require)
 
 Go commands run:
-  go get github.com/gombit-dev/gombit@v0.7.1
+  go get -modfile=go.mod github.com/gombit-dev/gombit@v0.7.1
+  go get -modfile=go.mod -t github.com/gombit-dev/gombit@v0.7.1 ./...
 
 go.mod:
   - require github.com/gombit-dev/gombit v0.7.0
@@ -128,8 +129,11 @@ Review them with `git diff go.mod go.sum`. Still to do (not applied):
   downgrade, a workspace, a local checkout, a fork).
 - **The go command does the work.** Each `replace` the plan names is edited
   first (`go mod edit -dropreplace`, or `-replace`), then `go get
-  github.com/gombit-dev/gombit@vX.Y.Z` moves the require and records the sums
-  it needs. The resolution is Go's own (minimal version selection), so the
+  github.com/gombit-dev/gombit@vX.Y.Z` moves the require, and `go get -t
+  github.com/gombit-dev/gombit@vX.Y.Z ./...` records the modules and sums the
+  app's packages and tests need with it, so that the app builds. Files that
+  the current platform or a build tag leaves out are not covered: `go mod
+  tidy` covers them too. The resolution is Go's own (minimal version selection), so the
   same go.mod, module sources and go command give the same result (your
   `GOFLAGS`, `GOPROXY` and toolchain take part, as for any `go get`, and the
   go command may update the `go` or `toolchain` line); `go get` keeps the old
@@ -146,6 +150,10 @@ Review them with `git diff go.mod go.sum`. Still to do (not applied):
   command, its exit status, and everything Go printed. A result whose build
   is not the target release (another directive deciding it) is refused too.
   Either way `go.mod` and `go.sum` get back the bytes they had.
+- **A removed package does not stop it.** When the app imports a package that
+  no module has with the target (a breaking release can remove one), the
+  upgrade is applied and says which package it is: change the import, then
+  run `go mod tidy`.
 - **Only the dependencies.** The plan's automatic and manual changes are
   printed as still to do; they are not applied.
 - **Never a migration.** It runs no migration, in any environment. When the
@@ -192,6 +200,17 @@ Deprecated framework APIs used: 1
   a framework object from a package outside the loaded graph stops the scan;
   either is an error, with Go's diagnostics, rather than a scan that misses
   uses.
+- **Build constraints.** Files the current build excludes, such as one with
+  `//go:build integration`, or `_windows.go` elsewhere, are not type-checked, so
+  their uses cannot be resolved. Those that name a deprecated API are listed as
+  not checked, with the names, and the command exits 1. Check them with their
+  `GOOS`, `GOARCH` or tags: `GOFLAGS=-tags=integration gombit upgrade check`. That
+  does not work for `//go:build ignore`, a tag that files of Go's standard
+  library have too: replace the names listed for such a file without a rerun.
+  A file that does not parse is listed when it imports the framework. A
+  function, type, constant, variable or package counts when the file takes it
+  from its framework package. A method or a field counts by its name alone, so
+  such a file may turn out to have no use.
 - **Output:** file, line and column, the symbol (`pkg.Name`,
   `pkg.Type.Field`, `(*pkg.Type).Method`) and the deprecation. When the
   deprecation names its release (`Deprecated: since vX.Y.Z, ...`, as every
@@ -199,8 +218,9 @@ Deprecated framework APIs used: 1
   the first release the [compatibility policy](compatibility.md#deprecations)
   lets remove the API. `--json` prints the uses as a list, with `since` and
   `removable_from` (and `removable_from_major`, v1.0.0 for a pre-1.0
-  deprecation) when the release is named. It exits 1 when there is any
-  use, so a CI job can gate on it; `--dir` selects the application
+  deprecation) when the release is named; the files not checked are then only
+  in the error. It exits 1 when there is any use, or a file listed as not
+  checked, so a CI job can gate on it; `--dir` selects the application
   directory.
 
 ## Rewriting with codemods

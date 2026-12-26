@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gombit-dev/gombit/internal/atomicfile"
@@ -83,15 +84,21 @@ var runGo = func(ctx context.Context, dir string, args ...string) ([]byte, error
 // workDir to the release to, as PlanUpgrade plans it: it changes go.mod and
 // go.sum with the go command, and nothing else. Each replace the plan names
 // is edited first (go mod edit -dropreplace, or -replace), so that the
-// require then resolves to the target (go get MODULE@to, last). The go
-// command does the resolution, so the result is Go's own, deterministic for
-// the same module sources; Applied reports every command and changed line.
+// require then resolves to the target (go get MODULE@to), and last the
+// packages that the app imports are resolved against it, with their tests (go
+// get -t MODULE@to ./...): go get MODULE@to alone does not record the modules
+// and sums those packages need. The go command does the resolution, so the
+// result is Go's own, deterministic for the same module sources; Applied
+// reports every command and changed line.
 //
 // It refuses what PlanUpgrade refuses, and to must be given. A go command
 // that fails is reported with its full output (GoCommandError), never
 // summarized, and so is a result whose build is not the target release;
-// either way go.mod and go.sum are restored to the bytes they had. The
-// plan's automatic and manual changes are left to do.
+// either way go.mod and go.sum are restored to the bytes they had. An app that
+// imports a package no module has with the target (a release can remove one)
+// is upgraded all the same, since its code can only change after that:
+// FollowUp names the packages. The plan's automatic and manual changes are
+// left to do.
 func ApplyDependencies(ctx context.Context, workDir string, m *Manifest, to string) (Applied, error) {
 	return ApplyDependenciesWith(ctx, workDir, m, to, PlanOptions{})
 }
@@ -130,6 +137,18 @@ func ApplyDependenciesWith(ctx context.Context, workDir string, m *Manifest, to 
 			return fail(&GoCommandError{Args: args, Output: string(out), Err: err})
 		}
 	}
+	args := resolveCommand(plan)
+	out, err := runGo(ctx, workDir, args...)
+	applied.Commands = append(applied.Commands, GoCommand{Args: args, Output: string(out)})
+	if err != nil {
+		cause := &GoCommandError{Args: args, Output: string(out), Err: err}
+		missing := missingPackages(ctx, workDir)
+		if len(missing) == 0 {
+			return fail(cause)
+		}
+		// go get changes nothing when it fails, so go.mod has the target.
+		applied.FollowUp = append(applied.FollowUp, fmt.Sprintf("the app does not build yet: with %s no module it requires has %s; change the imports (or generate the package, if it is the app's own), then run `go mod tidy`", plan.Target, strings.Join(missing, ", ")))
+	}
 	after, err := Detect(workDir)
 	if err != nil {
 		return fail(fmt.Errorf("upgrade: after the go commands: %w", err))
@@ -157,7 +176,7 @@ func ApplyDependenciesWith(ctx context.Context, workDir string, m *Manifest, to 
 
 // dependencyCommands are the go commands carrying out plan's dependency
 // changes: the replace edits, then go get of the target, which moves the
-// require and records the sums it needs. Each is pinned to the module's own
+// require. Each, like resolveCommand, is pinned to the module's own
 // go.mod (and so go.sum): an inherited -modfile (GOFLAGS, or go env -w)
 // would make it write an alternate .mod and .sum that the snapshot, the
 // verification and the rollback never see. go mod edit takes the file as
@@ -180,6 +199,37 @@ func dependencyCommands(plan Plan) [][]string {
 		}
 	}
 	return append(cmds, []string{"get", "-modfile=go.mod", FrameworkModulePath + "@" + plan.Target})
+}
+
+// resolveCommand is the go command recording what the app's own packages and
+// tests need with the target. It names the target again, so that Go cannot
+// move the framework to a newer release to find a package.
+func resolveCommand(plan Plan) []string {
+	return []string{"get", "-modfile=go.mod", "-t", FrameworkModulePath + "@" + plan.Target, "./..."}
+}
+
+// missingPackages are the packages the app in dir imports, tests included,
+// that no module it requires has; none when that cannot be told. It asks go
+// list, which with -mod=readonly changes nothing and looks no package up: go
+// get's own error depends on what it finds in newer releases, so it can be
+// about their Go version, say, and not name the package.
+func missingPackages(ctx context.Context, dir string) []string {
+	out, err := runGo(ctx, dir, "list", "-modfile=go.mod", "-mod=readonly", "-e", "-test", "-deps",
+		"-f", `{{with .Error}}{{printf "%s\t%q" $.ImportPath .Err}}{{end}}`, "./...")
+	if err != nil {
+		return nil
+	}
+	var missing []string
+	for _, line := range splitLines(out) {
+		path, msg, ok := strings.Cut(line, "\t")
+		if ok && (strings.Contains(msg, "cannot find module providing package") ||
+			strings.Contains(msg, "no required module provides package") ||
+			strings.Contains(msg, "is not in std")) {
+			missing = append(missing, path)
+		}
+	}
+	slices.Sort(missing)
+	return slices.Compact(missing)
 }
 
 // fileSnapshot is the bytes of some files (nil for one that does not exist).
