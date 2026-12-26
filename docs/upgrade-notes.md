@@ -20,6 +20,26 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+- `gombit upgrade check` also exits 1 for a file that build constraints exclude and that names a deprecated framework API. (`upgrade-check-excluded-files`, cli, [#712](https://github.com/gombit-dev/gombit/issues/712))
+
+  A CI job that runs it can fail where it passed. Run it with the tags,
+  `GOOS` or `GOARCH` of the files it lists, for example
+  `GOFLAGS=-tags=integration gombit upgrade check`, and replace the uses
+  it then reports. For a file with `//go:build ignore`, replace the APIs
+  that the list names, without a rerun: Go's standard library has files
+  with that tag too, so a build with it fails.
+
+- When `.env` has a variable twice, its last value counts, not its first. (`dotenv-last-value`, config, [#711](https://github.com/gombit-dev/gombit/issues/711))
+
+  Look for variables that a `.env` file of yours has more than once:
+
+  ```sh
+  sed -nE 's/^[[:space:]]*([^#=[:space:]]+)[[:space:]]*=.*/\1/p' .env | sort | uniq -d
+  ```
+
+  The app used the first value of each, and now uses the last. Keep the
+  line with the value you want, and remove the others.
+
 - **Breaking.** The `gombit db` commands fail when the migration directory does not exist, instead of treating it as an empty one. (`missing-migration-directory`, cli, [#705](https://github.com/gombit-dev/gombit/issues/705))
 
   `migrate`, `rollback`, `reset`, `lint`, `repair`, `verify` and `check`
@@ -64,36 +84,20 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
-- On MySQL, `gombit db reset` also drops the stored functions, procedures and events of the database; they stayed. (`reset-mysql-routines`, cli, [#710](https://github.com/gombit-dev/gombit/issues/710))
-- `gombit db rollback` runs a down file with `-- atlas:txmode none` outside a transaction, and `PRAGMA foreign_keys = off` in a SQLite down file takes effect: rebuilding a table no longer deletes the rows that reference it with `ON DELETE CASCADE`. (`rollback-without-transaction`, cli, [#709](https://github.com/gombit-dev/gombit/issues/709))
-- The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`. (`atlas-with-pgx-dsns`, cli, [#706](https://github.com/gombit-dev/gombit/issues/706))
-- Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`. (`concurrent-migrate-on-an-empty-database`, cli, [#703](https://github.com/gombit-dev/gombit/issues/703))
 - `gombit upgrade --to` also records the modules and sums the app's packages and tests need with the target. (`upgrade-leaves-app-building`, cli, [#713](https://github.com/gombit-dev/gombit/issues/713))
 
   The upgraded app could fail to build with `missing go.sum entry` until
   `go mod tidy`. The command now runs a second `go get`, for the app's
   own packages. When the target no longer has a package the app imports,
   the upgrade is still applied, and its output names the package.
-  
-- `gombit upgrade check` also exits 1 for a file that build constraints exclude and that names a deprecated framework API. (`upgrade-check-excluded-files`, cli, [#712](https://github.com/gombit-dev/gombit/issues/712))
 
-  A CI job that runs it can fail where it passed. Run it with the tags,
-  `GOOS` or `GOARCH` of the files it lists, for example
-  `GOFLAGS=-tags=integration gombit upgrade check`, and replace the uses
-  it then reports. For a file with `//go:build ignore`, replace the APIs
-  that the list names, without a rerun: Go's standard library has files
-  with that tag too, so a build with it fails.
+- On MySQL, `gombit db reset` also drops the stored functions, procedures and events of the database; they stayed. (`reset-mysql-routines`, cli, [#710](https://github.com/gombit-dev/gombit/issues/710))
 
-- When `.env` has a variable twice, its last value counts, not its first. (`dotenv-last-value`, config, [#711](https://github.com/gombit-dev/gombit/issues/711))
+- `gombit db rollback` runs a down file with `-- atlas:txmode none` outside a transaction, and `PRAGMA foreign_keys = off` in a SQLite down file takes effect: rebuilding a table no longer deletes the rows that reference it with `ON DELETE CASCADE`. (`rollback-without-transaction`, cli, [#709](https://github.com/gombit-dev/gombit/issues/709))
 
-  Look for variables that a `.env` file of yours has more than once:
+- The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`. (`atlas-with-pgx-dsns`, cli, [#706](https://github.com/gombit-dev/gombit/issues/706))
 
-  ```sh
-  sed -nE 's/^[[:space:]]*([^#=[:space:]]+)[[:space:]]*=.*/\1/p' .env | sort | uniq -d
-  ```
-
-  The app used the first value of each, and now uses the last. Keep the
-  line with the value you want, and remove the others.
+- Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`. (`concurrent-migrate-on-an-empty-database`, cli, [#703](https://github.com/gombit-dev/gombit/issues/703))
 
 ## v0.11.0
 
