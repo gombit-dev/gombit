@@ -2797,16 +2797,6 @@ releases:
           refuses that document.
         refs: [717]
 
-      - id: upgrade-steps-quote-paths
-        kind: informational
-        area: cli
-        summary: "The commands `gombit upgrade` and `gombit upgrade contract` print quote a path that a shell would split."
-        details: |
-          With `--migrations "db migs"`, the steps read
-          `gombit db plan --dir "db migs"`. Without the quotes, they failed when
-          copied into a shell. Commands with a plain path are as before.
-        refs: [714]
-
       - id: upgrade-check-excluded-files
         kind: manual
         area: cli
@@ -2913,3 +2903,13 @@ releases:
           did not settle the job before its lease expired" may have succeeded:
           check that before you run `gombit jobs retry` on it.
         refs: [701]
+
+      - id: upgrade-steps-quote-paths
+        kind: informational
+        area: cli
+        summary: "The commands `gombit upgrade` and `gombit upgrade contract` print quote a path that a shell would split."
+        details: |
+          With `--migrations "db migs"`, the steps read
+          `gombit db plan --dir "db migs"`. Without the quotes, they failed when
+          copied into a shell. Commands with a plain path are as before.
+        refs: [714]

@@ -85,9 +85,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 ### Informational
 
 - On MySQL, `gombit db reset` also drops the stored functions, procedures and events of the database; they stayed. (`reset-mysql-routines`, cli, [#710](https://github.com/gombit-dev/gombit/issues/710))
+
 - `gombit db rollback` runs a down file with `-- atlas:txmode none` outside a transaction, and `PRAGMA foreign_keys = off` in a SQLite down file takes effect: rebuilding a table no longer deletes the rows that reference it with `ON DELETE CASCADE`. (`rollback-without-transaction`, cli, [#709](https://github.com/gombit-dev/gombit/issues/709))
+
 - The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`. (`atlas-with-pgx-dsns`, cli, [#706](https://github.com/gombit-dev/gombit/issues/706))
+
 - Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`. (`concurrent-migrate-on-an-empty-database`, cli, [#703](https://github.com/gombit-dev/gombit/issues/703))
+
 - The commands `gombit upgrade` and `gombit upgrade contract` print quote a path that a shell would split. (`upgrade-steps-quote-paths`, cli, [#714](https://github.com/gombit-dev/gombit/issues/714))
 
   With `--migrations "db migs"`, the steps read

@@ -12,11 +12,6 @@ version.
 
 ### Fixed
 
-- The commands that `gombit upgrade` prints for the required migration steps, and
-  that `gombit upgrade contract` prints to regenerate the artifacts, quote a path
-  with a space or another character that a shell acts on. Copied as printed, they
-  failed with `unexpected argument`
-  ([#714](https://github.com/gombit-dev/gombit/issues/714)).
 - `gombit upgrade check` lists the files that build constraints exclude, such as
   one with `//go:build integration`, when they name a deprecated framework API,
   and exits 1. It said that no deprecated API is used. `upgrade.CheckDeprecated`
@@ -77,6 +72,11 @@ version.
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,
   such as the body of a health endpoint
   ([#717](https://github.com/gombit-dev/gombit/issues/717)).
+- The commands that `gombit upgrade` prints for the required migration steps, and
+  that `gombit upgrade contract` prints to regenerate the artifacts, quote a path
+  with a space or another character that a shell acts on. Copied as printed, they
+  failed with `unexpected argument`
+  ([#714](https://github.com/gombit-dev/gombit/issues/714)).
 
 ## [0.11.0] — 2026-12-24
 
