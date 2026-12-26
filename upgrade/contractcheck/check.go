@@ -19,6 +19,7 @@ import (
 	"github.com/gombit-dev/gombit/contract"
 	"github.com/gombit-dev/gombit/generate"
 	"github.com/gombit-dev/gombit/internal/openapidoc"
+	"github.com/gombit-dev/gombit/internal/shellarg"
 	"github.com/gombit-dev/gombit/resourcegen"
 )
 
@@ -238,8 +239,8 @@ func paths(files []generate.StaleFile) []string {
 // document generates), given the resources' result: the live document is
 // the app's as built from them.
 func checkClient(ctx context.Context, workDir string, opts Options, resources Result) (spec, cl Result, err error) {
-	spec = Result{Artifact: OpenAPI, Files: []string{}, Regenerate: "gombit openapi generate --url <the running app>/openapi.json --out " + opts.SpecPath}
-	cl = Result{Artifact: Client, Files: []string{}, Regenerate: "gombit client generate --spec " + opts.SpecPath + " --out " + opts.OutDir}
+	spec = Result{Artifact: OpenAPI, Files: []string{}, Regenerate: "gombit openapi generate --url <the running app>/openapi.json --out " + shellarg.Quote(filepath.ToSlash(opts.SpecPath))}
+	cl = Result{Artifact: Client, Files: []string{}, Regenerate: "gombit client generate --spec " + shellarg.Quote(filepath.ToSlash(opts.SpecPath)) + " --out " + shellarg.Quote(filepath.ToSlash(opts.OutDir))}
 	specPath := filepath.Join(workDir, filepath.FromSlash(opts.SpecPath))
 	outDir := filepath.Join(workDir, filepath.FromSlash(opts.OutDir))
 	committedSpec, specErr := os.ReadFile(specPath) // #nosec G304 -- the application's committed OpenAPI document
