@@ -1011,8 +1011,10 @@ runs in CI. See [upgrade.md](upgrade.md#planning-an-upgrade).
 
 Without `--dry-run`, `--to vX.Y.Z` applies the plan's dependency changes:
 it edits the framework's replaces the plan names (`go mod edit`), runs `go
-get github.com/gombit-dev/gombit@vX.Y.Z`, and prints every go command and the
-`go.mod` and `go.sum` lines they changed. A go command that fails is shown
+get github.com/gombit-dev/gombit@vX.Y.Z` and then the same with `-t` and
+`./...`, for what the app's packages and tests need, and prints every go
+command and the `go.mod` and `go.sum` lines they changed. An import the target
+no longer has is reported as the next step, not as a failure. A go command that fails is shown
 with its full output, a result that does not build the target is refused,
 and either way `go.mod` and `go.sum` are restored. The plan's automatic and
 manual changes are printed as still to do. It never runs a migration: when

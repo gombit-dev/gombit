@@ -112,7 +112,8 @@ Dependency changes:
   github.com/gombit-dev/gombit v0.7.0 -> v0.7.1 (require)
 
 Go commands run:
-  go get github.com/gombit-dev/gombit@v0.7.1
+  go get -modfile=go.mod github.com/gombit-dev/gombit@v0.7.1
+  go get -modfile=go.mod -t github.com/gombit-dev/gombit@v0.7.1 ./...
 
 go.mod:
   - require github.com/gombit-dev/gombit v0.7.0
@@ -128,8 +129,11 @@ Review them with `git diff go.mod go.sum`. Still to do (not applied):
   downgrade, a workspace, a local checkout, a fork).
 - **The go command does the work.** Each `replace` the plan names is edited
   first (`go mod edit -dropreplace`, or `-replace`), then `go get
-  github.com/gombit-dev/gombit@vX.Y.Z` moves the require and records the sums
-  it needs. The resolution is Go's own (minimal version selection), so the
+  github.com/gombit-dev/gombit@vX.Y.Z` moves the require, and `go get -t
+  github.com/gombit-dev/gombit@vX.Y.Z ./...` records the modules and sums the
+  app's packages and tests need with it, so that the app builds. Files that
+  the current platform or a build tag leaves out are not covered: `go mod
+  tidy` covers them too. The resolution is Go's own (minimal version selection), so the
   same go.mod, module sources and go command give the same result (your
   `GOFLAGS`, `GOPROXY` and toolchain take part, as for any `go get`, and the
   go command may update the `go` or `toolchain` line); `go get` keeps the old
@@ -146,6 +150,10 @@ Review them with `git diff go.mod go.sum`. Still to do (not applied):
   command, its exit status, and everything Go printed. A result whose build
   is not the target release (another directive deciding it) is refused too.
   Either way `go.mod` and `go.sum` get back the bytes they had.
+- **A removed package does not stop it.** When the app imports a package that
+  no module has with the target (a breaking release can remove one), the
+  upgrade is applied and says which package it is: change the import, then
+  run `go mod tidy`.
 - **Only the dependencies.** The plan's automatic and manual changes are
   printed as still to do; they are not applied.
 - **Never a migration.** It runs no migration, in any environment. When the

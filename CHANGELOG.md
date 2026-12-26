@@ -12,6 +12,12 @@ version.
 
 ### Fixed
 
+- `gombit upgrade --to` leaves an app that builds: it also records the modules
+  and sums that the app's packages and tests need with the target. An app on
+  v0.8.0 that went to v0.10.0 failed to build with `missing go.sum entry` until
+  `go mod tidy`. When the target no longer has a package the app imports, the
+  upgrade is still applied, and names it
+  ([#713](https://github.com/gombit-dev/gombit/issues/713)).
 - `gombit upgrade check` lists the files that build constraints exclude, such as
   one with `//go:build integration`, when they name a deprecated framework API,
   and exits 1. It said that no deprecated API is used. `upgrade.CheckDeprecated`
