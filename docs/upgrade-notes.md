@@ -20,6 +20,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
+- `gombit upgrade contract` reports resources it cannot check because of the app's layout as `unchecked`, not `absent`. (`upgrade-contract-other-layout`, cli, [#715](https://github.com/gombit-dev/gombit/issues/715))
+
+  This is for an app with resources from `gombit make resource` that
+  moved or renamed `cmd/server/main.go` or
+  `internal/platform/database.go`. There, a CI job that runs the command
+  with `--strict` now fails, as `gombit generate --check` does, and the
+  document and the client are not compared with the `--url` one. Move the
+  file back, or run the command without `--strict`.
+
 - `gombit upgrade check` also exits 1 for a file that build constraints exclude and that names a deprecated framework API. (`upgrade-check-excluded-files`, cli, [#712](https://github.com/gombit-dev/gombit/issues/712))
 
   A CI job that runs it can fail where it passed. Run it with the tags,

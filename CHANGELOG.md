@@ -12,6 +12,11 @@ version.
 
 ### Fixed
 
+- `gombit upgrade contract` reports the resources of an app as `unchecked`, with
+  the reason, when the app does not have the layout that `gombit generate` needs,
+  such as `cmd/server/main.go`. It said `absent`, so `--strict` passed with stale
+  `*.gen.go` files
+  ([#715](https://github.com/gombit-dev/gombit/issues/715)).
 - `gombit upgrade --to` leaves an app that builds: it also records the modules
   and sums that the app's packages and tests need with the target. An app on
   v0.8.0 that went to v0.10.0 failed to build with `missing go.sum entry` until

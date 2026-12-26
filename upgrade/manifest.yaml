@@ -2797,6 +2797,19 @@ releases:
           refuses that document.
         refs: [717]
 
+      - id: upgrade-contract-other-layout
+        kind: manual
+        area: cli
+        summary: "`gombit upgrade contract` reports resources it cannot check because of the app's layout as `unchecked`, not `absent`."
+        details: |
+          This is for an app with resources from `gombit make resource` that
+          moved or renamed `cmd/server/main.go` or
+          `internal/platform/database.go`. There, a CI job that runs the command
+          with `--strict` now fails, as `gombit generate --check` does, and the
+          document and the client are not compared with the `--url` one. Move the
+          file back, or run the command without `--strict`.
+        refs: [715]
+
       - id: upgrade-leaves-app-building
         kind: informational
         area: cli
