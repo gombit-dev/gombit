@@ -136,7 +136,8 @@ type Options struct {
 //   - the resource files are rendered as gombit generate --check renders
 //     them, by a loader run inside the application's module, so with the
 //     framework version its go.mod requires; they are unchecked when the
-//     loader fails (the models do not compile);
+//     loader fails (the models do not compile), and when the application does
+//     not have the layout gombit generate needs;
 //   - the OpenAPI document is compared with LiveSpec (semantically), and
 //     is unchecked without it;
 //   - the client is regenerated, as gombit client generate does, from
@@ -188,8 +189,16 @@ func Check(ctx context.Context, workDir string, opts Options) (Report, error) {
 
 func checkResources(ctx context.Context, workDir string, opts Options) (Result, error) {
 	c := Result{Artifact: Resources, Files: []string{}, Regenerate: "gombit generate"}
-	if resourcegen.ValidateAppLayout(workDir) != nil {
-		c.Status = Absent // not a gombit new application: no resources
+	if layoutErr := resourcegen.ValidateAppLayout(workDir); layoutErr != nil {
+		pkgs, err := generate.ResourcePackages(workDir)
+		switch {
+		case err != nil:
+			c.Status, c.Reason = Unchecked, err.Error()
+		case len(pkgs) > 0:
+			c.Status, c.Reason = Unchecked, fmt.Sprintf("the application has resources (internal/%s), but not the layout gombit generate needs: %v", strings.Join(pkgs, ", internal/"), layoutErr)
+		default:
+			c.Status = Absent // not a gombit new application
+		}
 		return c, nil
 	}
 	gen := generate.Options{WorkDir: workDir, Stdout: io.Discard, Stderr: opts.Stderr}
@@ -264,7 +273,7 @@ func checkClient(ctx context.Context, workDir string, opts Options, resources Re
 	case Written:
 		rebuild = "the resource files were just regenerated, so the running app's document predates them: rebuild and restart the app, then rerun"
 	case Unchecked:
-		rebuild = "the resource files could not be checked, so the running app's document may not be current: fix the build, rebuild and restart the app, then rerun"
+		rebuild = "the resource files could not be checked, so the running app's document may not be current: fix that, rebuild and restart the app, then rerun"
 	}
 	switch {
 	case !hasSpec: // not committed (gombit dev writes it): not the app's artifact
