@@ -7,6 +7,7 @@ import (
 
 	"github.com/gombit-dev/gombit/client"
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/openapidoc"
 	"github.com/spf13/cobra"
 )
 
@@ -167,6 +168,9 @@ As for gombit client generate, GOMBIT_API_PREFIX (from the environment or
 				specBytes, err := fetchOpenAPI(cmd.Context(), rawURL)
 				if err != nil {
 					return err
+				}
+				if err := openapidoc.Validate(specBytes); err != nil {
+					return fmt.Errorf("gombit client check: %s: %w", rawURL, err)
 				}
 				opts.SpecBytes = specBytes
 			}
