@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +11,7 @@ import (
 	"time"
 
 	"github.com/gombit-dev/gombit/contract"
-	"github.com/pb33f/libopenapi"
-	openapivalidator "github.com/pb33f/libopenapi-validator"
+	"github.com/gombit-dev/gombit/internal/openapidoc"
 	"github.com/spf13/cobra"
 )
 
@@ -66,7 +64,7 @@ func newOpenAPIGenerateCommand(stdout io.Writer, stderr io.Writer) *cobra.Comman
 			if err != nil {
 				return err
 			}
-			if err := validateOpenAPIDocument(spec); err != nil {
+			if err := openapidoc.Validate(spec); err != nil {
 				return fmt.Errorf("gombit openapi generate: %w", err)
 			}
 			if err := contract.WriteOpenAPIFile(out, spec); err != nil {
@@ -113,32 +111,4 @@ func fetchOpenAPI(ctx context.Context, rawURL string) ([]byte, error) {
 		return nil, fmt.Errorf("gombit openapi generate: GET %s: status %d", parsed.String(), resp.StatusCode)
 	}
 	return body, nil
-}
-
-func validateOpenAPIDocument(data []byte) error {
-	var probe map[string]any
-	if err := json.Unmarshal(data, &probe); err != nil {
-		return fmt.Errorf("parse OpenAPI document: %w", err)
-	}
-	version, _ := probe["openapi"].(string)
-	if !strings.HasPrefix(version, "3.1.") && version != "3.1" {
-		if version == "" {
-			return errors.New("parse OpenAPI document: missing openapi 3.1 version")
-		}
-		return fmt.Errorf("parse OpenAPI document: openapi version %q is not 3.1", version)
-	}
-
-	document, err := libopenapi.NewDocument(data)
-	if err != nil {
-		return fmt.Errorf("parse OpenAPI document: %w", err)
-	}
-	validator, validatorErrs := openapivalidator.NewValidator(document)
-	if len(validatorErrs) > 0 {
-		return fmt.Errorf("create OpenAPI validator: %v", validatorErrs)
-	}
-	valid, documentErrs := validator.ValidateDocument()
-	if !valid || len(documentErrs) > 0 {
-		return fmt.Errorf("invalid OpenAPI 3.1 document: %v", documentErrs)
-	}
-	return nil
 }

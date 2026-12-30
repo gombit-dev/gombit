@@ -18,6 +18,8 @@ import (
 	"github.com/gombit-dev/gombit/client"
 	"github.com/gombit-dev/gombit/contract"
 	"github.com/gombit-dev/gombit/generate"
+	"github.com/gombit-dev/gombit/internal/openapidoc"
+	"github.com/gombit-dev/gombit/internal/shellarg"
 	"github.com/gombit-dev/gombit/resourcegen"
 )
 
@@ -107,7 +109,9 @@ type Options struct {
 	// LiveSpec is the running application's OpenAPI document (gombit
 	// upgrade contract --url fetches it). Without it the committed
 	// document cannot be checked, since it is derived from the running app,
-	// and the client is checked against the committed one.
+	// and the client is checked against the committed one. One that is not a
+	// valid OpenAPI 3.1 document, as gombit openapi generate requires, is an
+	// error.
 	LiveSpec []byte
 	// Write regenerates stale artifacts with the normal generation:
 	// gombit generate for the resources, gombit client generate (from the
@@ -132,7 +136,8 @@ type Options struct {
 //   - the resource files are rendered as gombit generate --check renders
 //     them, by a loader run inside the application's module, so with the
 //     framework version its go.mod requires; they are unchecked when the
-//     loader fails (the models do not compile);
+//     loader fails (the models do not compile), and when the application does
+//     not have the layout gombit generate needs;
 //   - the OpenAPI document is compared with LiveSpec (semantically), and
 //     is unchecked without it;
 //   - the client is regenerated, as gombit client generate does, from
@@ -163,8 +168,10 @@ func Check(ctx context.Context, workDir string, opts Options) (Report, error) {
 	if opts.Stderr == nil {
 		opts.Stderr = io.Discard
 	}
-	if opts.LiveSpec != nil && !json.Valid(opts.LiveSpec) {
-		return Report{}, errors.New("contractcheck: the live OpenAPI document is not JSON")
+	if opts.LiveSpec != nil {
+		if err := openapidoc.Validate(opts.LiveSpec); err != nil {
+			return Report{}, fmt.Errorf("contractcheck: the live document (is it the app's /openapi.json?): %w", err)
+		}
 	}
 	resources, err := checkResources(ctx, workDir, opts)
 	if err != nil {
@@ -182,8 +189,16 @@ func Check(ctx context.Context, workDir string, opts Options) (Report, error) {
 
 func checkResources(ctx context.Context, workDir string, opts Options) (Result, error) {
 	c := Result{Artifact: Resources, Files: []string{}, Regenerate: "gombit generate"}
-	if resourcegen.ValidateAppLayout(workDir) != nil {
-		c.Status = Absent // not a gombit new application: no resources
+	if layoutErr := resourcegen.ValidateAppLayout(workDir); layoutErr != nil {
+		pkgs, err := generate.ResourcePackages(workDir)
+		switch {
+		case err != nil:
+			c.Status, c.Reason = Unchecked, err.Error()
+		case len(pkgs) > 0:
+			c.Status, c.Reason = Unchecked, fmt.Sprintf("the application has resources (internal/%s), but not the layout gombit generate needs: %v", strings.Join(pkgs, ", internal/"), layoutErr)
+		default:
+			c.Status = Absent // not a gombit new application
+		}
 		return c, nil
 	}
 	gen := generate.Options{WorkDir: workDir, Stdout: io.Discard, Stderr: opts.Stderr}
@@ -233,8 +248,8 @@ func paths(files []generate.StaleFile) []string {
 // document generates), given the resources' result: the live document is
 // the app's as built from them.
 func checkClient(ctx context.Context, workDir string, opts Options, resources Result) (spec, cl Result, err error) {
-	spec = Result{Artifact: OpenAPI, Files: []string{}, Regenerate: "gombit openapi generate --url <the running app>/openapi.json --out " + opts.SpecPath}
-	cl = Result{Artifact: Client, Files: []string{}, Regenerate: "gombit client generate --spec " + opts.SpecPath + " --out " + opts.OutDir}
+	spec = Result{Artifact: OpenAPI, Files: []string{}, Regenerate: "gombit openapi generate --url <the running app>/openapi.json --out " + shellarg.Quote(filepath.ToSlash(opts.SpecPath))}
+	cl = Result{Artifact: Client, Files: []string{}, Regenerate: "gombit client generate --spec " + shellarg.Quote(filepath.ToSlash(opts.SpecPath)) + " --out " + shellarg.Quote(filepath.ToSlash(opts.OutDir))}
 	specPath := filepath.Join(workDir, filepath.FromSlash(opts.SpecPath))
 	outDir := filepath.Join(workDir, filepath.FromSlash(opts.OutDir))
 	committedSpec, specErr := os.ReadFile(specPath) // #nosec G304 -- the application's committed OpenAPI document
@@ -258,7 +273,7 @@ func checkClient(ctx context.Context, workDir string, opts Options, resources Re
 	case Written:
 		rebuild = "the resource files were just regenerated, so the running app's document predates them: rebuild and restart the app, then rerun"
 	case Unchecked:
-		rebuild = "the resource files could not be checked, so the running app's document may not be current: fix the build, rebuild and restart the app, then rerun"
+		rebuild = "the resource files could not be checked, so the running app's document may not be current: fix that, rebuild and restart the app, then rerun"
 	}
 	switch {
 	case !hasSpec: // not committed (gombit dev writes it): not the app's artifact

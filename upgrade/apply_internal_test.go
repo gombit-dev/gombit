@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,10 +55,10 @@ func (f *fakeGo) run(_ context.Context, dir string, args ...string) ([]byte, err
 		if args[1] != "-modfile=go.mod" {
 			f.t.Fatalf("go get is not pinned to go.mod: %v", args)
 		}
-		mod, v, _ := strings.Cut(args[2], "@")
+		mod, v, _ := strings.Cut(args[slices.IndexFunc(args, func(a string) bool { return strings.Contains(a, "@") })], "@")
 		s = regexp.MustCompile(`(?m)^require `+regexp.QuoteMeta(mod)+` \S+`).ReplaceAllString(s, "require "+mod+" "+v)
 		if f.unreadableSum {
-			if err := os.Mkdir(filepath.Join(dir, "go.sum"), 0o750); err != nil {
+			if err := os.MkdirAll(filepath.Join(dir, "go.sum"), 0o750); err != nil {
 				f.t.Fatal(err)
 			}
 		} else if err := os.WriteFile(filepath.Join(dir, "go.sum"), []byte(mod+" "+v+" h1:fake=\n"), 0o600); err != nil {
@@ -93,8 +95,8 @@ func withFakeGo(t *testing.T, f *fakeGo) {
 const applyGoMod = "module example.com/demo\n\ngo 1.26\n\nrequire github.com/gombit-dev/gombit v0.6.1\n"
 
 // TestApplyDependenciesRunsTheReplaceEditsThenGoGet: the replaces the plan
-// names are edited first, so that go get, last, resolves the target; the
-// result is verified and every changed line reported.
+// names are edited first, so that go get then resolves the target, and last
+// what the app's packages need with it; the result is verified and every changed line reported.
 func TestApplyDependenciesRunsTheReplaceEditsThenGoGet(t *testing.T) {
 	m, err := ParseManifest([]byte(applyFixture))
 	if err != nil {
@@ -110,11 +112,12 @@ func TestApplyDependenciesRunsTheReplaceEditsThenGoGet(t *testing.T) {
 	want := [][]string{
 		{"mod", "edit", "-dropreplace=github.com/gombit-dev/gombit@v0.8.0", "go.mod"},
 		{"get", "-modfile=go.mod", "github.com/gombit-dev/gombit@v0.8.0"},
+		{"get", "-modfile=go.mod", "-t", "github.com/gombit-dev/gombit@v0.8.0", "./..."},
 	}
-	if len(f.calls) != len(want) || strings.Join(f.calls[0], " ") != strings.Join(want[0], " ") || strings.Join(f.calls[1], " ") != strings.Join(want[1], " ") {
+	if !reflect.DeepEqual(f.calls, want) {
 		t.Fatalf("go commands = %v; want %v", f.calls, want)
 	}
-	if len(a.Commands) != 2 || a.Commands[1].Output != "go: upgraded\n" {
+	if len(a.Commands) != 3 || a.Commands[2].Output != "go: upgraded\n" {
 		t.Fatalf("Commands = %+v", a.Commands)
 	}
 	if strings.Join(a.GoMod.Removed, "|") != "require github.com/gombit-dev/gombit v0.6.1|replace github.com/gombit-dev/gombit v0.8.0 => ../gombit" ||

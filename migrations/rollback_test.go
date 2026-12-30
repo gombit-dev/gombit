@@ -89,6 +89,10 @@ func TestRollbackLeavesAllOnFailure(t *testing.T) {
 			[]string{"statement 2 of 20260101000000_a.down.sql is COMMIT", "nothing was rolled back"}},
 		{"the last is empty", "-- nothing", "DROP TABLE b;",
 			[]string{"20260101000000_a.down.sql has no executable statements", "nothing was rolled back"}},
+		{"transaction in a file without one", "DROP TABLE a;", "-- atlas:txmode none\nDROP TABLE b;\nBEGIN;",
+			[]string{"statement 2 of 20260102000000_b.down.sql is BEGIN", "atlas:txmode", "nothing was rolled back"}},
+		{"unknown txmode", "-- atlas:txmode off\n\nDROP TABLE a;", "DROP TABLE b;",
+			[]string{`20260101000000_a.down.sql has atlas:txmode "off"`, "nothing was rolled back"}},
 		{"failed statement", "DROP TABLE nope;", "SAVEPOINT s;\nDROP TABLE b;\nROLLBACK TO s;\nDROP TABLE b;",
 			[]string{"execute statement 1 of 20260101000000_a.down.sql", "rollback transaction aborted and framework_migrations unchanged"}},
 		// SQLite aborts the transaction itself here.
@@ -113,5 +117,41 @@ func TestRollbackLeavesAllOnFailure(t *testing.T) {
 				t.Errorf("a: %t, b: %t, recorded: %d, want all as before", db.Migrator().HasTable("a"), db.Migrator().HasTable("b"), recorded)
 			}
 		})
+	}
+}
+
+func TestTxMode(t *testing.T) {
+	for sql, want := range map[string]string{
+		"-- atlas:txmode none\n\nDROP TABLE a;":                            "none",
+		"-- atlas:txmode none\nDROP TABLE a;":                              "none",
+		"-- atlas:txmode none\r\n\r\nDROP TABLE a;":                        "none",
+		"-- undoes a\n\n-- atlas:nolint\n--atlas:txmode  file \nSELECT 1;": "file",
+		"-- atlas:txmode\nDROP TABLE a;":                                   "",
+		"DROP TABLE a;\n-- atlas:txmode none\nDROP TABLE b;":               "",
+		"-- not atlas:txmode none\nDROP TABLE a;":                          "",
+	} {
+		if got := txMode(sql); got != want {
+			t.Errorf("txMode(%q) = %q, want %q", sql, got, want)
+		}
+	}
+}
+
+func TestDisablesForeignKeys(t *testing.T) {
+	for sql, want := range map[string]bool{
+		"PRAGMA foreign_keys = off":               true,
+		"/* rebuild */ pragma foreign_keys=0":     true,
+		"PRAGMA foreign_keys(FALSE)":              true,
+		"PRAGMA main.foreign_keys = no":           true,
+		"PRAGMA foreign_keys = 'off'":             true,
+		"PRAGMA foreign_keys = ON":                false,
+		"PRAGMA foreign_keys(1)":                  false,
+		"PRAGMA foreign_keys":                     false,
+		"PRAGMA defer_foreign_keys = on":          false,
+		"SELECT 'PRAGMA foreign_keys = off'":      false,
+		"DROP TABLE a -- PRAGMA foreign_keys=off": false,
+	} {
+		if got := disablesForeignKeys(downFile{statements: []string{sql}}); got != want {
+			t.Errorf("disablesForeignKeys(%q) = %t, want %t", sql, got, want)
+		}
 	}
 }

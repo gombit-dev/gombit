@@ -235,7 +235,7 @@ func TestCheckResourceLoaderFailure(t *testing.T) {
 		"internal/book/book.go":          "package book\n\ntype Book struct{ Title string }\n",
 		"openapi.json":                   `{"openapi":"3.1.0"}`,
 	})
-	r, err := contractcheck.Check(context.Background(), dir, contractcheck.Options{LiveSpec: []byte(`{"openapi":"3.1.0","x":1}`), Write: true})
+	r, err := contractcheck.Check(context.Background(), dir, contractcheck.Options{LiveSpec: []byte(`{"openapi":"3.1.0","info":{"title":"x","version":"1"},"paths":{}}`), Write: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,6 +250,38 @@ func TestCheckResourceLoaderFailure(t *testing.T) {
 	}
 	if len(r.Checks) != 3 {
 		t.Fatalf("checks = %+v", r.Checks)
+	}
+}
+
+// TestCheckResourcesInAnotherLayout: an application with resources whose files
+// are not where gombit generate needs them is unchecked, with the reason, and
+// not one without resources (#715).
+func TestCheckResourcesInAnotherLayout(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":                        "module testapp\n\ngo 1.23\n",
+		"cmd/api/main.go":               "package main\n\nfunc main() {}\n",
+		"internal/platform/database.go": "package platform\n",
+	})
+	r, err := contractcheck.Check(context.Background(), dir, contractcheck.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := check(r, contractcheck.Resources); c.Status != contractcheck.Absent || r.Unchecked() {
+		t.Fatalf("without resources: %+v", c)
+	}
+
+	writeTree(t, dir, map[string]string{"internal/article/.gombit-resource": "", "internal/book/.gombit-resource": ""})
+	for _, write := range []bool{false, true} {
+		r, err := contractcheck.Check(context.Background(), dir, contractcheck.Options{Write: write})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := check(r, contractcheck.Resources)
+		if c.Status != contractcheck.Unchecked || !r.Unchecked() ||
+			!strings.Contains(c.Reason, "(internal/article, internal/book)") || !strings.Contains(c.Reason, "cmd/server/main.go not found") {
+			t.Errorf("write=%v: %+v; want unchecked, with the layout error", write, c)
+		}
 	}
 }
 
@@ -273,12 +305,12 @@ func TestCheckCancelled(t *testing.T) {
 
 // TestCheckMalformedDocument: a committed document that is not JSON is a
 // stale document, with the reason (the rest of the report stands), and
-// --write replaces it with the live one; a live document that is not JSON
-// is an error, before anything is written.
+// --write replaces it with the live one; a live document that is not a valid
+// OpenAPI 3.1 document (#717) is an error, before anything is written.
 func TestCheckMalformedDocument(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"openapi.json": "{not json"})
-	live := []byte(`{"openapi":"3.1.0"}`)
+	live := []byte(`{"openapi":"3.1.0","info":{"title":"app","version":"1"},"paths":{}}`)
 	r, err := contractcheck.Check(context.Background(), dir, contractcheck.Options{LiveSpec: live})
 	if err != nil || len(r.Checks) != 3 {
 		t.Fatalf("Check = %+v, %v", r, err)
@@ -286,8 +318,19 @@ func TestCheckMalformedDocument(t *testing.T) {
 	if c := check(r, contractcheck.OpenAPI); c.Status != contractcheck.Stale || strings.Join(c.Files, ",") != "openapi.json" || !strings.Contains(c.Reason, "parse committed spec") {
 		t.Fatalf("openapi = %+v", c)
 	}
-	if _, err := contractcheck.Check(context.Background(), dir, contractcheck.Options{LiveSpec: []byte("<html>"), Write: true}); err == nil || read(t, filepath.Join(dir, "openapi.json")) != "{not json" {
-		t.Fatalf("a live document that is not JSON: %v", err)
+	for body, want := range map[string]string{
+		"<html>":          "parse OpenAPI document",
+		`{"status":"ok"}`: "missing openapi 3.1 version",
+		`[]`:              "parse OpenAPI document",
+		`{"openapi":"3.0.3","info":{"title":"app","version":"1"},"paths":{}}`: `"3.0.3" is not 3.1`,
+		`{"openapi":"3.1.0"}`: "invalid OpenAPI 3.1 document",
+	} {
+		if _, err := contractcheck.Check(context.Background(), dir, contractcheck.Options{LiveSpec: []byte(body), Write: true}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("live document %s: %v; want %q", body, err, want)
+		}
+		if got := read(t, filepath.Join(dir, "openapi.json")); got != "{not json" {
+			t.Fatalf("live document %s: --write wrote %s", body, got)
+		}
 	}
 	r, err = contractcheck.Check(context.Background(), dir, contractcheck.Options{LiveSpec: live, Write: true})
 	if c := check(r, contractcheck.OpenAPI); err != nil || c.Status != contractcheck.Written || !strings.Contains(read(t, filepath.Join(dir, "openapi.json")), `"openapi"`) {
@@ -384,6 +427,21 @@ func TestCheckContractWithoutDocumentOrNPX(t *testing.T) {
 }
 
 // writeTree writes files (path -> content) under dir.
+// TestCheckRegenerateCommandsQuoteThePaths: the commands to run can be copied
+// into a shell also when a path has a space.
+func TestCheckRegenerateCommandsQuoteThePaths(t *testing.T) {
+	r, err := contractcheck.Check(context.Background(), t.TempDir(), contractcheck.Options{SpecPath: "my docs/openapi.json", OutDir: "web app/generated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := check(r, contractcheck.OpenAPI).Regenerate; !strings.HasSuffix(got, ` --out "my docs/openapi.json"`) {
+		t.Errorf("openapi: %s", got)
+	}
+	if got := check(r, contractcheck.Client).Regenerate; got != `gombit client generate --spec "my docs/openapi.json" --out "web app/generated"` {
+		t.Errorf("client: %s", got)
+	}
+}
+
 func writeTree(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for name, content := range files {

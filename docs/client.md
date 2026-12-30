@@ -140,6 +140,9 @@ instance):
 gombit client check --url http://127.0.0.1:8080/openapi.json
 ```
 
+A response that is not a valid OpenAPI 3.1 document is an error, and `--write`
+then changes nothing.
+
 `gombit` is a separately compiled binary there, so it has no Go-level
 `huma.API` to compare against — `--url` is required.
 
