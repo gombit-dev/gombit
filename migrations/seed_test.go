@@ -315,6 +315,29 @@ func TestResetAllowsProductionWithForce(t *testing.T) {
 
 // TestResetKeepsTheDatabaseWithUnrecognizedFiles: migrate refuses them, so the
 // reset must before it drops anything.
+// TestResetKeepsTheDatabaseWithADSNAtlasCannotUse: migrate would refuse it only
+// after the drop.
+func TestResetKeepsTheDatabaseWithADSNAtlasCannotUse(t *testing.T) {
+	workDir := t.TempDir()
+	writeFile(t, filepath.Join(workDir, "database", "migrations", "20260101000000_init.sql"), "CREATE TABLE a (id int);")
+	for _, cfg := range []config.DatabaseConfig{
+		{Driver: config.DatabaseDriverPostgres, DSN: "host=h dbname=shop sslpassword=x"},
+		{Driver: config.DatabaseDriverPostgres, DSN: "postgres://h/shop?sslpassword=x"},
+		{Driver: config.DatabaseDriverMySQL, DSN: "app@tcp(h:3306)/a%25b"},
+	} {
+		err := Reset(context.Background(), ResetOptions{ApplyOptions: ApplyOptions{
+			WorkDir: workDir, Database: cfg,
+			openDB: func(config.DatabaseConfig) (*database.DB, error) {
+				t.Errorf("Reset opened %q", cfg.DSN)
+				return nil, errors.New("not reached")
+			},
+		}})
+		if err == nil || !strings.Contains(err.Error(), "Atlas cannot use") {
+			t.Errorf("Reset() with %q = %v, want the DSN refused", cfg.DSN, err)
+		}
+	}
+}
+
 func TestResetKeepsTheDatabaseWithUnrecognizedFiles(t *testing.T) {
 	workDir := t.TempDir()
 	writeFile(t, filepath.Join(workDir, "database", "migrations", "20260101000000.sql"), "CREATE TABLE a (id integer);")
