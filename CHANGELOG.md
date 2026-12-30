@@ -23,6 +23,12 @@ version.
   `go mod tidy`. When the target no longer has a package the app imports, the
   upgrade is still applied, and names it
   ([#713](https://github.com/gombit-dev/gombit/issues/713)).
+- `gombit upgrade baseline --write` and `gombit upgrade fix --write` write
+  through a symlink: the link stays, and the file it points to changes. They
+  replaced the link with a new file, and so did `gombit upgrade --to` for `go.mod`
+  and `go.sum` when it restored them. A `gombit.yaml` link that points to nothing
+  is an error
+  ([#716](https://github.com/gombit-dev/gombit/issues/716)).
 - `gombit upgrade check` lists the files that build constraints exclude, such as
   one with `//go:build integration`, when they name a deprecated framework API,
   and exits 1. It said that no deprecated API is used. `upgrade.CheckDeprecated`
