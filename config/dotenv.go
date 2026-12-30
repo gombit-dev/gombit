@@ -72,13 +72,13 @@ func LookupFromDir(dir string) (EnvLookup, error) {
 	}, nil
 }
 
-// dotEnvValues parses KEY=VALUE pairs from the .env file at path, first
-// occurrence winning. A missing file yields a nil map and no error; a file
-// that exists but cannot be read yields an error, because applying part of a
-// configuration silently can mean an app that boots with no JWT secret. It
-// reads the whole file, lines of any length (a line scanner would stop at a long
-// one and drop every assignment after it), and never touches the process
-// environment.
+// dotEnvValues parses KEY=VALUE pairs from the .env file at path. The last
+// assignment of a key wins, as with `set -a; . ./.env`. A missing file yields a
+// nil map and no error; a file that exists but cannot be read yields an error,
+// because applying part of a configuration silently can mean an app that boots
+// with no JWT secret. It reads the whole file, lines of any length (a line
+// scanner would stop at a long one and drop every assignment after it), and
+// never touches the process environment.
 func dotEnvValues(path string) (map[string]string, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- .env at a caller-provided project dir
 	if err != nil {
@@ -89,9 +89,7 @@ func dotEnvValues(path string) (map[string]string, error) {
 	}
 	values := map[string]string{}
 	scanDotEnv(data, func(key, value []byte) {
-		if _, exists := values[string(key)]; !exists {
-			values[string(key)] = string(unquoteDotEnv(value))
-		}
+		values[string(key)] = string(unquoteDotEnv(value))
 	})
 	return values, nil
 }
