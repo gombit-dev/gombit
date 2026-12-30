@@ -576,44 +576,13 @@ type allocStamped struct {
 // round 3): the walker lives on the stack, reads fields in place, and builds
 // nothing unless a value is out of range.
 func TestTimeRangeAddsNoAllocationsToOrdinaryWrites(t *testing.T) {
-	open := func(withCheck bool) *DB {
-		db, err := Open(config.DatabaseConfig{Driver: config.DatabaseDriverSQLite, DSN: "file:" + filepath.Join(t.TempDir(), "alloc.db")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = db.Close() })
-		if !withCheck {
-			_ = db.Callback().Create().Remove("gombit:timerange")
-			_ = db.Callback().Update().Remove("gombit:timerange")
-		}
-		if err := db.AutoMigrate(&allocStamped{}); err != nil {
-			t.Fatal(err)
-		}
-		return db
-	}
-	measure := func(db *DB) map[string]float64 {
-		row := allocStamped{Name: "x"}
-		db.Create(&row)
-		return map[string]float64{
-			"Create":          testing.AllocsPerRun(50, func() { db.Create(&allocStamped{Name: "x"}) }),
-			"Save":            testing.AllocsPerRun(50, func() { db.Save(&row) }),
-			"Updates(map)":    testing.AllocsPerRun(50, func() { db.Model(&row).Updates(map[string]any{"name": "y"}) }),
-			"Updates(struct)": testing.AllocsPerRun(50, func() { db.Model(&row).Updates(allocStamped{Name: "z"}) }),
-		}
-	}
-	// The database measured second now and then counts one allocation more,
-	// whichever it is: measure in both orders and keep the least of each.
-	dbWithout, dbWith := open(false), open(true)
-	without, with := measure(dbWithout), measure(dbWith)
-	for op, n := range measure(dbWith) {
-		with[op] = min(with[op], n)
-	}
-	for op, n := range measure(dbWithout) {
-		without[op] = min(without[op], n)
-	}
-	for op, base := range without {
-		if with[op] > base+0.5 {
-			t.Errorf("%s: %.1f allocs with the check, %.1f without", op, with[op], base)
-		}
-	}
+	// Stamped, as a stored row is: Save leaves an unset CreatedAt out of the
+	// update, which allocates.
+	row := allocStamped{ID: 1, Name: "x", CreatedAt: inRange, UpdatedAt: inRange}
+	wantNoWriteAllocs(t, "gombit:timerange", map[string]func(tx *gorm.DB) error{
+		"Create":          func(tx *gorm.DB) error { return tx.Create(&allocStamped{Name: "x"}).Error },
+		"Save":            func(tx *gorm.DB) error { return tx.Save(&row).Error },
+		"Updates(map)":    func(tx *gorm.DB) error { return tx.Model(&row).Updates(map[string]any{"name": "y"}).Error },
+		"Updates(struct)": func(tx *gorm.DB) error { return tx.Model(&row).Updates(allocStamped{Name: "z"}).Error },
+	})
 }
