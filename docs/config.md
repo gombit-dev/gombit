@@ -114,7 +114,9 @@ file (the only place one can be) and `#` lines skipped; one layer of matching
 quotes is stripped from the value, and a `#` with whitespace before it — outside
 those quotes — starts a comment that is dropped, so `KEY=abc # note` assigns
 `abc` while `KEY=#fff` keeps `#fff`, which is what `set -a; . ./.env` gives for
-the same two lines. `export KEY=value` assigns `export KEY`, not `KEY`.
+the same two lines. The last line of a key wins, as it does there, so a line you
+add at the end overrides one above it. `export KEY=value` assigns `export KEY`,
+not `KEY`.
 `config.DotEnvKeys` (a file's content) and `config.DotEnvKey` (a line) expose
 that traversal and grammar to tooling, without values.
 
