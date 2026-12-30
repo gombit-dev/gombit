@@ -4,8 +4,11 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/database"
@@ -146,6 +149,40 @@ func TestRevisionsCRUD(t *testing.T) {
 	}
 	if len(revisions) != 0 {
 		t.Fatalf("listRevisions() after delete len = %d, want 0", len(revisions))
+	}
+}
+
+// TestEnsureRevisionsTableCreatedByAnotherRun is issue #703: another run creates
+// the table after this one saw that it is not there.
+func TestEnsureRevisionsTableCreatedByAnotherRun(t *testing.T) {
+	db := openSQLite(t)
+	raced := false
+	if err := db.Callback().Raw().Before("gorm:raw").Register("test:other_run", func(tx *gorm.DB) {
+		if raced || !strings.HasPrefix(tx.Statement.SQL.String(), "CREATE TABLE") {
+			return
+		}
+		raced = true
+		if err := tx.Session(&gorm.Session{NewDB: true}).Exec(tx.Statement.SQL.String()).Error; err != nil {
+			t.Errorf("the other run: %v", err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureRevisionsTable(db.DB); err != nil || !raced {
+		t.Fatalf("ensureRevisionsTable() = %v (raced: %v), want no error", err, raced)
+	}
+	if err := insertBatch(db.DB, 1, []MigrationFile{{Version: "20260101000000", Name: "init"}}, time.Now()); err != nil {
+		t.Errorf("insertBatch() = %v", err)
+	}
+}
+
+func TestEnsureRevisionsTableError(t *testing.T) {
+	db := openSQLite(t)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureRevisionsTable(db.DB); err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Errorf("ensureRevisionsTable() on a closed database = %v, want its error", err)
 	}
 }
 
