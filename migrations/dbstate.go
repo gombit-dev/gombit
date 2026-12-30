@@ -48,6 +48,10 @@ func InspectDatabase(ctx context.Context, opts ApplyOptions) (DatabaseState, err
 	if err != nil {
 		return DatabaseState{}, err
 	}
+	files, err := ListMigrationFiles(migrationDir)
+	if err != nil {
+		return DatabaseState{}, err
+	}
 	atlasURL, err := AtlasURL(opts.Database)
 	if err != nil {
 		return DatabaseState{}, err
@@ -58,10 +62,6 @@ func InspectDatabase(ctx context.Context, opts ApplyOptions) (DatabaseState, err
 	}
 	defer func() { _ = db.Close() }()
 
-	files, err := ListMigrationFiles(migrationDir)
-	if err != nil {
-		return DatabaseState{}, err
-	}
 	var revisions []Revision
 	if db.Migrator().HasTable(&Revision{}) {
 		if revisions, err = listRevisions(db.DB); err != nil {

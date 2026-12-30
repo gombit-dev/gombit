@@ -254,6 +254,16 @@ func TestAtlasURLReadsDSNsAsTheDriverDoes(t *testing.T) {
 		{pg, "postgres://app:hun%40ter@h:1/shop?application_name=a@b", "postgres://app:hun%40ter@h:1/shop?application_name=a@b"},
 		{pg, "postgres://h:1/shop", "postgres://h:1/shop"},
 		{pg, "postgresql:///shop?host=/run/pg&user=app", "postgresql:///shop?host=/run/pg&user=app"},
+		// What only pgx knows (issue #706).
+		{pg, "postgres://app:s3cret@h:1/shop?sslmode=disable&default_query_exec_mode=simple_protocol", "postgres://app:s3cret@h:1/shop?sslmode=disable"},
+		{pg, "postgres://h:1/shop?default_query_exec_mode=exec", "postgres://h:1/shop"},
+		{pg, "postgres://h:1/shop?statement_cache_capacity=0&description_cache_capacity=0&channel_binding=require&require_auth=scram-sha-256&search_path=t1&options=-c%20a%3Db", "postgres://h:1/shop?options=-c+a%3Db&search_path=t1"},
+		{pg, "postgres://h:1/shop?sslcertmode=allow&sslmode=require", "postgres://h:1/shop?sslmode=require"},
+		{pg, "postgres://h:1/shop?sslcertmode=disable&sslcert=a.crt&sslkey=a.key", "postgres://h:1/shop"},
+		{pg, "postgres://h:1?database=shop&sslpassword=", "postgres://h:1?database=shop"},
+		{pg, "host=h port=1 dbname=shop sslmode=disable default_query_exec_mode=simple_protocol channel_binding=disable", "postgres://h:1/shop?sslmode=disable"},
+		{pg, "postgres://app:s3cret@h1:1,h2:2/shop?sslmode=disable", "postgres://app:s3cret@/shop?host=h1%2Ch2&port=1%2C2&sslmode=disable"},
+		{pg, "postgres://app@[::1]:1,h2,h2:3/shop?sslmode=prefer", "postgres://app@/shop?host=%3A%3A1%2Ch2%2Ch2&port=1%2C5432%2C3&sslmode=prefer"},
 		// What the DSN leaves out is what pgx takes, but for the password.
 		{pg, "user=app sslmode=disable", "postgres://app@db.internal:6543/fromenv?sslmode=disable"},
 	} {
@@ -271,6 +281,9 @@ func TestAtlasURLReadsDSNsAsTheDriverDoes(t *testing.T) {
 func TestUnreadableDSNIsNotPrinted(t *testing.T) {
 	const pg, my = config.DatabaseDriverPostgres, config.DatabaseDriverMySQL
 	workDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(workDir, "migrations"), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(workDir, "seeds"), 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -315,6 +328,42 @@ func TestUnreadableDSNIsNotPrinted(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "hun") || strings.Contains(err.Error(), "ter@") {
 				t.Errorf("%s with %q: error = %v, want %q without the password", name, tt.dsn, err, tt.want)
 			}
+		}
+	}
+}
+
+// #nosec G101 -- fake local test DSNs.
+func TestAtlasURLRefusesPostgresParamsAtlasNeeds(t *testing.T) {
+	for dsn, want := range map[string]string{
+		"postgres://h/shop?sslpassword=hunter":       "sslpassword",
+		"host=h dbname=shop sslpassword=hunter":      "sslpassword",
+		"postgres://h/shop?servicefile=/hunter.conf": "PGSERVICEFILE",
+	} {
+		cfg := config.DatabaseConfig{Driver: config.DatabaseDriverPostgres, DSN: dsn}
+		got, err := AtlasURL(cfg)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "hunter") {
+			t.Errorf("AtlasURL(%q) = %q, %v, want an error with %q without the value", dsn, got, err, want)
+		}
+		// seed and rollback connect without Atlas. pgx reads the service file.
+		if !strings.Contains(dsn, "servicefile") {
+			if err := checkDSN(cfg); err != nil {
+				t.Errorf("checkDSN(%q) = %v, want no error: the app can use it", dsn, err)
+			}
+		}
+	}
+}
+
+func TestUncheckedByAtlas(t *testing.T) {
+	for dsn, want := range map[string]string{
+		"postgres://h/shop?sslmode=require&channel_binding=require":             "without the channel_binding of",
+		"host=h dbname=shop channel_binding=require require_auth=scram-sha-256": "without the channel_binding and require_auth of",
+		"postgres://h/shop?sslmode=verify-full&channel_binding=require":         "",
+		"postgres://h/shop?channel_binding=prefer&default_query_exec_mode=exec": "",
+		"host=h dbname=shop": "",
+	} {
+		got := uncheckedByAtlas(config.DatabaseConfig{Driver: config.DatabaseDriverPostgres, DSN: dsn})
+		if (got == "") != (want == "") || !strings.Contains(got, want) {
+			t.Errorf("uncheckedByAtlas(%q) = %q, want %q", dsn, got, want)
 		}
 	}
 }
