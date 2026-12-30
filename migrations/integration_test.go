@@ -5,12 +5,14 @@ package migrations
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -79,6 +81,41 @@ CREATE TABLE IF NOT EXISTS widgets (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(255) NOT NULL
 );`, `INSERT INTO widgets (id, name) VALUES (1, 'seeded');`)
+}
+
+// Migrations that create a stored function, a procedure or an event run again
+// after a reset (#710).
+func TestDropSchemaMySQLRoutines(t *testing.T) {
+	if *mysqlDSN == "" {
+		t.Skip("set -migrations.mysql-dsn to run MySQL migration integration tests")
+	}
+	cfg := config.DatabaseConfig{Driver: config.DatabaseDriverMySQL, DSN: *mysqlDSN}
+	cleanupDriverDB(t, cfg)
+	t.Cleanup(func() { cleanupDriverDB(t, cfg) })
+	db, err := database.Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	for round := range 2 {
+		for _, stmt := range []string{
+			"CREATE TABLE widgets (id BIGINT PRIMARY KEY)",
+			"CREATE PROCEDURE `add ``one`() INSERT INTO widgets VALUES (1)",
+			"CREATE PROCEDURE same_name() SELECT 1",
+			"CREATE EVENT add_later ON SCHEDULE EVERY 1 DAY DO INSERT INTO widgets VALUES (2)",
+			"CREATE FUNCTION same_name(x INT) RETURNS INT DETERMINISTIC RETURN x + 1",
+		} {
+			err := db.Exec(stmt).Error
+			if err != nil && strings.Contains(err.Error(), "Error 1419") {
+				t.Logf("without a function: %v", err) // needs SUPER with the binary log on
+				continue
+			}
+			if err != nil {
+				t.Fatalf("round %d: %s: %v", round+1, stmt, err)
+			}
+		}
+		cleanupDriverDB(t, cfg)
+	}
 }
 
 func runDriverRoundTrip(t *testing.T, cfg config.DatabaseConfig, upSQL string, downSQL string) {
@@ -199,6 +236,52 @@ func runSeedResetRoundTrip(t *testing.T, cfg config.DatabaseConfig, upSQL string
 	}
 	if count != 1 {
 		t.Fatalf("widgets count = %d, want 1 after re-seed", count)
+	}
+}
+
+// TestEnsureRevisionsTableConcurrently is issue #703: several gombit db migrate
+// start on an empty database, as when a deploy starts several replicas.
+func TestEnsureRevisionsTableConcurrently(t *testing.T) {
+	for driver, dsn := range map[config.DatabaseDriver]string{
+		config.DatabaseDriverPostgres: *postgresDSN,
+		config.DatabaseDriverMySQL:    *mysqlDSN,
+	} {
+		t.Run(string(driver), func(t *testing.T) {
+			if dsn == "" {
+				t.Skipf("set the DSN flag of %s to run its migration integration tests", driver)
+			}
+			cfg := config.DatabaseConfig{Driver: driver, DSN: dsn}
+			cleanupDriverDB(t, cfg)
+			t.Cleanup(func() { cleanupDriverDB(t, cfg) })
+			dbs := make([]*database.DB, 6)
+			for i := range dbs {
+				db, err := database.Open(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = db.Close() })
+				dbs[i] = db
+			}
+			for range 5 {
+				if err := dbs[0].Migrator().DropTable(&Revision{}); err != nil {
+					t.Fatal(err)
+				}
+				errs := make([]error, len(dbs))
+				start := make(chan struct{})
+				var wg sync.WaitGroup
+				for i, db := range dbs {
+					wg.Go(func() {
+						<-start
+						errs[i] = ensureRevisionsTable(db.DB)
+					})
+				}
+				close(start)
+				wg.Wait()
+				if err := errors.Join(errs...); err != nil {
+					t.Fatalf("ensureRevisionsTable() from %d connections: %v", len(dbs), err)
+				}
+			}
+		})
 	}
 }
 

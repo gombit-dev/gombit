@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/gombit-dev/gombit/config"
@@ -18,13 +19,16 @@ type ResetOptions struct {
 	Environment config.Environment
 }
 
-// DropSchema removes all user tables and views from the configured database.
+// DropSchema removes what migrations create from the configured database.
 //
 // Driver wipe strategy:
 //   - SQLite: DROP every non-sqlite_* table/view from sqlite_master
-//   - Postgres: DROP SCHEMA atlas_schema_revisions CASCADE (Atlas default);
-//     DROP SCHEMA public CASCADE; CREATE SCHEMA public; restore grants
-//   - MySQL: disable FK checks, DROP every base table and view, re-enable checks
+//   - Postgres: DROP SCHEMA CASCADE and CREATE SCHEMA of the connection's
+//     current schema (public, unless a search_path says otherwise), keeping its
+//     owner and grants; DROP SCHEMA CASCADE of the schemas that the applied
+//     migrations in opts.MigrationDir created
+//   - MySQL: disable FK checks, DROP every event, stored function, procedure,
+//     base table and view, re-enable checks
 //
 // The SQLite database file is not deleted so in-memory and shared-cache DSNs work.
 func DropSchema(ctx context.Context, opts ApplyOptions) error {
@@ -48,7 +52,15 @@ func DropSchema(ctx context.Context, opts ApplyOptions) error {
 			return err
 		}
 	case config.DatabaseDriverPostgres:
-		if err := dropPostgresSchema(db); err != nil {
+		migrationDir, err := resolveMigrationDir(opts)
+		if err != nil {
+			return err
+		}
+		files, _, err := ListMigrationFilesWithSkipped(migrationDir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) { // without one, no migration created a schema
+			return err
+		}
+		if err := dropPostgresSchema(db.DB, opts.Database, files, opts.Stdout, opts.Stderr); err != nil {
 			return err
 		}
 	case config.DatabaseDriverMySQL:
@@ -74,7 +86,8 @@ func Reset(ctx context.Context, opts ResetOptions) error {
 	}
 
 	applyOpts := withApplyDefaults(opts.ApplyOptions)
-	// Migrate refuses such a directory too, but by then the data is gone.
+	// Migrate refuses such a directory too, and a DSN that Atlas cannot use, but
+	// by then the data is gone.
 	migrationDir, err := resolveMigrationDir(applyOpts)
 	if err != nil {
 		return err
@@ -82,9 +95,13 @@ func Reset(ctx context.Context, opts ResetOptions) error {
 	if _, err := ListMigrationFiles(migrationDir); err != nil {
 		return err
 	}
+	if _, err := AtlasURL(applyOpts.Database); err != nil {
+		return err
+	}
 	if err := DropSchema(ctx, applyOpts); err != nil {
 		return err
 	}
+	applyOpts.afterDrop = true
 	if err := Migrate(ctx, applyOpts); err != nil {
 		return err
 	}
@@ -126,23 +143,6 @@ ORDER BY type DESC, name`).Scan(&objects).Error; err != nil {
 	return nil
 }
 
-func dropPostgresSchema(db *database.DB) error {
-	stmts := []string{
-		// Atlas's historical default revisions schema (pre --revisions-schema public).
-		"DROP SCHEMA IF EXISTS atlas_schema_revisions CASCADE",
-		"DROP SCHEMA IF EXISTS public CASCADE",
-		"CREATE SCHEMA public",
-		"GRANT ALL ON SCHEMA public TO public",
-		"GRANT ALL ON SCHEMA public TO CURRENT_USER",
-	}
-	for _, stmt := range stmts {
-		if err := db.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("migrations: postgres schema wipe (%s): %w", stmt, err)
-		}
-	}
-	return nil
-}
-
 func dropMySQLSchema(db *database.DB) error {
 	if err := db.Exec("SET FOREIGN_KEY_CHECKS = 0").Error; err != nil {
 		return fmt.Errorf("migrations: disable mysql foreign keys: %w", err)
@@ -160,22 +160,30 @@ func dropMySQLSchema(db *database.DB) error {
 		Name string
 		Type string
 	}
-	var objects []object
-	if err := db.Raw(`
-SELECT table_name AS name, table_type AS type
+	// The tables come last: an event may write to them until it is gone, and a
+	// role that may not drop a routine then finds out with its data in place.
+	for _, list := range []string{`
+SELECT event_name AS name, 'EVENT' AS type
+FROM information_schema.events
+WHERE event_schema = ?
+ORDER BY event_name`, `
+SELECT routine_name AS name, routine_type AS type
+FROM information_schema.routines
+WHERE routine_schema = ? AND routine_type IN ('FUNCTION', 'PROCEDURE')
+ORDER BY routine_type, routine_name`, `
+SELECT table_name AS name, IF(table_type = 'VIEW', 'VIEW', 'TABLE') AS type
 FROM information_schema.tables
 WHERE table_schema = ?
-ORDER BY table_type DESC, table_name`, dbName).Scan(&objects).Error; err != nil {
-		return fmt.Errorf("migrations: list mysql objects: %w", err)
-	}
-	for _, obj := range objects {
-		kind := "TABLE"
-		if strings.EqualFold(obj.Type, "VIEW") {
-			kind = "VIEW"
+ORDER BY table_type DESC, table_name`} {
+		var objects []object
+		if err := db.Raw(list, dbName).Scan(&objects).Error; err != nil {
+			return fmt.Errorf("migrations: list mysql objects: %w", err)
 		}
-		stmt := fmt.Sprintf("DROP %s IF EXISTS `%s`", kind, strings.ReplaceAll(obj.Name, "`", "``"))
-		if err := db.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("migrations: drop mysql %s %s: %w", kind, obj.Name, err)
+		for _, obj := range objects {
+			stmt := fmt.Sprintf("DROP %s IF EXISTS `%s`", obj.Type, strings.ReplaceAll(obj.Name, "`", "``"))
+			if err := db.Exec(stmt).Error; err != nil {
+				return fmt.Errorf("migrations: drop mysql %s %s: %w", obj.Type, obj.Name, err)
+			}
 		}
 	}
 
