@@ -341,40 +341,11 @@ func TestDataExceptionsAreValidationErrors(t *testing.T) {
 // The text check adds no allocation to an ordinary write of a model with
 // text columns.
 func TestTextCheckAddsNoAllocationsToOrdinaryWrites(t *testing.T) {
-	open := func(withCheck bool) *DB {
-		db := openTextDB(t)
-		if !withCheck {
-			_ = db.Callback().Create().Remove("gombit:text")
-			_ = db.Callback().Update().Remove("gombit:text")
-		}
-		if err := db.AutoMigrate(&textItem{}); err != nil {
-			t.Fatal(err)
-		}
-		return db
-	}
-	measure := func(db *DB) map[string]float64 {
-		row := textItem{Name: "x", Notes: "n"}
-		db.Create(&row)
-		return map[string]float64{
-			"Create":          testing.AllocsPerRun(50, func() { db.Create(&textItem{Name: "x", Notes: "notes"}) }),
-			"Save":            testing.AllocsPerRun(50, func() { db.Save(&row) }),
-			"Updates(map)":    testing.AllocsPerRun(50, func() { db.Model(&row).Updates(map[string]any{"name": "y"}) }),
-			"Updates(struct)": testing.AllocsPerRun(50, func() { db.Model(&row).Updates(textItem{Name: "z"}) }),
-		}
-	}
-	// The database measured second now and then counts one allocation more,
-	// whichever it is: measure in both orders and keep the least of each.
-	dbWithout, dbWith := open(false), open(true)
-	without, with := measure(dbWithout), measure(dbWith)
-	for op, n := range measure(dbWith) {
-		with[op] = min(with[op], n)
-	}
-	for op, n := range measure(dbWithout) {
-		without[op] = min(without[op], n)
-	}
-	for op, base := range without {
-		if with[op] > base+0.5 {
-			t.Errorf("%s: %.1f allocs with the check, %.1f without", op, with[op], base)
-		}
-	}
+	row := textItem{ID: 1, Name: "x", Notes: "n"}
+	wantNoWriteAllocs(t, "gombit:text", map[string]func(tx *gorm.DB) error{
+		"Create":          func(tx *gorm.DB) error { return tx.Create(&textItem{Name: "x", Notes: "notes"}).Error },
+		"Save":            func(tx *gorm.DB) error { return tx.Save(&row).Error },
+		"Updates(map)":    func(tx *gorm.DB) error { return tx.Model(&row).Updates(map[string]any{"name": "y"}).Error },
+		"Updates(struct)": func(tx *gorm.DB) error { return tx.Model(&row).Updates(textItem{Name: "z"}).Error },
+	})
 }
