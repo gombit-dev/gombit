@@ -11,6 +11,7 @@ import (
 
 	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/contract"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -104,31 +105,11 @@ func testFloatWrites(t *testing.T, db *DB) {
 // The check adds no allocation to an ordinary write of a model with float
 // columns.
 func TestFloatCheckAddsNoAllocationsToOrdinaryWrites(t *testing.T) {
-	open := func(withCheck bool) *DB {
-		db := openFloatDB(t)
-		if !withCheck {
-			_ = db.Callback().Create().Remove("gombit:float")
-			_ = db.Callback().Update().Remove("gombit:float")
-		}
-		if err := db.AutoMigrate(&floatItem{}); err != nil {
-			t.Fatal(err)
-		}
-		return db
-	}
-	measure := func(db *DB) map[string]float64 {
-		row := floatItem{Name: "x", Ratio: 1}
-		db.Create(&row)
-		return map[string]float64{
-			"Create":          testing.AllocsPerRun(50, func() { db.Create(&floatItem{Name: "x", Ratio: 2}) }),
-			"Save":            testing.AllocsPerRun(50, func() { db.Save(&row) }),
-			"Updates(map)":    testing.AllocsPerRun(50, func() { db.Model(&row).Updates(map[string]any{"ratio": 3.5}) }),
-			"Updates(struct)": testing.AllocsPerRun(50, func() { db.Model(&row).Updates(floatItem{Ratio: 4}) }),
-		}
-	}
-	without, with := measure(open(false)), measure(open(true))
-	for op, base := range without {
-		if with[op] > base+0.5 {
-			t.Errorf("%s: %.1f allocs with the check, %.1f without", op, with[op], base)
-		}
-	}
+	row := floatItem{ID: 1, Name: "x", Ratio: 1}
+	wantNoWriteAllocs(t, "gombit:float", map[string]func(tx *gorm.DB) error{
+		"Create":          func(tx *gorm.DB) error { return tx.Create(&floatItem{Name: "x", Ratio: 2}).Error },
+		"Save":            func(tx *gorm.DB) error { return tx.Save(&row).Error },
+		"Updates(map)":    func(tx *gorm.DB) error { return tx.Model(&row).Updates(map[string]any{"ratio": 3.5}).Error },
+		"Updates(struct)": func(tx *gorm.DB) error { return tx.Model(&row).Updates(floatItem{Ratio: 4}).Error },
+	})
 }
