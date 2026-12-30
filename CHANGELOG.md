@@ -12,26 +12,11 @@ version.
 
 ### Fixed
 
-- With `GOMBIT_SECURITY_SANITIZE_INPUT=true`, `current_password` and
-  `new_password` reach the auth routes as the user typed them, as `password` did.
-  A password with an HTML tag in it was refused as incorrect, and a new one was
-  stored without the tag, so the user could not sign in with it
-  ([#721](https://github.com/gombit-dev/gombit/issues/721)).
 - `gombit upgrade contract` reports the resources of an app as `unchecked`, with
   the reason, when the app does not have the layout that `gombit generate` needs,
   such as `cmd/server/main.go`. It said `absent`, so `--strict` passed with stale
   `*.gen.go` files
   ([#715](https://github.com/gombit-dev/gombit/issues/715)).
-- `gombit upgrade contract --url` and `gombit client check --url` refuse a
-  response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
-  does. With `--write`, they replaced the committed `openapi.json` with any JSON,
-  such as the body of a health endpoint
-  ([#717](https://github.com/gombit-dev/gombit/issues/717)).
-- The commands that `gombit upgrade` prints for the required migration steps, and
-  that `gombit upgrade contract` prints to regenerate the artifacts, quote a path
-  with a space or another character that a shell acts on. Copied as printed, they
-  failed with `unexpected argument`
-  ([#714](https://github.com/gombit-dev/gombit/issues/714)).
 - `gombit upgrade --to` leaves an app that builds: it also records the modules
   and sums that the app's packages and tests need with the target. An app on
   v0.8.0 that went to v0.10.0 failed to build with `missing go.sum entry` until
@@ -51,6 +36,11 @@ version.
   events of the database. They stayed, so migrating again failed with
   `already exists` when a migration creates one
   ([#710](https://github.com/gombit-dev/gombit/issues/710)).
+- With `GOMBIT_SECURITY_SANITIZE_INPUT=true`, `current_password` and
+  `new_password` reach the auth routes as the user typed them, as `password` did.
+  A password with an HTML tag in it was refused as incorrect, and a new one was
+  stored without the tag, so the user could not sign in with it
+  ([#721](https://github.com/gombit-dev/gombit/issues/721)).
 - `gombit db rollback` can undo a migration that does not run in a transaction,
   or that rebuilds a SQLite table. A down file with `-- atlas:txmode none` above
   its first statement now runs outside a transaction, so
@@ -93,6 +83,16 @@ version.
   A worker that is killed still counts as a failed attempt, and the message now
   says that the job may have finished
   ([#701](https://github.com/gombit-dev/gombit/issues/701)).
+- `gombit upgrade contract --url` and `gombit client check --url` refuse a
+  response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
+  does. With `--write`, they replaced the committed `openapi.json` with any JSON,
+  such as the body of a health endpoint
+  ([#717](https://github.com/gombit-dev/gombit/issues/717)).
+- The commands that `gombit upgrade` prints for the required migration steps, and
+  that `gombit upgrade contract` prints to regenerate the artifacts, quote a path
+  with a space or another character that a shell acts on. Copied as printed, they
+  failed with `unexpected argument`
+  ([#714](https://github.com/gombit-dev/gombit/issues/714)).
 
 ## [0.11.0] — 2026-12-24
 

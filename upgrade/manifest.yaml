@@ -2784,17 +2784,6 @@ releases:
 
   - version: unreleased
     changes:
-    
-      - id: sanitizer-password-fields
-        kind: informational
-        area: security
-        summary: "The input sanitizer no longer rewrites `current_password` and `new_password`."
-        details: |
-          This is for an app with `GOMBIT_SECURITY_SANITIZE_INPUT=true`, and
-          covers its own fields with these names too. A user who changed to a
-          password with an HTML tag in it has the text without the tag as their
-          password, and can reset it.
-        refs: [721]
 
       - id: contract-url-validated
         kind: manual
@@ -2820,16 +2809,6 @@ releases:
           document and the client are not compared with the `--url` one. Move the
           file back, or run the command without `--strict`.
         refs: [715]
-        
-      - id: upgrade-steps-quote-paths
-        kind: informational
-        area: cli
-        summary: "The commands `gombit upgrade` and `gombit upgrade contract` print quote a path that a shell would split."
-        details: |
-          With `--migrations "db migs"`, the steps read
-          `gombit db plan --dir "db migs"`. Without the quotes, they failed when
-          copied into a shell. Commands with a plain path are as before.
-        refs: [714]
 
       - id: upgrade-leaves-app-building
         kind: informational
@@ -2869,6 +2848,17 @@ releases:
           The app used the first value of each, and now uses the last. Keep the
           line with the value you want, and remove the others.
         refs: [711]
+
+      - id: sanitizer-password-fields
+        kind: informational
+        area: security
+        summary: "The input sanitizer no longer rewrites `current_password` and `new_password`."
+        details: |
+          This is for an app with `GOMBIT_SECURITY_SANITIZE_INPUT=true`, and
+          covers its own fields with these names too. A user who changed to a
+          password with an HTML tag in it has the text without the tag as their
+          password, and can reset it.
+        refs: [721]
 
       - id: reset-mysql-routines
         kind: informational
@@ -2948,3 +2938,13 @@ releases:
           did not settle the job before its lease expired" may have succeeded:
           check that before you run `gombit jobs retry` on it.
         refs: [701]
+
+      - id: upgrade-steps-quote-paths
+        kind: informational
+        area: cli
+        summary: "The commands `gombit upgrade` and `gombit upgrade contract` print quote a path that a shell would split."
+        details: |
+          With `--migrations "db migs"`, the steps read
+          `gombit db plan --dir "db migs"`. Without the quotes, they failed when
+          copied into a shell. Commands with a plain path are as before.
+        refs: [714]
