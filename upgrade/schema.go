@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/gombit-dev/gombit/internal/frameworkmod"
+	"github.com/gombit-dev/gombit/internal/shellarg"
 	"github.com/gombit-dev/gombit/migrations"
 )
 
@@ -343,7 +344,7 @@ func AnalyzeSchema(workDir, migrationDir string, releases []Release) (SchemaRepo
 	// migration generated, in the application's own directory.
 	dir := ""
 	if filepath.ToSlash(migrationDir) != defaultMigrationDir {
-		dir = " --dir " + migrationDir
+		dir = " --dir " + shellarg.Quote(filepath.ToSlash(migrationDir))
 	}
 	flags := dir
 	for _, name := range add {

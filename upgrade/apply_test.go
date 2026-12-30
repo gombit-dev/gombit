@@ -21,38 +21,63 @@ import (
 // URL.
 func goProxy(t *testing.T, versions ...string) string {
 	t.Helper()
-	root := t.TempDir()
-	at := filepath.Join(root, "github.com", "gombit-dev", "gombit", "@v")
-	if err := os.MkdirAll(at, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	gomod := "module " + upgrade.FrameworkModulePath + "\n\ngo 1.21\n"
+	var modules []proxyModule
 	for _, v := range versions {
-		src := t.TempDir()
-		if err := os.MkdirAll(filepath.Join(src, "fw"), 0o750); err != nil {
+		modules = append(modules, proxyModule{path: upgrade.FrameworkModulePath, version: v, files: map[string]string{
+			"go.mod":   "module " + upgrade.FrameworkModulePath + "\n\ngo 1.21\n",
+			"fw/fw.go": "package fw\n\n// Version is " + v + ".\nconst Version = \"" + v + "\"\n",
+		}})
+	}
+	return moduleProxy(t, modules...)
+}
+
+// proxyModule is one version of a module a test proxy serves: its files,
+// go.mod included, by slash path.
+type proxyModule struct {
+	path, version string
+	files         map[string]string
+}
+
+// moduleProxy writes a GOPROXY directory serving modules, and returns its
+// file URL.
+func moduleProxy(t *testing.T, modules ...proxyModule) string {
+	t.Helper()
+	root := t.TempDir()
+	lists := map[string][]string{}
+	for _, m := range modules {
+		at := filepath.Join(root, filepath.FromSlash(m.path), "@v")
+		if err := os.MkdirAll(at, 0o750); err != nil {
 			t.Fatal(err)
 		}
-		for name, content := range map[string]string{"go.mod": gomod, "fw/fw.go": "package fw\n\n// Version is " + v + ".\nconst Version = \"" + v + "\"\n"} {
-			if err := os.WriteFile(filepath.Join(src, name), []byte(content), 0o600); err != nil {
+		src := t.TempDir()
+		for name, content := range m.files {
+			file := filepath.Join(src, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
 		var z bytes.Buffer
-		if err := zip.CreateFromDir(&z, module.Version{Path: upgrade.FrameworkModulePath, Version: v}, src); err != nil {
+		if err := zip.CreateFromDir(&z, module.Version{Path: m.path, Version: m.version}, src); err != nil {
 			t.Fatal(err)
 		}
 		for name, data := range map[string][]byte{
-			v + ".info": []byte(`{"Version":"` + v + `","Time":"2026-10-01T00:00:00Z"}`),
-			v + ".mod":  []byte(gomod),
-			v + ".zip":  z.Bytes(),
+			m.version + ".info": []byte(`{"Version":"` + m.version + `","Time":"2026-10-01T00:00:00Z"}`),
+			m.version + ".mod":  []byte(m.files["go.mod"]),
+			m.version + ".zip":  z.Bytes(),
 		} {
 			if err := os.WriteFile(filepath.Join(at, name), data, 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
+		lists[at] = append(lists[at], m.version)
 	}
-	if err := os.WriteFile(filepath.Join(at, "list"), []byte(strings.Join(versions, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
+	for at, versions := range lists {
+		if err := os.WriteFile(filepath.Join(at, "list"), []byte(strings.Join(versions, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// A file URL's path starts with a slash, also before a Windows drive
 	// (file:///C:/...).
@@ -156,6 +181,133 @@ func TestApplyDependenciesWithTheGoCommand(t *testing.T) {
 		t.Fatal("a failed upgrade changed go.sum")
 	}
 	t.Logf("go's own failure, as reported:\n%v", err)
+}
+
+// frameworkAt is the framework at version: package fw, and package old when
+// it has that one. With dep, fw imports a module the framework requires, and
+// fw's test-only sibling fwtest imports another.
+func frameworkAt(version string, old, dep bool) proxyModule {
+	goMod := "module " + upgrade.FrameworkModulePath + "\n\ngo 1.21\n"
+	files := map[string]string{
+		"fw/fw.go":         "package fw\n\nconst Version = \"" + version + "\"\n",
+		"fwtest/fwtest.go": "package fwtest\n",
+	}
+	if old {
+		files["old/old.go"] = "package old\n"
+	}
+	if dep {
+		goMod += "\nrequire (\n\texample.com/dep v1.0.0\n\texample.com/testdep v1.0.0\n)\n"
+		files["fw/fw.go"] += "\nvar _ = dep.X\n"
+		files["fw/fw.go"] = strings.Replace(files["fw/fw.go"], "package fw\n", "package fw\n\nimport \"example.com/dep\"\n", 1)
+		files["fwtest/fwtest.go"] += "\nimport _ \"example.com/testdep\"\n"
+	}
+	files["go.mod"] = goMod
+	return proxyModule{path: upgrade.FrameworkModulePath, version: version, files: files}
+}
+
+func depModule(name string) proxyModule {
+	return proxyModule{path: "example.com/" + name, version: "v1.0.0", files: map[string]string{
+		"go.mod": "module example.com/" + name + "\n\ngo 1.21\n", name + ".go": "package " + name + "\n\nconst X = 1\n",
+	}}
+}
+
+// TestApplyDependenciesLeavesAnAppThatBuilds: when a framework package the
+// app imports needs a new module with the target, the upgrade records it, so
+// the app builds right away, and so do its tests with what only they import.
+func TestApplyDependenciesLeavesAnAppThatBuilds(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command")
+	}
+	offlineGo(t, moduleProxy(t, frameworkAt("v0.7.0", false, false), frameworkAt("v0.7.1", false, true), depModule("dep"), depModule("testdep")))
+	m, err := upgrade.ParseManifest([]byte(goFixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := goApp(t, "v0.7.0")
+	appTest := "package main\n\nimport _ \"github.com/gombit-dev/gombit/fwtest\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "main_test.go"), []byte(appTest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := upgrade.ApplyDependencies(context.Background(), dir, m, "v0.7.1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"build", "-mod=readonly", "./..."}, {"vet", "-mod=readonly", "./..."}} {
+		cmd := exec.Command("go", args...) // #nosec G204 -- fixed arguments
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("go %s after the upgrade: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+}
+
+// TestApplyDependenciesWhenTheTargetRemovedAPackage: an app importing a
+// package the target does not have is upgraded, not refused, since its code
+// can only change after that, and the package is named; the app is not moved
+// to a newer release that has the package.
+func TestApplyDependenciesWhenTheTargetRemovedAPackage(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command")
+	}
+	m, err := upgrade.ParseManifest([]byte(goFixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newerGo := frameworkAt("v0.7.2", false, false)
+	newerGo.files["go.mod"] = "module " + upgrade.FrameworkModulePath + "\n\ngo 1.999.0\n"
+	for name, newer := range map[string][]proxyModule{
+		"no newer release":             nil,
+		"a newer release has it":       {frameworkAt("v0.7.2", true, false)},
+		"a newer release needs new Go": {newerGo},
+	} {
+		t.Run(name, func(t *testing.T) {
+			offlineGo(t, moduleProxy(t, append(newer, frameworkAt("v0.7.0", true, false), frameworkAt("v0.7.1", false, false))...))
+			dir := goApp(t, "v0.7.0")
+			if err := os.WriteFile(filepath.Join(dir, "old.go"), []byte("package main\n\nimport _ \"github.com/gombit-dev/gombit/old\"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			a, err := upgrade.ApplyDependencies(context.Background(), dir, m, "v0.7.1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, err := upgrade.Detect(dir); err != nil || b.Framework.Version != "v0.7.1" {
+				t.Fatalf("after the upgrade: %+v, %v; want v0.7.1", b.Framework, err)
+			}
+			if len(a.FollowUp) != 1 || !strings.Contains(a.FollowUp[0], "with v0.7.1 no module it requires has github.com/gombit-dev/gombit/old;") {
+				t.Fatalf("FollowUp = %q; want the removed package named", a.FollowUp)
+			}
+		})
+	}
+}
+
+// TestApplyDependenciesRestoresWhenAModuleCannotBeFetched: a module the
+// target needs and no source has is a failure like any other, restored.
+func TestApplyDependenciesRestoresWhenAModuleCannotBeFetched(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command")
+	}
+	proxy := moduleProxy(t, frameworkAt("v0.7.0", false, false), frameworkAt("v0.7.1", false, true), depModule("dep"), depModule("testdep"))
+	offlineGo(t, proxy)
+	m, err := upgrade.ParseManifest([]byte(goFixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := goApp(t, "v0.7.0")
+	goMod, _ := os.ReadFile(filepath.Join(dir, "go.mod")) // #nosec G304 -- under t.TempDir()
+	root := strings.TrimPrefix(proxy, "file://")
+	if filepath.VolumeName(strings.TrimPrefix(root, "/")) != "" {
+		root = strings.TrimPrefix(root, "/")
+	}
+	if err := os.Remove(filepath.Join(filepath.FromSlash(root), "example.com", "dep", "@v", "v1.0.0.zip")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = upgrade.ApplyDependencies(context.Background(), dir, m, "v0.7.1")
+	var goErr *upgrade.GoCommandError
+	if !errors.As(err, &goErr) || !strings.Contains(goErr.Output, "example.com/dep") || !strings.Contains(err.Error(), "(go.mod and go.sum are restored)") {
+		t.Fatalf("upgrade without a module = %v; want go's failure, restored", err)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, "go.mod")); !bytes.Equal(after, goMod) { // #nosec G304 -- as above
+		t.Fatalf("a failed upgrade changed go.mod:\n%s", after)
+	}
 }
 
 // TestApplyDependenciesEditsReplacesWithTheGoCommand: the replace edits
