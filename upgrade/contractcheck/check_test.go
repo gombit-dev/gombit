@@ -253,6 +253,38 @@ func TestCheckResourceLoaderFailure(t *testing.T) {
 	}
 }
 
+// TestCheckResourcesInAnotherLayout: an application with resources whose files
+// are not where gombit generate needs them is unchecked, with the reason, and
+// not one without resources (#715).
+func TestCheckResourcesInAnotherLayout(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":                        "module testapp\n\ngo 1.23\n",
+		"cmd/api/main.go":               "package main\n\nfunc main() {}\n",
+		"internal/platform/database.go": "package platform\n",
+	})
+	r, err := contractcheck.Check(context.Background(), dir, contractcheck.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := check(r, contractcheck.Resources); c.Status != contractcheck.Absent || r.Unchecked() {
+		t.Fatalf("without resources: %+v", c)
+	}
+
+	writeTree(t, dir, map[string]string{"internal/article/.gombit-resource": "", "internal/book/.gombit-resource": ""})
+	for _, write := range []bool{false, true} {
+		r, err := contractcheck.Check(context.Background(), dir, contractcheck.Options{Write: write})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := check(r, contractcheck.Resources)
+		if c.Status != contractcheck.Unchecked || !r.Unchecked() ||
+			!strings.Contains(c.Reason, "(internal/article, internal/book)") || !strings.Contains(c.Reason, "cmd/server/main.go not found") {
+			t.Errorf("write=%v: %+v; want unchecked, with the layout error", write, c)
+		}
+	}
+}
+
 // TestCheckCancelled: a cancelled check is an error, not resources
 // "unchecked" because the loader could not run.
 func TestCheckCancelled(t *testing.T) {
@@ -395,6 +427,21 @@ func TestCheckContractWithoutDocumentOrNPX(t *testing.T) {
 }
 
 // writeTree writes files (path -> content) under dir.
+// TestCheckRegenerateCommandsQuoteThePaths: the commands to run can be copied
+// into a shell also when a path has a space.
+func TestCheckRegenerateCommandsQuoteThePaths(t *testing.T) {
+	r, err := contractcheck.Check(context.Background(), t.TempDir(), contractcheck.Options{SpecPath: "my docs/openapi.json", OutDir: "web app/generated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := check(r, contractcheck.OpenAPI).Regenerate; !strings.HasSuffix(got, ` --out "my docs/openapi.json"`) {
+		t.Errorf("openapi: %s", got)
+	}
+	if got := check(r, contractcheck.Client).Regenerate; got != `gombit client generate --spec "my docs/openapi.json" --out "web app/generated"` {
+		t.Errorf("client: %s", got)
+	}
+}
+
 func writeTree(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for name, content := range files {

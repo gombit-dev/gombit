@@ -39,8 +39,10 @@ Apply the plan's dependency changes:
   gombit upgrade --to vX.Y.Z [--dir .] [--json]
 
 It edits the replaces of the framework the plan names (go mod edit), then
-runs go get github.com/gombit-dev/gombit@vX.Y.Z, prints every go command and
-the go.mod and go.sum lines they changed, and leaves them for review. A go
+runs go get github.com/gombit-dev/gombit@vX.Y.Z, and the same with -t and
+./... for what the app's packages and tests need, prints every go command and
+the go.mod and go.sum lines they changed, and leaves them for review. An
+import that the target no longer has is reported as the next step. A go
 command that fails is shown with its full output, and go.mod and go.sum are
 restored. The plan's automatic and manual changes are printed as still to
 do: they are not applied. No migration is run: when the framework's tables
@@ -351,7 +353,13 @@ line and column, the symbol, and what to use instead. Uses are found from
 type information (go/packages, go/types), not by matching text, in every
 package of the app, tests included. The app must type-check.
 
-It exits 1 when it finds any, so a CI job can gate on it.`,
+Files the current build excludes (build constraints) cannot be checked.
+Those that name a deprecated API are listed: rerun with their GOOS, GOARCH
+or tags, for example GOFLAGS=-tags=integration. For a file with
+//go:build ignore that does not work: replace the names listed.
+
+It exits 1 when it finds a use or lists such a file, so a CI job can gate on
+it. --json prints only the uses; the files are then in the error.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dir, _ := cmd.Flags().GetString("dir")
@@ -365,13 +373,14 @@ It exits 1 when it finds any, so a CI job can gate on it.`,
 }
 
 // runUpgradeCheck reports the app's uses of deprecated framework APIs, and
-// fails when there are any.
+// fails when there are any, or may be in a file the build excludes.
 func runUpgradeCheck(ctx context.Context, stdout io.Writer, dir string, asJSON bool) error {
-	uses, err := upgrade.ScanDeprecated(ctx, dir)
+	report, err := upgrade.CheckDeprecated(ctx, dir)
 	if err != nil {
 		return fmt.Errorf("gombit upgrade check: %w", err)
 	}
 	if asJSON {
+		uses := report.Uses
 		if uses == nil {
 			uses = []upgrade.DeprecatedUse{}
 		}
@@ -382,11 +391,22 @@ func runUpgradeCheck(ctx context.Context, stdout io.Writer, dir string, asJSON b
 		if _, err := fmt.Fprintf(stdout, "%s\n", data); err != nil {
 			return err
 		}
-	} else if err := upgrade.RenderDeprecated(stdout, uses); err != nil {
+	} else if err := report.Render(stdout); err != nil {
 		return err
 	}
-	if len(uses) > 0 {
-		return fmt.Errorf("gombit upgrade check: %d use(s) of deprecated framework APIs", len(uses))
+	var found []string
+	if n := len(report.Uses); n > 0 {
+		found = append(found, fmt.Sprintf("%d use(s) of deprecated framework APIs", n))
+	}
+	if n := len(report.Unchecked); n > 0 {
+		names := make([]string, n)
+		for i, f := range report.Unchecked {
+			names[i] = f.File
+		}
+		found = append(found, fmt.Sprintf("%d file(s) not checked, excluded by build constraints: %s", n, strings.Join(names, ", ")))
+	}
+	if len(found) > 0 {
+		return errors.New("gombit upgrade check: " + strings.Join(found, "; "))
 	}
 	return nil
 }
