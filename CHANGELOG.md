@@ -43,6 +43,11 @@ version.
   such as `cmd/server/main.go`. It said `absent`, so `--strict` passed with stale
   `*.gen.go` files
   ([#715](https://github.com/gombit-dev/gombit/issues/715)).
+- Every 401 of a route behind the Bearer gate has `WWW-Authenticate: Bearer
+  realm="api"`, also one that the handler returns. Only the gate itself and the
+  routes that end sessions sent it. This covers the routes of the app that use
+  `auth.RequireBearer`; a handler that sends its own `WWW-Authenticate` keeps it
+  ([#720](https://github.com/gombit-dev/gombit/issues/720)).
 - The code `gombit generate` writes for decimals, clocks, durations and UUIDs
   no longer depends on the name it imports their package under. In a package
   named `types`, or next to a field from an app's own `types` package, a

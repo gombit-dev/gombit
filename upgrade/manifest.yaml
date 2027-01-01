@@ -2851,6 +2851,18 @@ releases:
           file back, or run the command without `--strict`.
         refs: [715]
 
+      - id: bearer-challenge-every-401
+        kind: informational
+        area: behavior
+        summary: "A handler's 401 behind the Bearer gate has `WWW-Authenticate: Bearer realm=\"api\"`."
+        details: |
+          This covers the auth routes, such as a password change whose session
+          ended meanwhile, and the routes of the app that use
+          `auth.RequireBearer`. A `WWW-Authenticate` that a handler sends itself
+          stays as it is. The generated client does not read the header, and
+          cookie mode is not affected.
+        refs: [720]
+
       - id: upgrade-through-symlinked-dir
         kind: informational
         area: cli

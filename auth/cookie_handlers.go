@@ -147,6 +147,6 @@ func (s *Service) requireCookieSession() func(ctx huma.Context, next func(huma.C
 			writeCookieAuthError(ctx, contract.WithContext(ctx.Context(), contract.Authentication("invalid session cookie")))
 			return
 		}
-		next(withSession(ctx, user, refreshID))
+		next(withSession(ctx, user, refreshID, false))
 	}
 }
