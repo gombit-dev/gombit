@@ -36,6 +36,8 @@ func main() {
 	app, err := framework.New(
 		framework.WithConfig(cfg),
 		framework.WithEmbeddedFrontend(sub),
+		// Only /login is the client's; an unknown path is a 404 (404.html).
+		framework.WithSPAFallback("/login"),
 	)
 	if err != nil {
 		log.Fatal(err)

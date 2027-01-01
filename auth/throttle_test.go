@@ -139,7 +139,7 @@ func runThrottleService(t *testing.T, db *database.DB) {
 
 	t.Run("a row written with another case is still its account", func(t *testing.T) {
 		// Only a database whose collation folds case finds it by the
-		// normalized email (MySQL's default); the others never did.
+		// normalized email (MySQL's default).
 		if db.Name() != "mysql" {
 			t.Skip("the lookup is case-sensitive on " + db.Name())
 		}
@@ -149,7 +149,12 @@ func runThrottleService(t *testing.T, db *database.DB) {
 			t.Fatal(err)
 		}
 		email := fmt.Sprintf("Mixed.Case-%d@Example.com", time.Now().UnixNano())
-		if err := e.db.Create(&auth.User{Email: email, PasswordHash: string(hash)}).Error; err != nil {
+		row := auth.User{Email: email, PasswordHash: string(hash)}
+		if err := e.db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+		// Create normalizes it (User.BeforeSave); UpdateColumn does not.
+		if err := e.db.Model(&row).UpdateColumn("email", email).Error; err != nil {
 			t.Fatal(err)
 		}
 		if _, err := e.svc.Authenticate(from("203.0.113.60"), strings.ToLower(email), testPassword); err != nil {
@@ -210,6 +215,29 @@ func runThrottleService(t *testing.T, db *database.DB) {
 				t.Fatalf("round %d: the right password after 4 typos = %v", round, err)
 			}
 		}
+	})
+
+	t.Run("a password reset forgets the failures of the address it came from", func(t *testing.T) {
+		e := newThrottleEnv(t, db, nil)
+		user, _ := e.register(t, "throttle-reset")
+		owner, attacker := from("198.51.100.15"), from("198.51.100.16")
+		for range 5 {
+			_, _ = e.svc.Authenticate(owner, user.Email, "forgotten")
+			_, _ = e.svc.Authenticate(attacker, user.Email, "a-guess")
+		}
+		if _, err := e.svc.ResetPassword(owner, "made-up", "a-reset-horse"); !errors.Is(err, auth.ErrInvalidToken) {
+			t.Fatalf("a made-up token = %v, want ErrInvalidToken", err)
+		}
+		_, err := e.svc.Authenticate(owner, user.Email, testPassword)
+		throttled(t, err, "LoginPerAccountAddress")
+		if _, err := e.svc.ResetPassword(owner, e.resetToken(t, user), "a-reset-horse"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.svc.Authenticate(owner, user.Email, "a-reset-horse"); err != nil {
+			t.Fatalf("the owner with the new password = %v", err)
+		}
+		_, err = e.svc.Authenticate(attacker, user.Email, "a-guess")
+		throttled(t, err, "LoginPerAccountAddress")
 	})
 
 	t.Run("credential stuffing from one address", func(t *testing.T) {

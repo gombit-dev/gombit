@@ -205,6 +205,61 @@ func TestRecordBaseline(t *testing.T) {
 	}
 }
 
+// symlinkOrSkip links link to target, and skips the test where symlinks cannot
+// be made (Windows without the privilege).
+func symlinkOrSkip(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("cannot make symlinks: %v", err)
+		}
+		t.Fatal(err)
+	}
+}
+
+// writtenThrough checks that link is still a symlink and that the file it
+// points to holds want.
+func writtenThrough(t *testing.T, link, want string) {
+	t.Helper()
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("%s is no symlink any more (%v)", filepath.Base(link), err)
+	}
+	target, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != want { // #nosec G304 -- under t.TempDir()
+		t.Errorf("the target of %s = %q, %v; want %q", filepath.Base(link), got, err, want)
+	}
+}
+
+// TestRecordBaselineThroughASymlink: a symlinked gombit.yaml stays a symlink,
+// and the file it points to records the baseline (#716); one that points to
+// nothing is refused, not replaced.
+func TestRecordBaselineThroughASymlink(t *testing.T) {
+	dir := app(t, goMod, "")
+	shared := filepath.Join(t.TempDir(), "gombit.yaml")
+	if err := os.WriteFile(shared, []byte("name: demo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "gombit.yaml")
+	symlinkOrSkip(t, shared, link)
+	if _, wrote, err := upgrade.RecordBaseline(dir); err != nil || !wrote {
+		t.Fatalf("RecordBaseline = %v, %v", wrote, err)
+	}
+	writtenThrough(t, link, "name: demo\n\n"+upgrade.MetadataBlock(0))
+
+	if err := os.Remove(shared); err != nil {
+		t.Fatal(err)
+	}
+	if _, wrote, err := upgrade.RecordBaseline(dir); err == nil || wrote {
+		t.Fatalf("with a dangling link: RecordBaseline = %v, %v; want it refused", wrote, err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the dangling link was replaced (%v)", err)
+	}
+}
+
 // TestRecordBaselineRefusesUnappendable: a gombit.yaml the block cannot be
 // appended to (a flow mapping, several YAML documents) is refused and left
 // as it was.

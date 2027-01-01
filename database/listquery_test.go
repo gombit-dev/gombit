@@ -236,6 +236,30 @@ func assertListQueryHelpers(t *testing.T, db *DB) {
 		}
 	})
 
+	// The API's name of a field need not be its column's (issue #732).
+	t.Run("Named", func(t *testing.T) {
+		ctx := context.Background()
+		q, err := FilterEqNamed(ctx, db.Model(&lqItem{}), "author", "author_id", FilterUint, "1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err = OrderingNamed(ctx, q, "-hits", map[string]string{"hits": "views"}, "id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []lqItem
+		if err := q.Find(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 2 || rows[0].Views != 30 || rows[1].Views != 10 {
+			t.Fatalf("rows = %+v, want author 1's, by descending views", rows)
+		}
+		_, err = FilterEqNamed(ctx, db.Model(&lqItem{}), "author", "author_id", FilterUint, "x")
+		assertValidationField(t, err, "author")
+		_, err = OrderingNamed(ctx, db.Model(&lqItem{}), "views", map[string]string{"hits": "views"}, "id")
+		assertValidationField(t, err, "ordering")
+	})
+
 	t.Run("OrderingRejectsUndeclared", func(t *testing.T) {
 		ctx := context.Background()
 		_, err := Ordering(ctx, db.Model(&lqItem{}), "author_id", []string{"views"}, "id")
