@@ -73,6 +73,12 @@ version.
   and exits 1. It said that no deprecated API is used. `upgrade.CheckDeprecated`
   returns those files next to the uses
   ([#712](https://github.com/gombit-dev/gombit/issues/712)).
+- The list query of a generated resource names a field as its request and
+  response bodies do, not after its column. A model with
+  `gorm:"column:legacy_title"` or an `embeddedPrefix` had `?legacy_title=` and
+  `?ordering=addr_city`, ignored `?title=`, and refused `?ordering=title`. This
+  changes the API of such a resource when it is generated again
+  ([#732](https://github.com/gombit-dev/gombit/issues/732)).
 - When `.env` has a variable twice, its last value counts, as when a shell loads
   the file with `set -a; . ./.env`. The first one did, so a line added at the end
   to override one above it had no effect

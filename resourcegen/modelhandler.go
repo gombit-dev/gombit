@@ -3,6 +3,7 @@ package resourcegen
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 )
 
@@ -114,7 +115,7 @@ func renderModelHandler(r modelResource) (string, error) {
 	// re-reading tags here) — same wire semantics as the legacy generated handler.
 	filters := r.filterFields()
 	searchCols := r.searchColumns()
-	sortCols := r.sortColumns()
+	sortFields := r.sortFields()
 	aggFields := r.aggregateFields()
 	// Aggregatable fields return aggregates in meta (contract.ListMeta); without
 	// them the plain contract.PageMeta keeps a no-query-surface resource identical.
@@ -160,7 +161,7 @@ func renderModelHandler(r modelResource) (string, error) {
 			assign = ":="
 			errDeclared = true
 		}
-		b.WriteString("\tq, err " + assign + " database.FilterEq(ctx, q, \"" + f.Column + "\", " + filterKindExpr(f) + ", input." + f.GoName + ")\n")
+		b.WriteString("\tq, err " + assign + " " + filterCall(f) + ", " + filterKindExpr(f) + ", input." + f.GoName + ")\n")
 		b.WriteString("\tif err != nil {\n\t\treturn nil, err\n\t}\n")
 	}
 	if len(searchCols) > 0 {
@@ -179,7 +180,7 @@ func renderModelHandler(r modelResource) (string, error) {
 	if len(aggFields) > 0 {
 		b.WriteString("\taggs, err := database.ParseAggregates(ctx, input.Aggregate, map[string]database.AggregateColumn{\n")
 		for _, f := range aggFields {
-			b.WriteString("\t\t\"" + f.Column + "\": {Column: \"" + f.Column + "\"},\n")
+			b.WriteString("\t\t\"" + f.jsonName() + "\": {Column: \"" + f.Column + "\"},\n")
 		}
 		b.WriteString("\t})\n")
 		b.WriteString("\tif err != nil {\n\t\treturn nil, err\n\t}\n")
@@ -187,16 +188,16 @@ func renderModelHandler(r modelResource) (string, error) {
 		b.WriteString("\tif err != nil {\n\t\treturn nil, err\n\t}\n")
 		errDeclared = true
 	}
-	if len(sortCols) > 0 {
+	if len(sortFields) > 0 {
 		assign := "="
 		if !errDeclared {
 			assign = ":="
 		}
-		b.WriteString("\tq, err " + assign + " database.Ordering(ctx, q, input.Ordering, []string{\"" + strings.Join(sortCols, "\", \"") + "\"}, \"" + pk.Column + "\")\n")
+		b.WriteString("\tq, err " + assign + " " + orderingCall(sortFields) + ", \"" + pk.Column + "\")\n")
 		b.WriteString("\tif err != nil {\n\t\treturn nil, err\n\t}\n")
 	}
 	b.WriteString("\tvar rows []" + typ + "\n")
-	if len(sortCols) > 0 {
+	if len(sortFields) > 0 {
 		b.WriteString("\tif err := q.Offset(contract.PageOffset(page, perPage)).Limit(perPage).Find(&rows).Error; err != nil {\n")
 	} else {
 		b.WriteString("\tif err := q.Order(\"" + pk.Column + "\").Offset(contract.PageOffset(page, perPage)).Limit(perPage).Find(&rows).Error; err != nil {\n")
@@ -324,8 +325,12 @@ func renderModelHandler(r modelResource) (string, error) {
 }
 
 // filterFields / aggregateFields return the resource's filterable / aggregatable
-// columns in schema order (deterministic output). searchColumns / sortColumns
-// return the DB column names for the searchable / sortable fields, in schema order.
+// columns in schema order (deterministic output). searchColumns / sortFields
+// return the searchable columns / the sortable fields, in schema order.
+//
+// The API names a field by its wire name (jsonName) in the list query as in the
+// DTOs. The column, which gorm:"column:..." or an embeddedPrefix can make
+// another name, is only what the query is on (#732).
 func (r modelResource) primaryKey() (modelField, error) {
 	var keys []modelField
 	for _, f := range r.Fields {
@@ -373,11 +378,11 @@ func (r modelResource) listParams() []listParam {
 	if len(r.searchColumns()) > 0 {
 		params = append(params, listParam{"Search", "string", "search", "Search term matched across searchable fields"})
 	}
-	if cols := r.sortColumns(); len(cols) > 0 {
-		params = append(params, listParam{"Ordering", "string", "ordering", "Field to order by; prefix with - for DESC (allowed: " + strings.Join(cols, ", ") + ")"})
+	if fields := r.sortFields(); len(fields) > 0 {
+		params = append(params, listParam{"Ordering", "string", "ordering", "Field to order by; prefix with - for DESC (allowed: " + strings.Join(wireNames(fields), ", ") + ")"})
 	}
 	if fields := r.aggregateFields(); len(fields) > 0 {
-		params = append(params, listParam{"Aggregate", "string", "aggregate", "Comma-separated <func>:<field> aggregates over the filtered set, e.g. sum:" + fields[0].Column + " (funcs: sum, avg, min, max; fields: " + strings.Join(columnsOf(fields), ", ") + ")"})
+		params = append(params, listParam{"Aggregate", "string", "aggregate", "Comma-separated <func>:<field> aggregates over the filtered set, e.g. sum:" + fields[0].jsonName() + " (funcs: sum, avg, min, max; fields: " + strings.Join(wireNames(fields), ", ") + ")"})
 	}
 	return params
 }
@@ -394,14 +399,14 @@ func (r modelResource) checkFilterNames() error {
 		for _, p := range r.listParams() {
 			name := ""
 			switch {
-			case f.Column == p.Query:
+			case f.jsonName() == p.Query:
 				name = p.Query
 			case f.GoName == p.GoName:
 				name = p.GoName
 			default:
 				continue
 			}
-			return fmt.Errorf("resourcegen: %s.%s (column %q) is filterable, and %q is reserved for the list-query params (page, per_page, search, ordering, aggregate); rename it or remove filterable", r.TypeName, f.GoName, f.Column, name)
+			return fmt.Errorf("resourcegen: %s.%s (%q in the API) is filterable, and %q is reserved for the list-query params (page, per_page, search, ordering, aggregate); rename it or remove filterable", r.TypeName, f.GoName, f.jsonName(), name)
 		}
 	}
 	return nil
@@ -427,22 +432,46 @@ func (r modelResource) searchColumns() []string {
 	return out
 }
 
-func (r modelResource) sortColumns() []string {
-	var out []string
+func (r modelResource) sortFields() []modelField {
+	var out []modelField
 	for _, f := range r.Fields {
 		if f.Sortable {
-			out = append(out, f.Column)
+			out = append(out, f)
 		}
 	}
 	return out
 }
 
-func columnsOf(fs []modelField) []string {
+func wireNames(fs []modelField) []string {
 	out := make([]string, len(fs))
 	for i, f := range fs {
-		out[i] = f.Column
+		out[i] = f.jsonName()
 	}
 	return out
+}
+
+// filterCall is the start of f's filter call, up to the filter kind.
+func filterCall(f modelField) string {
+	if f.jsonName() == f.Column {
+		return "database.FilterEq(ctx, q, " + strconv.Quote(f.Column)
+	}
+	return "database.FilterEqNamed(ctx, q, " + strconv.Quote(f.jsonName()) + ", " + strconv.Quote(f.Column)
+}
+
+// orderingCall is the start of the ordering call over the sortable fields, up
+// to the fallback.
+func orderingCall(fields []modelField) string {
+	named := false
+	names, columns := make([]string, len(fields)), make([]string, len(fields))
+	for i, f := range fields {
+		names[i] = strconv.Quote(f.jsonName())
+		columns[i] = names[i] + ": " + strconv.Quote(f.Column)
+		named = named || f.jsonName() != f.Column
+	}
+	if named {
+		return "database.OrderingNamed(ctx, q, input.Ordering, map[string]string{" + strings.Join(columns, ", ") + "}"
+	}
+	return "database.Ordering(ctx, q, input.Ordering, []string{" + strings.Join(names, ", ") + "}"
 }
 
 // filterKindExpr maps the field's Go kind to the database.FilterKind the generated
@@ -469,12 +498,12 @@ func filterKindExpr(f modelField) string {
 }
 
 // filterQueryTag builds the Huma struct tag for a filter query param: the query
-// name (the DB column), a true/false enum for a bool column so Huma rejects bad
+// name (the wire name), a true/false enum for a bool column so Huma rejects bad
 // values, and a doc string. A string enum's allowed values live on the model's
 // validate tag and are emitted on the create body; this filter param does not
 // repeat them.
 func filterQueryTag(f modelField) string {
-	tag := `query:"` + f.Column + `"`
+	tag := `query:"` + f.jsonName() + `"`
 	if f.Kind == reflect.Bool {
 		tag += ` enum:"true,false"`
 	}
