@@ -129,6 +129,11 @@ version.
   reached the limit there. The login answered 429 for up to half an hour, with
   the new password too
   ([#722](https://github.com/gombit-dev/gombit/issues/722)).
+- `gombit make resource` in a MySQL app refuses `unique` and `index` on `text`
+  and `json` fields and on strings of more than 768 characters, which MySQL
+  cannot index. It wrote the resource, and then its migration, every later one
+  and the server's start failed
+  ([#730](https://github.com/gombit-dev/gombit/issues/730)).
 - `gombit db migrate`, `status`, `reset` and `check` work with a `postgres://`
   DSN that has several hosts, and with the parameters only the app's driver
   knows, such as `default_query_exec_mode=simple_protocol` for PgBouncer. Atlas

@@ -260,6 +260,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - `gombit make resource` refuses a name whose HTTP path another resource already serves, also one without frontend pages and the scaffolded `product`. The app panicked at startup before. (`make-resource-path-conflict`, cli, [#725](https://github.com/gombit-dev/gombit/issues/725))
 
+- `gombit make resource` in a MySQL app refuses `unique` or `index` on a `text` or `json` field, or on a string of more than 768 characters, which MySQL cannot index, before it writes anything. (`make-resource-mysql-indexes`, cli, [#730](https://github.com/gombit-dev/gombit/issues/730))
+
 - The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`. (`atlas-with-pgx-dsns`, cli, [#706](https://github.com/gombit-dev/gombit/issues/706))
 
 - `gombit make resource` refuses `min=` / `max=` on every column name that SQLite, PostgreSQL or MySQL reserves (`rank`, `rows`, `interval`, `placing`, ...), as it already did for `order`; models that exist are unchanged. (`make-resource-check-reserved-names`, cli, [#731](https://github.com/gombit-dev/gombit/issues/731))
