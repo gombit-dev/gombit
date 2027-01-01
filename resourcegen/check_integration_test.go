@@ -81,3 +81,31 @@ func TestMySQLIndexLimits(t *testing.T) {
 		}
 	}
 }
+
+// The names make resource accepts for a bounded column are held to the
+// servers' own keywords, so a new version that reserves one fails here.
+func TestCheckNamesTheServersAccept(t *testing.T) {
+	for _, tc := range []struct{ name, dsn, keywords string }{
+		{"postgres", *checkPostgresDSN, "SELECT word FROM pg_get_keywords()"},
+		{"mysql", *checkMysqlDSN, "SELECT LOWER(word) FROM information_schema.keywords"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.dsn == "" {
+				t.Skip("set -resourcegen." + tc.name + "-dsn")
+			}
+			dialector := postgres.Open(tc.dsn)
+			if tc.name == "mysql" {
+				dialector = mysql.Open(tc.dsn)
+			}
+			db, err := gorm.Open(dialector, &gorm.Config{Logger: logger.Discard})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var keywords []string
+			if err := db.Raw(tc.keywords).Scan(&keywords).Error; err != nil {
+				t.Fatal(err)
+			}
+			assertCheckNames(t, db, keywords)
+		})
+	}
+}

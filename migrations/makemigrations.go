@@ -17,7 +17,7 @@ import (
 
 const (
 	defaultAtlasBinary  = "atlas"
-	defaultMigrationDir = "database/migrations"
+	defaultMigrationDir = DefaultDir
 )
 
 var goIdentifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

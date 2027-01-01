@@ -57,6 +57,9 @@ if (apiPrefix !== "/" && apiPrefix !== "/api" && !apiPrefix.startsWith("/api/"))
 
 export default defineConfig({
   plugins: [react(), injectAPIPrefix()],
+  // The app has one .env, at its root, which Vite reads VITE_* from: only
+  // those reach the browser bundle.
+  envDir: "..",
   server: {
     host,
     port,

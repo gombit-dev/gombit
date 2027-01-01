@@ -65,8 +65,8 @@ policy, and hooks.go instead.
 
 Wiring uses go/ast (never regex): <name>.Register(app) is added to
 cmd/server/main.go next to product.Register(app), and the model is added to
-the AutoMigrate call in internal/platform/database.go, which cmd/server runs
-on start.
+the AutoMigrate call in internal/platform/database.go. Run gombit db migrate
+to create its table: cmd/server does not once the app has migrations.
 
 Field grammar:
 

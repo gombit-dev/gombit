@@ -141,6 +141,29 @@ const (
 	storePath = "github.com/gombit-dev/gombit/store"
 )
 
+// TestFixWriteThroughASymlink: a symlinked file stays a symlink, and the file
+// it points to is rewritten (#716).
+func TestFixWriteThroughASymlink(t *testing.T) {
+	app := codemodApp(t, map[string]string{"main.go": renameApp})
+	shared := filepath.Join(t.TempDir(), "shared.go")
+	if err := os.WriteFile(shared, []byte(renameApp), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(app, "main.go")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	symlinkOrSkip(t, shared, link)
+	fix, err := upgrade.RunCodemods(context.Background(), app, renames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if written, err := fix.Write(); err != nil || len(written) != 1 {
+		t.Fatalf("Write = %v, %v", written, err)
+	}
+	writtenThrough(t, link, renamedApp)
+}
+
 // codemodApp is an application using codemodFramework, with files.
 func codemodApp(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -680,6 +703,55 @@ func TestRunCodemodsUnchecked(t *testing.T) {
 	want := "internal/broken/x.go,internal/never/a/b.go,internal/plat/api_" + other + ".go,other.go"
 	if got := strings.Join(fix.Unchecked, ","); got != want || len(fix.Files) != 1 || fix.Files[0].Path != "used.go" {
 		t.Fatalf("unchecked = %s, want %s (files %v)", got, want, fix.Files)
+	}
+}
+
+// TestScansThroughASymlink: an application reached through a symlinked
+// directory, given as the directory or as the working one, gets the result the
+// real path gets (#718).
+func TestScansThroughASymlink(t *testing.T) {
+	app := codemodApp(t, map[string]string{
+		"main.go":  renameApp,
+		"other.go": "//go:build never\n\npackage main\n\nimport \"github.com/gombit-dev/gombit/db\"\n\nvar _ = db.Old(\"x\")\n",
+	})
+	link := filepath.Join(filepath.Dir(app), "link")
+	if err := os.Symlink(app, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("cannot make symlinks: %v", err)
+		}
+		t.Fatal(err)
+	}
+	summary := func(dir string) string {
+		fix, err := upgrade.RunCodemods(context.Background(), dir, renames)
+		if err != nil {
+			t.Fatalf("RunCodemods(%s): %v", dir, err)
+		}
+		uses, err := upgrade.ScanDeprecated(context.Background(), dir)
+		if err != nil {
+			t.Fatalf("ScanDeprecated(%s): %v", dir, err)
+		}
+		var b strings.Builder
+		b.WriteString(fix.Patch())
+		fmt.Fprintf(&b, "left %v, unchecked %v, uses", fix.Left, fix.Unchecked)
+		for _, u := range uses {
+			fmt.Fprintf(&b, " %s:%d", u.File, u.Line)
+		}
+		return b.String()
+	}
+	want := summary(app)
+	if !strings.Contains(want, "+++ b/main.go\n") || !strings.Contains(want, "left [], unchecked [other.go], uses main.go:") {
+		t.Fatalf("through the real path:\n%s", want)
+	}
+	if got := summary(link); got != want {
+		t.Errorf("with the link as the directory:\n%s\nwant:\n%s", got, want)
+	}
+	t.Chdir(link)
+	if got := summary("."); got != want {
+		t.Errorf("in the link:\n%s\nwant:\n%s", got, want)
+	}
+	t.Chdir(filepath.Dir(app))
+	if got := summary("link"); got != want {
+		t.Errorf("with a relative link:\n%s\nwant:\n%s", got, want)
 	}
 }
 

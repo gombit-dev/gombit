@@ -496,22 +496,40 @@ func runPasswordResetService(t *testing.T, db *database.DB) {
 	})
 
 	t.Run("a task that never returns is cancelled at its deadline", func(t *testing.T) {
-		e := newVerificationEnv(t, db)
-		user, _ := e.register(t, "reset-deadline")
-		auth.SetBackgroundTimeout(e.svc, 50*time.Millisecond)
-		mailer := newCtxMailer()
-		auth.SetMailer(e.svc, mailer)
-		if err := auth.RequestPasswordResetInBackground(ctx, e.svc, user.Email); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case err := <-mailer.returned:
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("the hung send ended with %v, want its deadline", err)
+		// The deadline covers the whole task, its database work included, so
+		// on a slow database a short one can pass before the send starts.
+		// Such an attempt shows nothing about the send: try again with a
+		// longer deadline, until one leaves time to reach the mailer.
+		const longest = 15 * time.Second
+		for timeout := 50 * time.Millisecond; timeout <= longest; timeout *= 4 {
+			e := newVerificationEnv(t, db)
+			user, _ := e.register(t, "reset-deadline")
+			auth.SetBackgroundTimeout(e.svc, timeout)
+			mailer := newCtxMailer()
+			auth.SetMailer(e.svc, mailer)
+			if err := auth.RequestPasswordResetInBackground(ctx, e.svc, user.Email); err != nil {
+				t.Fatal(err)
 			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("a send that waits for its context was never cancelled")
+			// Close waits for the task and cancels it only once closeCtx is
+			// done: after a nil, only the task's own deadline can have ended
+			// the send.
+			closeCtx, cancel := context.WithTimeout(ctx, timeout+30*time.Second)
+			err := e.svc.Close(closeCtx)
+			cancel()
+			if err != nil {
+				t.Fatalf("a task with a deadline of %v was never cancelled: Close = %v", timeout, err)
+			}
+			select {
+			case err := <-mailer.returned:
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("the hung send ended with %v, want its deadline", err)
+				}
+				return
+			default:
+				t.Logf("the task ended before its send with a deadline of %v", timeout)
+			}
 		}
+		t.Fatalf("no task reached the mailer, with deadlines up to %v", longest)
 	})
 
 	t.Run("Close drains the admitted work", func(t *testing.T) {
@@ -815,7 +833,8 @@ func TestPasswordResetWedgedMailer(t *testing.T) {
 	auth.SetMailer(e.svc, mailer)
 	auth.SetBackgroundAdmission(e.svc, 1000, 1000, 2, time.Now)
 	auth.SetBackgroundLimits(e.svc, 3, 100*time.Millisecond)
-	auth.SetBackgroundTimeout(e.svc, 50*time.Millisecond)
+	// The tasks keep the default deadline: it covers the database work before
+	// the send, and a short one could end a task before it reaches the mailer.
 
 	for _, user := range []auth.User{first, second} {
 		if err := auth.RequestPasswordResetInBackground(ctx, e.svc, user.Email); err != nil {

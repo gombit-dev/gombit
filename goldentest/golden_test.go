@@ -31,7 +31,7 @@ func TestNewGolden(t *testing.T) {
 		compileBackend(t, appDir)
 	})
 	t.Run("typecheck", func(t *testing.T) {
-		typecheckFrontend(t, appDir, false)
+		checkRefresh(t, typecheckFrontend(t, appDir, false), "jwt")
 	})
 	t.Run("idempotent", func(t *testing.T) {
 		if err := scaffold.Generate(context.Background(), scaffold.Options{
@@ -67,7 +67,7 @@ func TestNewGoldenCookieAuth(t *testing.T) {
 		compileBackend(t, appDir)
 	})
 	t.Run("typecheck", func(t *testing.T) {
-		typecheckFrontend(t, appDir, false)
+		checkRefresh(t, typecheckFrontend(t, appDir, false), "cookie")
 	})
 	t.Run("idempotent", func(t *testing.T) {
 		if err := scaffold.Generate(context.Background(), scaffold.Options{

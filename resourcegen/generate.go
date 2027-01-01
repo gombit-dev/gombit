@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	// The read-only Program Mode loader uses the generated app's go.sum.
@@ -215,6 +216,15 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 	if err := goimport.Check(filepath.Dir(platformPath), platformDBRel, newPlatform, ctxData.ImportPath, name.Package, name.TypeName); err != nil {
 		return nil, explainNameError(name, fmt.Errorf("resourcegen: %w", err))
 	}
+	models, err := CollectAutoMigrateModels(newPlatform)
+	if err != nil {
+		return nil, err
+	}
+	self := migrations.Model{ImportPath: ctxData.ImportPath, TypeName: name.TypeName}
+	models = ensureModel(models, self)
+	if err := checkJoinTables(opts.WorkDir, module, name, fields, self, models); err != nil {
+		return nil, err
+	}
 	// Fail closed on a missing Atlas here, in the library, not in a caller: whether
 	// Atlas happens to be on PATH must never change what make resource commits
 	// (#300). It runs after the input checks above, so a bad name or field is
@@ -230,11 +240,6 @@ func Plan(ctx context.Context, opts Options) (*ResourcePlan, error) {
 			return nil, err
 		}
 	}
-	models, err := CollectAutoMigrateModels(newPlatform)
-	if err != nil {
-		return nil, err
-	}
-	models = ensureModel(models, migrations.Model{ImportPath: ctxData.ImportPath, TypeName: name.TypeName})
 	files = append(files,
 		fileSpec{relPath: serverMainRel, content: newMain, owned: true},
 		fileSpec{relPath: platformDBRel, content: newPlatform, owned: true},
@@ -645,6 +650,10 @@ func readUI(workDir string) (string, error) {
 	return settings.UI, nil
 }
 
+// checkHTTPPathConflict refuses a resource whose HTTP path another one has: the
+// app would build, and then panic at startup on the second registration. The
+// other one is a package under internal with routes, or a generated frontend
+// page (a resource of which only the pages are left still has its route there).
 func checkHTTPPathConflict(workDir string, name ResourceName) error {
 	dirs := []struct {
 		root   string
@@ -653,7 +662,18 @@ func checkHTTPPathConflict(workDir string, name ResourceName) error {
 		{
 			root: filepath.Join(workDir, "internal"),
 			accept: func(root, pkg string) bool {
-				_, err := os.Stat(filepath.Join(root, pkg, "routes.go"))
+				routes, err := os.ReadFile(filepath.Join(root, pkg, "routes.go")) // #nosec G304 -- the app's own source
+				if _, reserved := reservedPackages[pkg]; reserved {
+					// Not a resource's directory, but it may still serve the
+					// path, as the product package of every new app does.
+					return err == nil && strings.Contains(string(routes), strconv.Quote(httpPathOfDir(pkg)))
+				}
+				if err == nil {
+					return true
+				}
+				// A model-first resource has no routes.go: handler.gen.go
+				// registers its routes.
+				_, err = os.Stat(filepath.Join(root, pkg, ResourceMarkerFile))
 				return err == nil
 			},
 		},
@@ -680,15 +700,8 @@ func checkHTTPPathConflict(workDir string, name ResourceName) error {
 			if !dir.accept(dir.root, entry.Name()) {
 				continue
 			}
-			other, err := resourceNameFromDir(entry.Name())
-			if err != nil {
-				continue
-			}
-			if other.Package == name.Package {
-				continue
-			}
-			if other.HTTPPath == name.HTTPPath {
-				return fmt.Errorf("resourcegen: resource name %q maps to HTTP path %q already used by %q", name.Input, name.HTTPPath, other.Package)
+			if entry.Name() != name.Package && httpPathOfDir(entry.Name()) == name.HTTPPath {
+				return fmt.Errorf("resourcegen: resource name %q maps to HTTP path %q already used by %q", name.Input, name.HTTPPath, entry.Name())
 			}
 		}
 	}
