@@ -2970,6 +2970,12 @@ releases:
           `os.ErrNotExist`, where it got an empty list.
         refs: [705]
 
+      - id: make-resource-check-reserved-names
+        kind: informational
+        area: cli
+        summary: "`gombit make resource` refuses `min=` / `max=` on every column name that SQLite, PostgreSQL or MySQL reserves (`rank`, `rows`, `interval`, `placing`, ...), as it already did for `order`; models that exist are unchanged."
+        refs: [731]
+
       - id: concurrent-migrate-on-an-empty-database
         kind: informational
         area: cli

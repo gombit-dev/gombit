@@ -169,6 +169,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`. (`atlas-with-pgx-dsns`, cli, [#706](https://github.com/gombit-dev/gombit/issues/706))
 
+- `gombit make resource` refuses `min=` / `max=` on every column name that SQLite, PostgreSQL or MySQL reserves (`rank`, `rows`, `interval`, `placing`, ...), as it already did for `order`; models that exist are unchanged. (`make-resource-check-reserved-names`, cli, [#731](https://github.com/gombit-dev/gombit/issues/731))
+
 - Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`. (`concurrent-migrate-on-an-empty-database`, cli, [#703](https://github.com/gombit-dev/gombit/issues/703))
 
 - `gombit make resource` refuses a resource or a `many_to_many` field whose table is already a join table of another model, or the other way round, before it writes anything. (`make-resource-join-table-conflict`, cli, [#729](https://github.com/gombit-dev/gombit/issues/729))

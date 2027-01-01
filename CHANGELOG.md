@@ -121,6 +121,11 @@ version.
   unique constraint "pg_type_typname_nsp_index"` or `Table
   'framework_migrations' already exists`
   ([#703](https://github.com/gombit-dev/gombit/issues/703)).
+- `gombit make resource` refuses `min=` / `max=` on every column name that
+  SQLite, PostgreSQL or MySQL does not accept in the CHECK constraint (`rank`,
+  `rows`, `interval`, `placing` and some 220 more). It wrote the resource, and
+  then its migration failed with a syntax error
+  ([#731](https://github.com/gombit-dev/gombit/issues/731)).
 - `gombit db reset` on PostgreSQL resets the schema the migrations run in. It
   always dropped `public`: with a `search_path` in the DSN, that deleted the
   tables of whatever lives there and left the app's own schema as it was. It now
