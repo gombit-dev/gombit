@@ -292,6 +292,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - `framework.WithSPAFallback` answers unknown frontend paths with a 404, and `framework.WithImmutableAssets` lets caches keep hashed files. Static files no longer set the CSRF cookie. (`embedded-frontend-fallback-and-caching`, behavior, [#858](https://github.com/gombit-dev/gombit/issues/858))
 
+- `gombit new` accepts a prompt's answer in any case, as it does for the flags. (`new-prompt-answers-any-case`, cli, [#744](https://github.com/gombit-dev/gombit/issues/744))
+
 ## v0.11.0
 
 ### Manual: action required

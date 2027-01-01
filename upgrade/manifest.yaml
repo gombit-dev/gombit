@@ -3215,3 +3215,9 @@ releases:
         area: behavior
         summary: "`framework.WithSPAFallback` answers unknown frontend paths with a 404, and `framework.WithImmutableAssets` lets caches keep hashed files. Static files no longer set the CSRF cookie."
         refs: [858]
+
+      - id: new-prompt-answers-any-case
+        kind: informational
+        area: cli
+        summary: "`gombit new` accepts a prompt's answer in any case, as it does for the flags."
+        refs: [744]

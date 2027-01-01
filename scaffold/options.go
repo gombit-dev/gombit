@@ -87,10 +87,7 @@ func (opts *Options) normalize() error {
 	opts.WorkDir = workDir
 	opts.Name = strings.TrimSpace(opts.Name)
 	opts.Module = strings.TrimSpace(opts.Module)
-	opts.Database = strings.ToLower(strings.TrimSpace(opts.Database))
-	opts.Cache = strings.ToLower(strings.TrimSpace(opts.Cache))
-	opts.Auth = strings.ToLower(strings.TrimSpace(opts.Auth))
-	opts.UI = strings.ToLower(strings.TrimSpace(opts.UI))
+	opts.normalizeChoices()
 	opts.FrameworkVersion = strings.TrimSpace(opts.FrameworkVersion)
 	if opts.Database == "" {
 		opts.Database = DefaultDatabase
@@ -105,6 +102,15 @@ func (opts *Options) normalize() error {
 		opts.UI = DefaultUI
 	}
 	return nil
+}
+
+// normalizeChoices makes a choice's case and surrounding space not matter,
+// whether it came from a flag or a prompt.
+func (opts *Options) normalizeChoices() {
+	opts.Database = strings.ToLower(strings.TrimSpace(opts.Database))
+	opts.Cache = strings.ToLower(strings.TrimSpace(opts.Cache))
+	opts.Auth = strings.ToLower(strings.TrimSpace(opts.Auth))
+	opts.UI = strings.ToLower(strings.TrimSpace(opts.UI))
 }
 
 func (opts *Options) validate() error {

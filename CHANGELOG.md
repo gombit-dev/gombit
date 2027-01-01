@@ -209,6 +209,9 @@ version.
   A worker that is killed still counts as a failed attempt, and the message now
   says that the job may have finished
   ([#701](https://github.com/gombit-dev/gombit/issues/701)).
+- `gombit new` accepts a prompt's answer in any case (`Postgres`, `Cookie`,
+  `MUI`), as it does for the flags; it failed after the last question
+  ([#744](https://github.com/gombit-dev/gombit/issues/744)).
 - In a new app, a session refresh that fails with a 5xx, another answer that
   does not reject the session, or a network error no longer signs the user out.
   The request that needed the refresh fails with that error, and the next one
