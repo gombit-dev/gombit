@@ -98,6 +98,11 @@ version.
   knows, such as `default_query_exec_mode=simple_protocol` for PgBouncer. Atlas
   got them as they were and could not connect
   ([#706](https://github.com/gombit-dev/gombit/issues/706)).
+- `gombit make resource` refuses a name whose HTTP path is already served, also
+  when the other resource has no frontend pages, or is the `product` package of
+  a new app (`gombit make resource Products`). It wrote the resource, and the
+  app then panicked at startup with `duplicate operation ID`
+  ([#725](https://github.com/gombit-dev/gombit/issues/725)).
 - A migration directory that does not exist is an error that names it. With a
   typo in `--dir`, or from the wrong working directory, `gombit db migrate`
   printed `No pending migrations.` and exited 0, and `gombit db verify --strict`

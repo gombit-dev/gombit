@@ -2925,6 +2925,12 @@ releases:
         summary: "`gombit db rollback` runs a down file with `-- atlas:txmode none` outside a transaction, and `PRAGMA foreign_keys = off` in a SQLite down file takes effect: rebuilding a table no longer deletes the rows that reference it with `ON DELETE CASCADE`."
         refs: [709]
 
+      - id: make-resource-path-conflict
+        kind: informational
+        area: cli
+        summary: "`gombit make resource` refuses a name whose HTTP path another resource already serves, also one without frontend pages and the scaffolded `product`. The app panicked at startup before."
+        refs: [725]
+
       - id: atlas-with-pgx-dsns
         kind: informational
         area: cli
