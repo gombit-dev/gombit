@@ -149,6 +149,16 @@ version.
   printed `No pending migrations.` and exited 0, and `gombit db verify --strict`
   and `gombit db lint` passed. See the upgrade notes
   ([#705](https://github.com/gombit-dev/gombit/issues/705)).
+- Generated form and list pages are typed against the generated client, so a
+  renamed field is a TypeScript error in them, as the tutorial says. A form with
+  a converted field (`json`, a file, a UUID relation; in the MUI preset also a
+  date, a decimal or a nullable field) cast its body, and every list page cast
+  its rows, which hid the rename until the create failed
+  ([#733](https://github.com/gombit-dev/gombit/issues/733)).
+- An optional `decimal` accepts null in the create request, as every other
+  optional kind does, and the OpenAPI document says so. The generated form sends
+  null for a blank one, and the request was refused with "expected string"
+  ([#733](https://github.com/gombit-dev/gombit/issues/733)).
 - Only `gombit db migrate` creates tables once a new app has a migration. The
   server and `gombit createsuperuser` created them with GORM first, and the
   migration then failed with "already exists": the bootstrap migration in a

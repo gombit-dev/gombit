@@ -63,9 +63,8 @@ export function BookListPage() {
         </thead>
         <tbody>
           {rows.map((row, index) => {
-            const record = row as { id?: unknown; title?: unknown };
-            const values: unknown[] = [record.id, record.title];
-            const key = record.id == null ? String(index) : String(record.id);
+            const values: unknown[] = [row.id, row.title];
+            const key = row.id == null ? String(index) : String(row.id);
             return (
               <tr key={key}>
                 {values.map((value, cell) => (

@@ -138,3 +138,139 @@ export type paths = {
 		t.Fatalf("generated pages do not typecheck: %v\n%s", err, out)
 	}
 }
+
+// TestGeneratedPagesFollowTheClient typechecks generated pages against the
+// types gombit client generate gives the resource, and against those of the
+// resource after a field is renamed on the backend. The pages must be a
+// TypeScript error then, as docs/tutorial.md says: a cast hid it (#733).
+func TestGeneratedPagesFollowTheClient(t *testing.T) {
+	root := resourcegenModuleRoot(t)
+	config, err := os.ReadFile(filepath.Join(root, "scaffold", "templates", "frontend", "tsconfig.json.tmpl")) // #nosec G304 -- repo file
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, err := parseFields([]string{
+		"title:string:required", "label:string:default=hi", "done:bool", "count:int:nullable",
+		"meta:json", "extra:json:required", "discount:decimal:nullable", "cost:decimal:default=1.50",
+		"starts_at:time", "ends_at:time:required", "opens:time_of_day", "closes:time_of_day:required",
+		"day:date", "ref:uuid", "mail:email", "state:enum(draft,live):required", "doc:file", "photo:image:required",
+	}, "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As openapi-typescript writes the create body and the row.
+	const createBody = `
+  title: string; label?: string; done: boolean; count: number;
+  meta: (Record<string, never> | null) | (unknown[] | null); extra: Record<string, never> | unknown[];
+  discount: string | null; cost?: string | null;
+  starts_at: string | null; ends_at: string; opens: string | null; closes: string;
+  day: string | null; ref: string | null; mail: string | null; state: "draft" | "live"; doc: string | null; photo: string;
+`
+	const row = `
+  id: number; title: string; label: string; done: boolean; count: number;
+  meta: (Record<string, never> | null) | (unknown[] | null); extra: Record<string, never> | unknown[];
+  discount: string | null; cost: string;
+  starts_at: string | null; ends_at: string; opens: string | null; closes: string;
+  day: string | null; ref: string | null; mail: string | null; state: string; doc: FileInfo; photo: FileInfo;
+`
+	name, err := parseResourceName("Task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A dir of pages per renamed field; "" renames none.
+	renames := []string{"", "title", "label", "meta", "doc", "discount"}
+	dir := t.TempDir()
+	files := map[string]string{"tsconfig.json": string(config)}
+	for _, renamed := range renames {
+		rename := func(types string) string {
+			if renamed == "" {
+				return types
+			}
+			out := strings.NewReplacer(" "+renamed+":", " renamed:", " "+renamed+"?:", " renamed?:").Replace(types)
+			if out == types {
+				t.Fatalf("no field %s in the types", renamed)
+			}
+			return out
+		}
+		src := "src/as_is/"
+		if renamed != "" {
+			src = "src/" + renamed + "/"
+		}
+		path := defaultAPIPrefix + name.HTTPPath
+		files[src+"api/client.ts"] = `import type { paths } from "./generated/schema";
+type Grant = { data: { key: string; upload: { method: string; url: string } } };
+type Post = {
+  (path: "` + path + `", init: { body: paths["` + path + `"]["post"]["requestBody"]["content"]["application/json"] }): Promise<{ data?: unknown }>;
+  (path: "` + path + `/uploads/doc" | "` + path + `/uploads/photo", init: { body: { size: number; content_type: string; filename?: string } }): Promise<{ data?: Grant }>;
+};
+export declare function useApiClient(): {
+  GET(path: "` + path + `"): Promise<{ data?: paths["` + path + `"]["get"]["responses"][200]["content"]["application/json"] }>;
+  POST: Post;
+};
+`
+		files[src+"api/formErrors.ts"] = `import type { FieldValues, UseFormSetError } from "react-hook-form";
+export declare function applyContractErrors<T extends FieldValues>(setError: UseFormSetError<T>, err: unknown): boolean;
+`
+		files[src+"api/generated/client.ts"] = `export declare function unwrap<T>(result: { data?: T }): Promise<T | undefined>;
+`
+		files[src+"api/generated/schema.ts"] = `type FileInfo = { key: string; filename?: string; url?: string };
+type CreateBody = {` + rename(createBody) + `};
+type Row = {` + rename(row) + `};
+export type paths = {
+  "` + path + `": {
+    get: { responses: { 200: { content: { "application/json": { data?: Row[] | null } } } } };
+    post: { requestBody: { content: { "application/json": CreateBody } } };
+  };
+};
+`
+		for _, ui := range []string{"minimal", "mui"} {
+			ctx := newRenderContext("github.com/example/demo", name, fields, defaultAPIPrefix, ui, false, false)
+			files[src+ui+"/form.tsx"] = renderFormTSX(ctx)
+			files[src+ui+"/list.tsx"] = renderListTSX(ctx)
+		}
+	}
+	for rel, content := range files {
+		file := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	modules := filepath.Join(root, "internal", "adminui", "node_modules")
+	if err := os.Symlink(modules, filepath.Join(dir, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(modules, "typescript", "bin", "tsc"), "--noEmit", "--pretty", "false", "--project", dir) // #nosec G204 -- tsc is the repo's own typescript binary
+	cmd.Dir = dir
+	raw, err := cmd.CombinedOutput()
+	out := string(raw)
+	if err == nil {
+		t.Fatal("tsc accepts the pages of a renamed field")
+	}
+	for _, renamed := range renames {
+		if renamed == "" {
+			continue
+		}
+		for _, page := range []string{"minimal/form.tsx", "minimal/list.tsx", "mui/form.tsx", "mui/list.tsx"} {
+			found := false
+			for _, line := range strings.Split(out, "\n") {
+				if strings.HasPrefix(line, "src/"+renamed+"/"+page) {
+					found = true
+					if !strings.Contains(line, "'"+renamed+"'") {
+						t.Errorf("%s renamed: %s", renamed, line)
+					}
+				}
+			}
+			if !found {
+				t.Errorf("%s renamed: %s is no TypeScript error", renamed, page)
+			}
+		}
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "src/as_is/") || strings.HasPrefix(line, "error") || strings.Contains(line, "/api/") {
+			t.Errorf("the pages do not typecheck against their own client: %s", line)
+		}
+	}
+}

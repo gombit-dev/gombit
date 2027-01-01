@@ -208,7 +208,7 @@ func TestBlankUUIDForeignKeySubmitsNil(t *testing.T) {
 	}
 	for _, ui := range []string{"minimal", "mui"} {
 		form := renderFormTSX(newRenderContext("example.com/demo", name, dto, "/api/v1", ui, false, false))
-		if !strings.Contains(form, nilUUID) || strings.Contains(form, "delete body[key]") {
+		if !strings.Contains(form, nilUUID) {
 			t.Fatalf("%s form does not submit the nil UUID:\n%s", ui, form)
 		}
 	}

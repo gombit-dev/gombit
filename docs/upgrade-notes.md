@@ -106,6 +106,16 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   The app used the first value of each, and now uses the last. Keep the
   line with the value you want, and remove the others.
 
+- **Breaking.** An optional `decimal` (`*types.Decimal`, or one with a default) accepts null in the create request, and the OpenAPI document and the TypeScript client say that it can be null; the request was refused. (`optional-decimal-nullable`, api, [#733](https://github.com/gombit-dev/gombit/issues/733))
+
+  Run `gombit upgrade contract --write`: `gombit generate --check`
+  reports the `dto.gen.go` of a resource with such a field as stale
+  until then.
+
+  In the TypeScript client the field is then `string | null`, in the
+  response too when the model's field is a pointer. Code of yours that
+  reads it as a `string` has to handle null, which the API already sent.
+
 - **Breaking.** Once an app has a migration in `database/migrations`, `gombit createsuperuser` no longer creates or changes the auth tables, and a new app's server no longer runs AutoMigrate: a migration that ran after them failed with `already exists`. (`automigrate-leaves-tables-to-migrations`, cli, [#738](https://github.com/gombit-dev/gombit/issues/738))
 
   A script that runs `gombit createsuperuser` on a new database now
@@ -265,6 +275,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 - The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`. (`atlas-with-pgx-dsns`, cli, [#706](https://github.com/gombit-dev/gombit/issues/706))
 
 - `gombit make resource` refuses `min=` / `max=` on every column name that SQLite, PostgreSQL or MySQL reserves (`rank`, `rows`, `interval`, `placing`, ...), as it already did for `order`; models that exist are unchanged. (`make-resource-check-reserved-names`, cli, [#731](https://github.com/gombit-dev/gombit/issues/731))
+
+- The form and list pages of `gombit make resource` are typed against the generated client, so a field renamed on the backend is a TypeScript error in them; pages that exist are unchanged. (`generated-pages-typed`, client, [#733](https://github.com/gombit-dev/gombit/issues/733))
 
 - Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`. (`concurrent-migrate-on-an-empty-database`, cli, [#703](https://github.com/gombit-dev/gombit/issues/703))
 

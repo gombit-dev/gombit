@@ -3021,6 +3021,21 @@ releases:
         summary: "The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`."
         refs: [706]
 
+      - id: optional-decimal-nullable
+        kind: manual
+        breaking: true
+        area: api
+        summary: "An optional `decimal` (`*types.Decimal`, or one with a default) accepts null in the create request, and the OpenAPI document and the TypeScript client say that it can be null; the request was refused."
+        details: |
+          Run `gombit upgrade contract --write`: `gombit generate --check`
+          reports the `dto.gen.go` of a resource with such a field as stale
+          until then.
+
+          In the TypeScript client the field is then `string | null`, in the
+          response too when the model's field is a pointer. Code of yours that
+          reads it as a `string` has to handle null, which the API already sent.
+        refs: [733]
+
       - id: automigrate-leaves-tables-to-migrations
         kind: manual
         breaking: true
@@ -3071,6 +3086,12 @@ releases:
         area: cli
         summary: "`gombit make resource` refuses `min=` / `max=` on every column name that SQLite, PostgreSQL or MySQL reserves (`rank`, `rows`, `interval`, `placing`, ...), as it already did for `order`; models that exist are unchanged."
         refs: [731]
+
+      - id: generated-pages-typed
+        kind: informational
+        area: client
+        summary: "The form and list pages of `gombit make resource` are typed against the generated client, so a field renamed on the backend is a TypeScript error in them; pages that exist are unchanged."
+        refs: [733]
 
       - id: concurrent-migrate-on-an-empty-database
         kind: informational

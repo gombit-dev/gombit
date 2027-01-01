@@ -607,6 +607,8 @@ func (f modelField) schemaAttr() string {
 		attr = ` pattern:"` + types.TimeOfDayPattern + `"`
 	case f.Type == durationType:
 		attr = ` format:"duration"`
+	case f.Type == decimalType:
+		// Decimal's own Schema() is of the value, so a pointer needs the tag.
 	default:
 		return ""
 	}
@@ -646,6 +648,10 @@ func (f modelField) requestTag() string {
 		name += ",omitempty"
 	}
 	tag := `json:"` + name + `"` + f.schemaExtras()
+	if f.isDecimal() && strings.HasPrefix(f.requestGoType(), "*") && !strings.Contains(tag, `nullable:"true"`) {
+		// A default makes the property a pointer, and null picks the default.
+		tag += ` nullable:"true"`
+	}
 	if f.Kind == reflect.String && !f.isDecimal() {
 		// A file key is never "": no file is null (an optional file), and
 		// an empty key would collide in the column's unique index.
