@@ -3012,6 +3012,12 @@ releases:
           check that before you run `gombit jobs retry` on it.
         refs: [701]
 
+      - id: make-resource-join-table-conflict
+        kind: informational
+        area: cli
+        summary: "`gombit make resource` refuses a resource or a `many_to_many` field whose table is already a join table of another model, or the other way round, before it writes anything."
+        refs: [729]
+
       - id: upgrade-steps-quote-paths
         kind: informational
         area: cli

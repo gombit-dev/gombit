@@ -171,6 +171,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`. (`concurrent-migrate-on-an-empty-database`, cli, [#703](https://github.com/gombit-dev/gombit/issues/703))
 
+- `gombit make resource` refuses a resource or a `many_to_many` field whose table is already a join table of another model, or the other way round, before it writes anything. (`make-resource-join-table-conflict`, cli, [#729](https://github.com/gombit-dev/gombit/issues/729))
+
 - The commands `gombit upgrade` and `gombit upgrade contract` print quote a path that a shell would split. (`upgrade-steps-quote-paths`, cli, [#714](https://github.com/gombit-dev/gombit/issues/714))
 
   With `--migrations "db migs"`, the steps read

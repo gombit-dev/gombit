@@ -143,6 +143,11 @@ version.
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,
   such as the body of a health endpoint
   ([#717](https://github.com/gombit-dev/gombit/issues/717)).
+- `gombit make resource` refuses a resource whose table is another model's
+  many-to-many join table (`CarTag` next to `Car` with
+  `tags:many_to_many:Tag`), and a `many_to_many` field whose join table is
+  taken. It wrote the resource, and then its migration and every later one
+  failed ([#729](https://github.com/gombit-dev/gombit/issues/729)).
 - The commands that `gombit upgrade` prints for the required migration steps, and
   that `gombit upgrade contract` prints to regenerate the artifacts, quote a path
   with a space or another character that a shell acts on. Copied as printed, they
