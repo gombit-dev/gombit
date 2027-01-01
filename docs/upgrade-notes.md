@@ -141,6 +141,17 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   `migrations.ListMigrationFilesWithSkipped` gets an error that wraps
   `os.ErrNotExist`, where it got an empty list.
 
+- A new app's `frontend/vite.config.ts` reads `VITE_API_URL` and any other `VITE_*` variable from the app's root `.env`, where `gombit new` writes them; an app generated before ignores them there. (`vite-reads-root-env`, scaffold, [#739](https://github.com/gombit-dev/gombit/issues/739))
+
+  Only an app that sets a `VITE_*` variable in its root `.env` has to
+  act. Either add `envDir: "..",` to `defineConfig` in
+  `frontend/vite.config.ts`, and move what is in `frontend/.env*` to
+  the root, since Vite then stops reading it, or move the variable to
+  `frontend/.env`.
+
+  With `envDir`, `gombit build --embed` reads the root `.env` too:
+  leave `VITE_API_URL` empty there for a single binary.
+
 - `gombit db reset` on PostgreSQL drops the schema the migrations run in, and the ones they created, instead of always `public`, and keeps the schema's owner and grants. (`db-reset-postgres-current-schema`, cli, [#702](https://github.com/gombit-dev/gombit/issues/702))
 
   Nothing changes for an app that uses `public`, has no `CREATE SCHEMA`

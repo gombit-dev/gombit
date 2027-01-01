@@ -26,7 +26,9 @@ tree has only `.keep` (no `index.html`), so the runtime does not install
 SPA fallback. Unknown paths stay 404.
 
 `VITE_API_URL` is public. For a split deploy, set it to the API **origin
-only**. OpenAPI path keys stay `/api/v1/...`; `createAppClient` rewrites
+only**, in the app's root `.env` or the environment of the Vite build. Leave it
+empty for `gombit build --embed`, whose build reads it too: the binary serves
+the API on the frontend's own origin. OpenAPI path keys stay `/api/v1/...`; `createAppClient` rewrites
 them to the prefix from `index.html`. Embed injects that prefix; a CDN
 must replace `__GOMBIT_API_PREFIX__` in `dist/index.html` (or set
 `window.__GOMBIT_API_PREFIX__`) before serving. Do not bake the prefix

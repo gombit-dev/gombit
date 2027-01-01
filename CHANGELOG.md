@@ -153,6 +153,11 @@ version.
   grants it had, where it used to let every role create tables in `public`. A
   `search_path` that Atlas cannot use, such as a list, is refused before anything
   is dropped. See the upgrade notes ([#702](https://github.com/gombit-dev/gombit/issues/702)).
+- A new app's frontend reads `VITE_API_URL` from the root `.env`, where
+  `gombit new` writes it. Vite only read `frontend/.env`, so a split deploy
+  configured as the comment says still called its own origin. An existing app
+  needs a line in `frontend/vite.config.ts`: see the upgrade notes
+  ([#739](https://github.com/gombit-dev/gombit/issues/739)).
 - A job on its last attempt is no longer filed as failed when Redis was away for
   a moment as it finished, or when it outlived the worker's shutdown. The worker
   now repeats a failing ack, release or move to the failed jobs for up to 30

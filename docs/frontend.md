@@ -102,7 +102,9 @@ sed "s|__GOMBIT_API_PREFIX__|${GOMBIT_API_PREFIX:-/api/v1}|g" \
 ```
 
 `createGombitClient` `baseUrl` is `import.meta.env.VITE_API_URL` (public).
-Empty means same-origin so the Vite `/api` proxy used by `gombit dev`
+Vite reads it from the app's root `.env` (`envDir` in `vite.config.ts`), like
+every `VITE_*` variable, or from the environment of the build, which wins; it
+reads no `.env` in `frontend/`. Empty means same-origin so the Vite `/api` proxy used by `gombit dev`
 works. For a split deploy, set the API **origin only** (for example
 `http://127.0.0.1:8080`); OpenAPI path keys stay `/api/v1/...` and
 `rewriteAPIRequest` maps them to the prefix injected (or substituted) in
