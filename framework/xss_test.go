@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -135,10 +136,37 @@ func TestStripHTML(t *testing.T) {
 	}
 }
 
+// TestSanitizerLeavesPasswordsAlone: every password field of the auth routes
+// reaches the handler as it was sent, in a body and in a query (#721).
+func TestSanitizerLeavesPasswordsAlone(t *testing.T) {
+	t.Parallel()
+	payload := map[string]any{ // #nosec G101 -- test values
+		"password": "<b>a</b>", "current_password": "<b>b</b>", "new_password": "<script>c</script>d",
+		"Password": "<b>e</b>", "password_hint": "<b>f</b>",
+	}
+	if !sanitizeJSONValue(payload, "") {
+		t.Fatal("nothing changed; want the other fields stripped")
+	}
+	want := map[string]any{ // #nosec G101 -- test values
+		"password": "<b>a</b>", "current_password": "<b>b</b>", "new_password": "<script>c</script>d",
+		"Password": "e", "password_hint": "f",
+	}
+	if !reflect.DeepEqual(payload, want) {
+		t.Errorf("body = %v, want %v", payload, want)
+	}
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/?new_password=%3Cb%3Ea%3C%2Fb%3E&note=%3Cb%3Ea%3C%2Fb%3E", nil)
+	sanitizeQuery(c)
+	if q := c.Request.URL.Query(); q.Get("new_password") != "<b>a</b>" || q.Get("note") != "a" {
+		t.Errorf("query = %v", q)
+	}
+}
+
 func TestSanitizeJSONValueNestedArray(t *testing.T) {
 	t.Parallel()
 
-	payload := map[string]any{
+	payload := map[string]any{ // #nosec G101 -- test values
 		"items": []any{
 			map[string]any{"name": `<b>one</b>`},
 			`<script>x</script>two`,

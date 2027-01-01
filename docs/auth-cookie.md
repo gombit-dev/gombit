@@ -1,7 +1,7 @@
-# Cookie/session auth + CSRF (`--auth cookie`)
+# Cookie sessions and CSRF (`--auth cookie`)
 
-[M5-3] adds HttpOnly cookie session auth as a first-class alternative to the
-[Bearer JWT default](auth.md) (C3 / D3). Select it with `gombit new --auth
+HttpOnly cookie session auth is a first-class alternative to the
+[Bearer JWT default](auth.md). Select it with `gombit new --auth
 cookie`; Bearer JWT (`--auth jwt`) stays the default. The two modes are
 mutually exclusive per app — `framework.New` mounts one route shape or the
 other from `Config.Auth.EffectiveMode()`, never both.
@@ -65,7 +65,9 @@ app — including feature routes added later via `app.Router()` — not just
 [`framework/app.go`](../framework/app.go)'s `runtimeMiddlewareStack`.
 
 - **Safe methods** (`GET`, `HEAD`, `OPTIONS`): the middleware ensures a
-  signed `gombit_csrf` cookie exists, minting one if missing. It never
+  signed `gombit_csrf` cookie exists, minting one if missing (the embedded
+  frontend's static files are the exception: they set no cookie, so a CDN can
+  store them). It never
   rejects a safe request.
 - **Unsafe methods** (`POST`, `PUT`, `PATCH`, `DELETE`): the request must
   carry a `gombit_csrf` cookie **and** an identical `X-CSRF-Token` header,
@@ -181,8 +183,12 @@ request. CSRF and refresh `fetch()` URLs go through `apiPath()` so they follow
 `GOMBIT_API_PREFIX`. Typed openapi-fetch calls keep `/api/v1/...` path keys;
 `rewriteAPIRequest` maps them to the live prefix. Both retries rebuild the
 request from buffered body bytes so POST/PATCH JSON survives (buffering is gated
-on method; Firefox does not implement the Request.body getter). `RequireAuth`
-confirms a session by calling `GET /me`. `LoginPage` warms the cookie with
+on method; Firefox does not implement the Request.body getter). Only a 401 from
+the refresh ends the session, or a 403 that comes back with a fresh CSRF token;
+after a 5xx or a network error the waiting requests fail with that error and
+the next one tries again. `RequireAuth`
+confirms a session by calling `GET /me`: a 401 leads to `/login`, and any other
+failure shows the error with a button to try again. `LoginPage` warms the cookie with
 `bootstrapCSRF()` on mount and **awaits** it before `POST /auth/login` and
 `POST /auth/register`. `AppProviders` also fires `bootstrapCSRF()` so a hard
 reload on a gated route has a `gombit_csrf` cookie before POST/PATCH/DELETE.

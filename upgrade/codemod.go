@@ -356,7 +356,8 @@ func (f *Fix) Patch() string {
 var ErrChangedSinceRun = errors.New("upgrade: a file changed since the codemods read it")
 
 // Write writes the rewrite, each file atomically (whole or not at all), and
-// returns the paths it wrote. It first checks that every file still holds
+// returns the paths it wrote; a symlink stays, and the file it points to is
+// written. It first checks that every file still holds
 // exactly the bytes the codemods parsed, and writes nothing otherwise
 // (ErrChangedSinceRun). That check is not a lock: Write does not
 // coordinate with other writers, so a change made between it and a file's
@@ -364,6 +365,7 @@ var ErrChangedSinceRun = errors.New("upgrade: a file changed since the codemods 
 // written: the returned paths say which.
 func (f *Fix) Write() ([]string, error) {
 	modes := make([]os.FileMode, len(f.Files))
+	targets := make([]string, len(f.Files))
 	for i, file := range f.Files {
 		info, err := os.Stat(file.abs)
 		if err != nil {
@@ -377,10 +379,13 @@ func (f *Fix) Write() ([]string, error) {
 			return nil, fmt.Errorf("%w: %s", ErrChangedSinceRun, file.Path)
 		}
 		modes[i] = info.Mode().Perm()
+		if targets[i], err = linkTarget(file.abs); err != nil {
+			return nil, fmt.Errorf("upgrade: %w", err)
+		}
 	}
 	var written []string
 	for i, file := range f.Files {
-		if err := atomicfile.Write(file.abs, file.After, modes[i]); err != nil {
+		if err := atomicfile.Write(targets[i], file.After, modes[i]); err != nil {
 			if atomicfile.Committed(err) {
 				written = append(written, file.Path)
 			}
@@ -418,14 +423,11 @@ func RunCodemods(ctx context.Context, workDir string, mods []Codemod) (*Fix, err
 		}
 		seen[key] = c.ID
 	}
-	root, err := filepath.Abs(workDir)
-	if err != nil {
-		return nil, fmt.Errorf("upgrade: %w", err)
-	}
 	cfg, err := scanConfig(ctx, workDir)
 	if err != nil {
 		return nil, err
 	}
+	root := cfg.Dir
 	r := &rewriter{ctx: ctx, root: root, loaded: map[string]*types.Package{}}
 	src := &sources{root: root, current: map[string][]byte{}}
 	cfg.ParseFile = src.parseFile
@@ -594,11 +596,7 @@ func hasUses(ctx context.Context, workDir string, c Codemod) (bool, error) {
 			return true, nil
 		}
 	}
-	root, err := filepath.Abs(workDir)
-	if err != nil {
-		return false, fmt.Errorf("upgrade: %w", err)
-	}
-	unseen, err := unchecked(root, pkgs, []Codemod{c})
+	unseen, err := unchecked(cfg.Dir, pkgs, []Codemod{c})
 	return len(unseen) > 0, err
 }
 
@@ -720,14 +718,24 @@ func excludedFiles(root string, pkgs []*packages.Package) ([]excludedFile, error
 			modules[filepath.Clean(p.Module.Dir)] = true
 		}
 	}
+	// WalkDir does not enter a root that is a symlink.
+	walked, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, fmt.Errorf("upgrade: %w", err)
+	}
 	var out []excludedFile
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(walked, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+		rel, err := filepath.Rel(walked, path)
+		if err != nil {
+			return err
+		}
+		path = filepath.Join(root, rel) // as the load names it
 		name := d.Name()
 		if d.IsDir() {
-			if path == root {
+			if rel == "." {
 				return nil
 			}
 			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor" {
@@ -741,7 +749,7 @@ func excludedFiles(root string, pkgs []*packages.Package) ([]excludedFile, error
 		if !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || checked[filepath.Clean(path)] {
 			return nil
 		}
-		rel, _ := relTo(root, path)
+		rel = filepath.ToSlash(rel)
 		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 		if err != nil {
 			f = nil

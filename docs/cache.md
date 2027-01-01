@@ -1,7 +1,7 @@
 # Cache
 
-M1-5 introduces the runtime cache boundary. Cache callers depend on value
-semantics instead of go-redis command types:
+Package `cache` is one interface over in-memory and Redis stores. Callers
+depend on value semantics instead of go-redis command types:
 
 ```go
 type Cache interface {
