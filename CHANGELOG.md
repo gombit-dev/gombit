@@ -83,6 +83,11 @@ version.
   the file with `set -a; . ./.env`. The first one did, so a line added at the end
   to override one above it had no effect
   ([#711](https://github.com/gombit-dev/gombit/issues/711)).
+- `gombit db verify` and the deployment manifest report `ALTER COLUMN "email"
+  DROP NOT NULL` and `DROP DEFAULT` as a change of `email` that loses no data.
+  They reported that a column named `NOT` or `DEFAULT` is dropped, and asked to
+  confirm the data loss
+  ([#736](https://github.com/gombit-dev/gombit/issues/736)).
 - On MySQL, `gombit db reset` also drops the stored functions, procedures and
   events of the database. They stayed, so migrating again failed with
   `already exists` when a migration creates one
