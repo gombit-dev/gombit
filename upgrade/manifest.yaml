@@ -2973,6 +2973,12 @@ releases:
           password, and can reset it.
         refs: [721]
 
+      - id: file-field-policies-compile
+        kind: informational
+        area: scaffold
+        summary: "`gombit generate` writes code that builds for a `file` or `image` field with a read-only (`read`, `read,server`) or write-only (`write`) policy."
+        refs: [727]
+
       - id: reset-mysql-routines
         kind: informational
         area: cli

@@ -248,6 +248,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   password with an HTML tag in it has the text without the tag as their
   password, and can reset it.
 
+- `gombit generate` writes code that builds for a `file` or `image` field with a read-only (`read`, `read,server`) or write-only (`write`) policy. (`file-field-policies-compile`, scaffold, [#727](https://github.com/gombit-dev/gombit/issues/727))
+
 - On MySQL, `gombit db reset` also drops the stored functions, procedures and events of the database; they stayed. (`reset-mysql-routines`, cli, [#710](https://github.com/gombit-dev/gombit/issues/710))
 
 - A password reset also clears the failed logins that the address it was made from has for the account, so the owner signs in with the new password at once instead of getting a 429. (`reset-clears-address-lockout`, security, [#722](https://github.com/gombit-dev/gombit/issues/722))

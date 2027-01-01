@@ -87,6 +87,11 @@ version.
   `?ordering=addr_city`, ignored `?title=`, and refused `?ordering=title`. This
   changes the API of such a resource when it is generated again
   ([#732](https://github.com/gombit-dev/gombit/issues/732)).
+- `gombit generate` writes code that builds for a `file` or `image` field that
+  only the response has (`gombit:"read"`, `gombit:"read,server"`: a file that a
+  hook sets) or only the request has (`gombit:"write"`). Only a field the client
+  sets gets an upload endpoint
+  ([#727](https://github.com/gombit-dev/gombit/issues/727)).
 - When `.env` has a variable twice, its last value counts, as when a shell loads
   the file with `set -a; . ./.env`. The first one did, so a line added at the end
   to override one above it had no effect
