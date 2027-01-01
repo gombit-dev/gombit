@@ -8,7 +8,7 @@ What each release asks of an application moving to it, newest first. This
 page, the release notes, and the upgrade tooling all come from the same
 compatibility manifest (see [upgrade.md](upgrade.md)).
 
-## Unreleased
+## v0.12.0
 
 ### Manual: action required
 
@@ -293,6 +293,42 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 - `framework.WithSPAFallback` answers unknown frontend paths with a 404, and `framework.WithImmutableAssets` lets caches keep hashed files. Static files no longer set the CSRF cookie. (`embedded-frontend-fallback-and-caching`, behavior, [#858](https://github.com/gombit-dev/gombit/issues/858))
 
 - `gombit new` accepts a prompt's answer in any case, as it does for the flags. (`new-prompt-answers-any-case`, cli, [#744](https://github.com/gombit-dev/gombit/issues/744))
+
+- The framework requires `github.com/gin-gonic/gin` v1.13.0, and with it `golang.org/x/crypto` v0.60.0 and `golang.org/x/net` v0.64.0. (`gin-v1-13-0`, dependency, [#884](https://github.com/gombit-dev/gombit/issues/884))
+
+  Go's minimal version selection moves an app's build to them with the
+  framework upgrade. In an app's own Gin code:
+
+  - `Any` also registers the HTTP `QUERY` method, so an app that
+    registers `QUERY` for the same path itself panics at startup.
+  - An IPv4 address written as IPv6 in `GOMBIT_HTTP_TRUSTED_PROXIES`,
+    such as `::ffff:10.0.0.1`, now trusts that proxy. It trusted
+    `::/32` instead, which does not contain it.
+
+  Gin's [release notes](https://github.com/gin-gonic/gin/releases/tag/v1.13.0)
+  have the rest. The read-header timeout they describe is for
+  `Engine.Run`; a Gombit app's server sets its own, as before.
+
+- The framework requires `github.com/mattn/go-sqlite3` v1.14.55, which has SQLite 3.55.0. (`go-sqlite3-v1-14-55`, dependency, [#887](https://github.com/gombit-dev/gombit/issues/887))
+
+  Go's minimal version selection moves an app's build to it with the
+  framework upgrade. The driver now reads a column declared as
+  `timestamp with time zone` as a `time.Time`, as it does `timestamp`
+  and `datetime` ones; it returned the stored text.
+
+- The framework requires newer AWS SDK for Go v2 modules (the S3 storage driver): `github.com/aws/aws-sdk-go-v2` v1.51.2, `/config` v1.34.3, `/credentials` v1.22.3 and `github.com/aws/smithy-go` v1.32.1. (`aws-sdk-v1-51-2`, dependency, [#883](https://github.com/gombit-dev/gombit/issues/883), [#886](https://github.com/gombit-dev/gombit/issues/886))
+
+  Go's minimal version selection moves an app's build to them with the
+  framework upgrade.
+
+- The framework requires `github.com/pb33f/libopenapi` v0.46.0, which changes its Go API. (`libopenapi-v0-46-0`, dependency, [#885](https://github.com/gombit-dev/gombit/issues/885))
+
+  Only an app that imports libopenapi itself to compare documents can
+  notice: some `what-changed` structs have new fields, and which enum
+  changes count as breaking is different. See its
+  [migration guide](https://github.com/pb33f/libopenapi/blob/v0.46.0/MIGRATING.md).
+  Go's minimal version selection moves an app's build to it with the
+  framework upgrade.
 
 ## v0.11.0
 

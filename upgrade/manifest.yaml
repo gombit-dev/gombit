@@ -2782,7 +2782,7 @@ releases:
           framework upgrade.
         refs: [787, 807, 809]
 
-  - version: unreleased
+  - version: v0.12.0
     changes:
 
       - id: user-email-normalized
@@ -3221,3 +3221,55 @@ releases:
         area: cli
         summary: "`gombit new` accepts a prompt's answer in any case, as it does for the flags."
         refs: [744]
+
+      - id: gin-v1-13-0
+        kind: informational
+        area: dependency
+        summary: "The framework requires `github.com/gin-gonic/gin` v1.13.0, and with it `golang.org/x/crypto` v0.60.0 and `golang.org/x/net` v0.64.0."
+        details: |
+          Go's minimal version selection moves an app's build to them with the
+          framework upgrade. In an app's own Gin code:
+
+          - `Any` also registers the HTTP `QUERY` method, so an app that
+            registers `QUERY` for the same path itself panics at startup.
+          - An IPv4 address written as IPv6 in `GOMBIT_HTTP_TRUSTED_PROXIES`,
+            such as `::ffff:10.0.0.1`, now trusts that proxy. It trusted
+            `::/32` instead, which does not contain it.
+
+          Gin's [release notes](https://github.com/gin-gonic/gin/releases/tag/v1.13.0)
+          have the rest. The read-header timeout they describe is for
+          `Engine.Run`; a Gombit app's server sets its own, as before.
+        refs: [884]
+
+      - id: go-sqlite3-v1-14-55
+        kind: informational
+        area: dependency
+        summary: "The framework requires `github.com/mattn/go-sqlite3` v1.14.55, which has SQLite 3.55.0."
+        details: |
+          Go's minimal version selection moves an app's build to it with the
+          framework upgrade. The driver now reads a column declared as
+          `timestamp with time zone` as a `time.Time`, as it does `timestamp`
+          and `datetime` ones; it returned the stored text.
+        refs: [887]
+
+      - id: aws-sdk-v1-51-2
+        kind: informational
+        area: dependency
+        summary: "The framework requires newer AWS SDK for Go v2 modules (the S3 storage driver): `github.com/aws/aws-sdk-go-v2` v1.51.2, `/config` v1.34.3, `/credentials` v1.22.3 and `github.com/aws/smithy-go` v1.32.1."
+        details: |
+          Go's minimal version selection moves an app's build to them with the
+          framework upgrade.
+        refs: [883, 886]
+
+      - id: libopenapi-v0-46-0
+        kind: informational
+        area: dependency
+        summary: "The framework requires `github.com/pb33f/libopenapi` v0.46.0, which changes its Go API."
+        details: |
+          Only an app that imports libopenapi itself to compare documents can
+          notice: some `what-changed` structs have new fields, and which enum
+          changes count as breaking is different. See its
+          [migration guide](https://github.com/pb33f/libopenapi/blob/v0.46.0/MIGRATING.md).
+          Go's minimal version selection moves an app's build to it with the
+          framework upgrade.
+        refs: [885]

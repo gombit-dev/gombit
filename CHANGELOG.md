@@ -10,6 +10,8 @@ version.
 
 ## [Unreleased]
 
+## [0.12.0] — 2027-01-01
+
 ### Added
 
 - `framework.WithSPAFallback` names the paths the client's router owns, such as
@@ -29,6 +31,20 @@ version.
 - The embedded frontend's and the admin's static files no longer set the CSRF
   cookie, which kept CDNs from storing them. Pages still set it
   ([#858](https://github.com/gombit-dev/gombit/pull/858)).
+- The framework requires newer dependencies; Go's minimal version selection
+  moves an app's build to them with the framework upgrade:
+  `github.com/gin-gonic/gin` v1.13.0, whose `Any` also registers the HTTP
+  `QUERY` method, with `golang.org/x/crypto` v0.60.0 and `golang.org/x/net`
+  v0.64.0; `github.com/mattn/go-sqlite3` v1.14.55, which has SQLite 3.55.0; the
+  AWS SDK for Go v2 (the S3 storage driver) at `github.com/aws/aws-sdk-go-v2`
+  v1.51.2, `/config` v1.34.3, `/credentials` v1.22.3 and
+  `github.com/aws/smithy-go` v1.32.1; and `github.com/pb33f/libopenapi`
+  v0.46.0, which changes its Go API
+  ([#883](https://github.com/gombit-dev/gombit/pull/883),
+  [#884](https://github.com/gombit-dev/gombit/pull/884),
+  [#885](https://github.com/gombit-dev/gombit/pull/885),
+  [#886](https://github.com/gombit-dev/gombit/pull/886),
+  [#887](https://github.com/gombit-dev/gombit/pull/887)).
 
 ### Fixed
 
@@ -3184,7 +3200,8 @@ First tagged release. Milestones M0–M5 plus ADMIN-1 through ADMIN-3.
   multi-tenancy, i18n — are **not** included. See
   [the build plan](docs/GOMBIT_BUILD_PLAN.md).
 
-[Unreleased]: https://github.com/gombit-dev/gombit/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/gombit-dev/gombit/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/gombit-dev/gombit/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/gombit-dev/gombit/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/gombit-dev/gombit/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/gombit-dev/gombit/compare/v0.9.0...v0.10.0
