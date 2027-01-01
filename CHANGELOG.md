@@ -48,6 +48,11 @@ version.
   events of the database. They stayed, so migrating again failed with
   `already exists` when a migration creates one
   ([#710](https://github.com/gombit-dev/gombit/issues/710)).
+- With `GOMBIT_SECURITY_SANITIZE_INPUT=true`, `current_password` and
+  `new_password` reach the auth routes as the user typed them, as `password` did.
+  A password with an HTML tag in it was refused as incorrect, and a new one was
+  stored without the tag, so the user could not sign in with it
+  ([#721](https://github.com/gombit-dev/gombit/issues/721)).
 - `gombit db rollback` can undo a migration that does not run in a transaction,
   or that rebuilds a SQLite table. A down file with `-- atlas:txmode none` above
   its first statement now runs outside a transaction, so

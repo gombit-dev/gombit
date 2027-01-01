@@ -112,6 +112,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   own packages. When the target no longer has a package the app imports,
   the upgrade is still applied, and its output names the package.
 
+- The input sanitizer no longer rewrites `current_password` and `new_password`. (`sanitizer-password-fields`, security, [#721](https://github.com/gombit-dev/gombit/issues/721))
+
+  This is for an app with `GOMBIT_SECURITY_SANITIZE_INPUT=true`, and
+  covers its own fields with these names too. A user who changed to a
+  password with an HTML tag in it has the text without the tag as their
+  password, and can reset it.
+
 - On MySQL, `gombit db reset` also drops the stored functions, procedures and events of the database; they stayed. (`reset-mysql-routines`, cli, [#710](https://github.com/gombit-dev/gombit/issues/710))
 
 - `gombit db rollback` runs a down file with `-- atlas:txmode none` outside a transaction, and `PRAGMA foreign_keys = off` in a SQLite down file takes effect: rebuilding a table no longer deletes the rows that reference it with `ON DELETE CASCADE`. (`rollback-without-transaction`, cli, [#709](https://github.com/gombit-dev/gombit/issues/709))
