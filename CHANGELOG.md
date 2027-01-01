@@ -178,6 +178,15 @@ version.
   `rows`, `interval`, `placing` and some 220 more). It wrote the resource, and
   then its migration failed with a syntax error
   ([#731](https://github.com/gombit-dev/gombit/issues/731)).
+- `gombit client check` needs `--url` in an application. Without it, it compared
+  the app with the framework's sample widget API, always reported drift, and
+  with `--write` replaced the app's `openapi.json` and TypeScript client with
+  that API's. The drift error now names the `--write` command with the flags
+  that were given; it left out `--url`
+  ([#737](https://github.com/gombit-dev/gombit/issues/737)). In this repository it
+  needs `--spec` and `--out`: with their defaults, `--write` left an
+  `openapi.json` and a `frontend/` at the root and never touched the sample client
+  ([#740](https://github.com/gombit-dev/gombit/issues/740)).
 - `gombit db reset` on PostgreSQL resets the schema the migrations run in. It
   always dropped `public`: with a `search_path` in the DSN, that deleted the
   tables of whatever lives there and left the app's own schema as it was. It now

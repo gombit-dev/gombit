@@ -387,6 +387,9 @@ func TestRunClientCheckDetectsStaleSpec(t *testing.T) {
 		t.Fatal("failed to tamper committed spec")
 	}
 	writeFile(t, filepath.Join(workDir, "openapi.json"), tampered)
+	// The running app serves the document the committed one was.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(spec)) }))
+	defer srv.Close()
 
 	previous, err := os.Getwd()
 	if err != nil {
@@ -399,6 +402,7 @@ func TestRunClientCheckDetectsStaleSpec(t *testing.T) {
 
 	err = run(context.Background(), []string{
 		"client", "check",
+		"--url", srv.URL,
 		"--spec", "openapi.json",
 		"--out", "frontend/src/api/generated",
 	}, ioDiscard{}, ioDiscard{})
@@ -410,10 +414,13 @@ func TestRunClientCheckDetectsStaleSpec(t *testing.T) {
 	}
 }
 
+// TestRunClientCheckWriteThenClean is the framework's own check, of its sample
+// client: only its module has one without --url.
 func TestRunClientCheckWriteThenClean(t *testing.T) {
 	requireNodeCLI(t)
 
 	workDir := t.TempDir()
+	writeFile(t, filepath.Join(workDir, "go.mod"), "module github.com/gombit-dev/gombit\n")
 	previous, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("getwd: %v", err)

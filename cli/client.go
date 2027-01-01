@@ -4,11 +4,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
+	"os"
+	"path/filepath"
 
 	"github.com/gombit-dev/gombit/client"
 	"github.com/gombit-dev/gombit/config"
+	"github.com/gombit-dev/gombit/internal/frameworkmod"
 	"github.com/gombit-dev/gombit/internal/openapidoc"
+	"github.com/gombit-dev/gombit/internal/shellarg"
 	"github.com/spf13/cobra"
+	"golang.org/x/mod/modfile"
 )
 
 func newClientCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
@@ -114,14 +120,12 @@ func newClientCheckCommand(stdout io.Writer, stderr io.Writer) *cobra.Command {
 		Short: "Fail when the committed TypeScript client drifts from the contract",
 		Long: `Fail when the committed TypeScript client drifts from the contract.
 
-Without --url, the comparison source is an in-process huma.API (the
-framework's own SampleApp by default), which only exists inside this
-repository — that mode backs the framework's own CI check against
-examples/client/. Generated apps have no Go-level access to their API from
-a separately compiled gombit binary, so pass --url to fetch the live
-/openapi.json from a running app instead:
+The contract is the /openapi.json of the running app, at --url:
 
   gombit client check --url http://127.0.0.1:8080/openapi.json
+
+Only the Gombit repository itself has a check without --url: of its sample
+API's client in examples/client, which --spec and --out have to name.
 
 As for gombit client generate, GOMBIT_API_PREFIX (from the environment or
 .env) has to be the prefix that app runs with.`,
@@ -150,6 +154,11 @@ As for gombit client generate, GOMBIT_API_PREFIX (from the environment or
 			if err != nil {
 				return err
 			}
+			if rawURL == "" {
+				if err := checkSampleClient(cmd); err != nil {
+					return err
+				}
+			}
 			apiPrefix, err := clientAPIPrefix(".")
 			if err != nil {
 				return fmt.Errorf("gombit client check: %w", err)
@@ -163,6 +172,8 @@ As for gombit client generate, GOMBIT_API_PREFIX (from the environment or
 				NPXBinary: npx,
 				Stdout:    stdout,
 				Stderr:    stderr,
+
+				WriteCommand: clientWriteCommand(cmd),
 			}
 			if rawURL != "" {
 				specBytes, err := fetchOpenAPI(cmd.Context(), rawURL)
@@ -181,6 +192,74 @@ As for gombit client generate, GOMBIT_API_PREFIX (from the environment or
 	cmd.Flags().String("out", client.DefaultOutDir, "committed generated TypeScript directory")
 	cmd.Flags().Bool("write", false, "rewrite committed fixtures instead of reporting drift")
 	cmd.Flags().String("npx", "npx", "npx binary used to run openapi-typescript")
-	cmd.Flags().String("url", "", "URL of a live /openapi.json to compare against instead of an in-process API (required outside this repository)")
+	cmd.Flags().String("url", "", "URL of the running app's /openapi.json to compare against (required in an application)")
 	return cmd
+}
+
+// checkSampleClient refuses a client check with no --url, except of the
+// framework's own sample client. The contract is then that of the sample
+// widget API, and an application would get the client of that (#737). So would
+// the paths that --spec and --out default to, which in the framework's
+// repository are not the sample's (#740).
+func checkSampleClient(cmd *cobra.Command) error {
+	framework, err := inFrameworkRepo(".")
+	if err != nil {
+		return fmt.Errorf("gombit client check: %w", err)
+	}
+	if !framework {
+		return errors.New("gombit client check: --url is required: the /openapi.json of the running app, such as --url http://127.0.0.1:8080/openapi.json")
+	}
+	if !cmd.Flags().Changed("spec") || !cmd.Flags().Changed("out") {
+		return fmt.Errorf("gombit client check: in the Gombit repository, name the sample client: --spec %s --out %s", client.SampleSpecPath, client.SampleOutDir)
+	}
+	return nil
+}
+
+// inFrameworkRepo reports whether dir is in the module of the framework itself.
+func inFrameworkRepo(dir string) (bool, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return false, err
+	}
+	for {
+		// #nosec G304 -- the go.mod of the working directory
+		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+		if err == nil {
+			return modfile.ModulePath(data) == frameworkmod.ModulePath, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false, nil
+		}
+		dir = parent
+	}
+}
+
+// clientWriteCommand is the command line of this client check with --write, for
+// the error that reports drift: without the --url it was given, or the paths, it
+// would write another contract or another client.
+func clientWriteCommand(cmd *cobra.Command) string {
+	line := "gombit client check --write"
+	for _, name := range []string{"url", "spec", "out", "npx"} {
+		if flag := cmd.Flags().Lookup(name); flag.Changed {
+			value := flag.Value.String()
+			if name == "url" {
+				value = withoutPassword(value)
+			}
+			line += " --" + name + " " + shellarg.Quote(value)
+		}
+	}
+	return line
+}
+
+// withoutPassword hides a password in rawURL: the line goes to CI logs.
+func withoutPassword(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.User == nil {
+		return rawURL
+	}
+	return u.Redacted()
 }

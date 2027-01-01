@@ -3182,6 +3182,12 @@ releases:
         summary: "`gombit make resource` refuses a resource or a `many_to_many` field whose table is already a join table of another model, or the other way round, before it writes anything."
         refs: [729]
 
+      - id: client-check-needs-url
+        kind: informational
+        area: cli
+        summary: "`gombit client check` refuses to run without `--url` in an application; it compared the app with the framework's sample API, and `--write` replaced the app's `openapi.json` and client with that API's."
+        refs: [737, 740]
+
       - id: upgrade-steps-quote-paths
         kind: informational
         area: cli
