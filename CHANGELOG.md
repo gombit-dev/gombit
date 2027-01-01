@@ -32,6 +32,12 @@ version.
 
 ### Fixed
 
+- A user whose email the admin or the app's own GORM code writes in upper or
+  mixed case can sign in and reset the password on PostgreSQL and SQLite, and
+  nobody can register the lowercase address again: every GORM write of
+  `auth.User` stores the email lowercase, without surrounding spaces. Rows
+  stored before, and ones written by SQL, need an `UPDATE`: see the upgrade
+  notes ([#719](https://github.com/gombit-dev/gombit/issues/719)).
 - `gombit upgrade contract` reports the resources of an app as `unchecked`, with
   the reason, when the app does not have the layout that `gombit generate` needs,
   such as `cmd/server/main.go`. It said `absent`, so `--strict` passed with stale
