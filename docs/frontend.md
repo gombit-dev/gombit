@@ -1,4 +1,4 @@
-# Frontend (minimal React skeleton)
+# React frontend
 
 `gombit new` writes a Vite + React + TypeScript app under `frontend/`.
 The default UI is **minimal/headless** (C4). `--ui mui` scaffolds the

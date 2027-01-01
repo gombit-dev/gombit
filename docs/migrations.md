@@ -1,6 +1,6 @@
 # Migrations
 
-M2 introduces `gombit db` migration commands as a thin wrapper around Atlas
+The `gombit db` migration commands are a thin wrapper around Atlas
 versioned migrations and `ariga.io/atlas-provider-gorm` Program Mode. Gombit
 does not define its own migration DSL.
 

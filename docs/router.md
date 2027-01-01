@@ -1,6 +1,6 @@
-# Application-Owned Route Registration
+# Routing
 
-M1-3 de-domains the router introduced in M1-2: `framework.New` builds a
+Your application registers its own routes: `framework.New` builds a
 `*gin.Engine` with zero knowledge of any application domain and mounts only
 its own endpoints. Today that means `/livez`, `/readyz`, `/metrics`, the Huma
 OpenAPI routes (`/openapi.json` and siblings), `/docs` when

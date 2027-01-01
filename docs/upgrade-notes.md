@@ -91,6 +91,14 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   did not settle the job before its lease expired" may have succeeded:
   check that before you run `gombit jobs retry` on it.
 
+- An app that embeds its frontend serves `about/index.html` at `/about`, where it served the root `index.html`; check it if the build has an `index.html` in a subdirectory. (`embedded-frontend-directory-index`, behavior, [#858](https://github.com/gombit-dev/gombit/issues/858))
+
+  `gombit build --embed` copies `frontend/dist` into the binary. A plain
+  Vite build has one `index.html`, at its root, and nothing changes. If
+  yours has others (from `frontend/public`, or a multi-page build),
+  their directories' paths now serve them. Where the client's router
+  owns such a path, move or remove the file.
+
 ### Informational
 
 - `gombit upgrade fix` and `gombit upgrade check` work through a symlinked application directory. (`upgrade-through-symlinked-dir`, cli, [#718](https://github.com/gombit-dev/gombit/issues/718))
@@ -132,6 +140,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   With `--migrations "db migs"`, the steps read
   `gombit db plan --dir "db migs"`. Without the quotes, they failed when
   copied into a shell. Commands with a plain path are as before.
+
+- `framework.WithSPAFallback` answers unknown frontend paths with a 404, and `framework.WithImmutableAssets` lets caches keep hashed files. Static files no longer set the CSRF cookie. (`embedded-frontend-fallback-and-caching`, behavior, [#858](https://github.com/gombit-dev/gombit/issues/858))
 
 ## v0.11.0
 
