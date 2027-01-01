@@ -93,6 +93,12 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Informational
 
+- `gombit upgrade fix` and `gombit upgrade check` work through a symlinked application directory. (`upgrade-through-symlinked-dir`, cli, [#718](https://github.com/gombit-dev/gombit/issues/718))
+
+  From a working directory that is a symlink, `fix` rewrote nothing and
+  `check` printed absolute paths. With a symlink as `--dir`, `fix` did
+  not list the files that build constraints exclude.
+
 - `gombit upgrade` writes a symlinked `gombit.yaml`, `go.mod`, `go.sum` or Go file through its link. (`upgrade-writes-through-symlinks`, cli, [#716](https://github.com/gombit-dev/gombit/issues/716))
 
   `baseline --write`, `fix --write` and the restore after a failed

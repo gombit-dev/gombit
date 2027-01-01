@@ -23,6 +23,12 @@ version.
   `go mod tidy`. When the target no longer has a package the app imports, the
   upgrade is still applied, and names it
   ([#713](https://github.com/gombit-dev/gombit/issues/713)).
+- `gombit upgrade fix`, `gombit upgrade check` and the `upgrade` functions behind
+  them give the same result for an app reached through a symlinked directory. From
+  such a directory, the codemods rewrote nothing and left every use as `outside
+  the application directory`, and `check` printed absolute paths. With the link as
+  `--dir`, the files that build constraints exclude were not listed
+  ([#718](https://github.com/gombit-dev/gombit/issues/718)).
 - `gombit upgrade baseline --write` and `gombit upgrade fix --write` write
   through a symlink: the link stays, and the file it points to changes. They
   replaced the link with a new file, and so did `gombit upgrade --to` for `go.mod`
