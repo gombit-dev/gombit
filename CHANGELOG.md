@@ -10,13 +10,122 @@ version.
 
 ## [Unreleased]
 
+### Added
+
+- `framework.WithSPAFallback` names the paths the client's router owns, such as
+  `/login` and `/app`. Any other path the embedded frontend has nothing for is
+  then a 404, with the build's `404.html`, instead of `index.html` with a 200
+  ([#858](https://github.com/gombit-dev/gombit/pull/858)).
+- `framework.WithImmutableAssets` lets browsers and CDNs keep the embedded
+  frontend's hashed files, such as Vite's `/assets`, for a year
+  ([#858](https://github.com/gombit-dev/gombit/pull/858)).
+
+### Changed
+
+- The embedded frontend serves a directory's `index.html` at the directory's
+  path: `/about` is `about/index.html`, where it was the root `index.html`. The
+  API prefix is filled in there too
+  ([#858](https://github.com/gombit-dev/gombit/pull/858)).
+- The embedded frontend's and the admin's static files no longer set the CSRF
+  cookie, which kept CDNs from storing them. Pages still set it
+  ([#858](https://github.com/gombit-dev/gombit/pull/858)).
+
 ### Fixed
 
+- A user whose email the admin or the app's own GORM code writes in upper or
+  mixed case can sign in and reset the password on PostgreSQL and SQLite, and
+  nobody can register the lowercase address again: every GORM write of
+  `auth.User` stores the email lowercase, without surrounding spaces. Rows
+  stored before, and ones written by SQL, need an `UPDATE`: see the upgrade
+  notes ([#719](https://github.com/gombit-dev/gombit/issues/719)).
 - `gombit upgrade contract` reports the resources of an app as `unchecked`, with
   the reason, when the app does not have the layout that `gombit generate` needs,
   such as `cmd/server/main.go`. It said `absent`, so `--strict` passed with stale
   `*.gen.go` files
   ([#715](https://github.com/gombit-dev/gombit/issues/715)).
+- The code `gombit generate` writes for decimals, clocks, durations and UUIDs
+  no longer depends on the name it imports their package under. In a package
+  named `types`, or next to a field from an app's own `types` package, a
+  decimal's `min=` and `max=` were not checked (a create answered 500, not
+  422), and a default did not build. An app's own `types.Date`, `types.TimeOfDay`
+  or `types.Duration` is no longer documented as Gombit's
+  ([#726](https://github.com/gombit-dev/gombit/issues/726)).
+- `gombit upgrade --to` leaves an app that builds: it also records the modules
+  and sums that the app's packages and tests need with the target. An app on
+  v0.8.0 that went to v0.10.0 failed to build with `missing go.sum entry` until
+  `go mod tidy`. When the target no longer has a package the app imports, the
+  upgrade is still applied, and names it
+  ([#713](https://github.com/gombit-dev/gombit/issues/713)).
+- `gombit upgrade fix`, `gombit upgrade check` and the `upgrade` functions behind
+  them give the same result for an app reached through a symlinked directory. From
+  such a directory, the codemods rewrote nothing and left every use as `outside
+  the application directory`, and `check` printed absolute paths. With the link as
+  `--dir`, the files that build constraints exclude were not listed
+  ([#718](https://github.com/gombit-dev/gombit/issues/718)).
+- `gombit upgrade baseline --write` and `gombit upgrade fix --write` write
+  through a symlink: the link stays, and the file it points to changes. They
+  replaced the link with a new file, and so did `gombit upgrade --to` for `go.mod`
+  and `go.sum` when it restored them. A `gombit.yaml` link that points to nothing
+  is an error
+  ([#716](https://github.com/gombit-dev/gombit/issues/716)).
+- `gombit upgrade check` lists the files that build constraints exclude, such as
+  one with `//go:build integration`, when they name a deprecated framework API,
+  and exits 1. It said that no deprecated API is used. `upgrade.CheckDeprecated`
+  returns those files next to the uses
+  ([#712](https://github.com/gombit-dev/gombit/issues/712)).
+- The list query of a generated resource names a field as its request and
+  response bodies do, not after its column. A model with
+  `gorm:"column:legacy_title"` or an `embeddedPrefix` had `?legacy_title=` and
+  `?ordering=addr_city`, ignored `?title=`, and refused `?ordering=title`. This
+  changes the API of such a resource when it is generated again
+  ([#732](https://github.com/gombit-dev/gombit/issues/732)).
+- When `.env` has a variable twice, its last value counts, as when a shell loads
+  the file with `set -a; . ./.env`. The first one did, so a line added at the end
+  to override one above it had no effect
+  ([#711](https://github.com/gombit-dev/gombit/issues/711)).
+- `gombit db verify` and the deployment manifest report `ALTER COLUMN "email"
+  DROP NOT NULL` and `DROP DEFAULT` as a change of `email` that loses no data.
+  They reported that a column named `NOT` or `DEFAULT` is dropped, and asked to
+  confirm the data loss
+  ([#736](https://github.com/gombit-dev/gombit/issues/736)).
+- On MySQL, `gombit db reset` also drops the stored functions, procedures and
+  events of the database. They stayed, so migrating again failed with
+  `already exists` when a migration creates one
+  ([#710](https://github.com/gombit-dev/gombit/issues/710)).
+- With `GOMBIT_SECURITY_SANITIZE_INPUT=true`, `current_password` and
+  `new_password` reach the auth routes as the user typed them, as `password` did.
+  A password with an HTML tag in it was refused as incorrect, and a new one was
+  stored without the tag, so the user could not sign in with it
+  ([#721](https://github.com/gombit-dev/gombit/issues/721)).
+- `gombit db rollback` can undo a migration that does not run in a transaction,
+  or that rebuilds a SQLite table. A down file with `-- atlas:txmode none` above
+  its first statement now runs outside a transaction, so
+  `DROP INDEX CONCURRENTLY` works in one. A `PRAGMA foreign_keys = off` in a down
+  file now takes effect, and the foreign keys are checked before the commit.
+  SQLite ignored it, so dropping a table that others reference failed, or, where
+  the references have `ON DELETE CASCADE`, deleted the rows of those tables while
+  the rollback succeeded
+  ([#709](https://github.com/gombit-dev/gombit/issues/709)).
+- After a password reset, the owner can sign in at once from the address they
+  reset it from, also when their failed logins with the old password had
+  reached the limit there. The login answered 429 for up to half an hour, with
+  the new password too
+  ([#722](https://github.com/gombit-dev/gombit/issues/722)).
+- `gombit db migrate`, `status`, `reset` and `check` work with a `postgres://`
+  DSN that has several hosts, and with the parameters only the app's driver
+  knows, such as `default_query_exec_mode=simple_protocol` for PgBouncer. Atlas
+  got them as they were and could not connect
+  ([#706](https://github.com/gombit-dev/gombit/issues/706)).
+- `gombit make resource` refuses a name whose HTTP path is already served, also
+  when the other resource has no frontend pages, or is the `product` package of
+  a new app (`gombit make resource Products`). It wrote the resource, and the
+  app then panicked at startup with `duplicate operation ID`
+  ([#725](https://github.com/gombit-dev/gombit/issues/725)).
+- A migration directory that does not exist is an error that names it. With a
+  typo in `--dir`, or from the wrong working directory, `gombit db migrate`
+  printed `No pending migrations.` and exited 0, and `gombit db verify --strict`
+  and `gombit db lint` passed. See the upgrade notes
+  ([#705](https://github.com/gombit-dev/gombit/issues/705)).
 - Generated form and list pages are typed against the generated client, so a
   renamed field is a TypeScript error in them, as the tutorial says. A form with
   a converted field (`json`, a file, a UUID relation; in the MUI preset also a
@@ -27,50 +136,25 @@ version.
   optional kind does, and the OpenAPI document says so. The generated form sends
   null for a blank one, and the request was refused with "expected string"
   ([#733](https://github.com/gombit-dev/gombit/issues/733)).
-- `gombit upgrade --to` leaves an app that builds: it also records the modules
-  and sums that the app's packages and tests need with the target. An app on
-  v0.8.0 that went to v0.10.0 failed to build with `missing go.sum entry` until
-  `go mod tidy`. When the target no longer has a package the app imports, the
-  upgrade is still applied, and names it
-  ([#713](https://github.com/gombit-dev/gombit/issues/713)).
-- `gombit upgrade check` lists the files that build constraints exclude, such as
-  one with `//go:build integration`, when they name a deprecated framework API,
-  and exits 1. It said that no deprecated API is used. `upgrade.CheckDeprecated`
-  returns those files next to the uses
-  ([#712](https://github.com/gombit-dev/gombit/issues/712)).
-- When `.env` has a variable twice, its last value counts, as when a shell loads
-  the file with `set -a; . ./.env`. The first one did, so a line added at the end
-  to override one above it had no effect
-  ([#711](https://github.com/gombit-dev/gombit/issues/711)).
-- On MySQL, `gombit db reset` also drops the stored functions, procedures and
-  events of the database. They stayed, so migrating again failed with
-  `already exists` when a migration creates one
-  ([#710](https://github.com/gombit-dev/gombit/issues/710)).
-- `gombit db rollback` can undo a migration that does not run in a transaction,
-  or that rebuilds a SQLite table. A down file with `-- atlas:txmode none` above
-  its first statement now runs outside a transaction, so
-  `DROP INDEX CONCURRENTLY` works in one. A `PRAGMA foreign_keys = off` in a down
-  file now takes effect, and the foreign keys are checked before the commit.
-  SQLite ignored it, so dropping a table that others reference failed, or, where
-  the references have `ON DELETE CASCADE`, deleted the rows of those tables while
-  the rollback succeeded
-  ([#709](https://github.com/gombit-dev/gombit/issues/709)).
-- `gombit db migrate`, `status`, `reset` and `check` work with a `postgres://`
-  DSN that has several hosts, and with the parameters only the app's driver
-  knows, such as `default_query_exec_mode=simple_protocol` for PgBouncer. Atlas
-  got them as they were and could not connect
-  ([#706](https://github.com/gombit-dev/gombit/issues/706)).
-- A migration directory that does not exist is an error that names it. With a
-  typo in `--dir`, or from the wrong working directory, `gombit db migrate`
-  printed `No pending migrations.` and exited 0, and `gombit db verify --strict`
-  and `gombit db lint` passed. See the upgrade notes
-  ([#705](https://github.com/gombit-dev/gombit/issues/705)).
+- Only `gombit db migrate` creates tables once a new app has a migration. The
+  server and `gombit createsuperuser` created them with GORM first, and the
+  migration then failed with "already exists": the bootstrap migration in a
+  PostgreSQL or MySQL app, and a resource's when `gombit dev` reloaded the server
+  before `gombit make resource` had written it. The server warns if a migration
+  is not applied, and `createsuperuser` stops if there is no users table. An
+  existing app needs a change in `cmd/server/main.go`: see the upgrade notes
+  ([#738](https://github.com/gombit-dev/gombit/issues/738)).
 - Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL
   database, as when a deploy starts two replicas that both migrate. All but one
   failed to create `framework_migrations`, with `duplicate key value violates
   unique constraint "pg_type_typname_nsp_index"` or `Table
   'framework_migrations' already exists`
   ([#703](https://github.com/gombit-dev/gombit/issues/703)).
+- `gombit make resource` refuses `min=` / `max=` on every column name that
+  SQLite, PostgreSQL or MySQL does not accept in the CHECK constraint (`rank`,
+  `rows`, `interval`, `placing` and some 220 more). It wrote the resource, and
+  then its migration failed with a syntax error
+  ([#731](https://github.com/gombit-dev/gombit/issues/731)).
 - `gombit db reset` on PostgreSQL resets the schema the migrations run in. It
   always dropped `public`: with a `search_path` in the DSN, that deleted the
   tables of whatever lives there and left the app's own schema as it was. It now
@@ -79,6 +163,11 @@ version.
   grants it had, where it used to let every role create tables in `public`. A
   `search_path` that Atlas cannot use, such as a list, is refused before anything
   is dropped. See the upgrade notes ([#702](https://github.com/gombit-dev/gombit/issues/702)).
+- A new app's frontend reads `VITE_API_URL` from the root `.env`, where
+  `gombit new` writes it. Vite only read `frontend/.env`, so a split deploy
+  configured as the comment says still called its own origin. An existing app
+  needs a line in `frontend/vite.config.ts`: see the upgrade notes
+  ([#739](https://github.com/gombit-dev/gombit/issues/739)).
 - A job on its last attempt is no longer filed as failed when Redis was away for
   a moment as it finished, or when it outlived the worker's shutdown. The worker
   now repeats a failing ack, release or move to the failed jobs for up to 30
@@ -88,11 +177,23 @@ version.
   A worker that is killed still counts as a failed attempt, and the message now
   says that the job may have finished
   ([#701](https://github.com/gombit-dev/gombit/issues/701)).
+- In a new app, a session refresh that fails with a 5xx, another answer that
+  does not reject the session, or a network error no longer signs the user out.
+  The request that needed the refresh fails with that error, and the next one
+  tries again. With `--auth cookie`, a page opened while `GET /me` fails like
+  that offers to try again instead of sending the user to `/login`. An app
+  scaffolded before keeps its own copy of that code: see the upgrade notes
+  ([#580](https://github.com/gombit-dev/gombit/issues/580)).
 - `gombit upgrade contract --url` and `gombit client check --url` refuse a
   response that is not a valid OpenAPI 3.1 document, as `gombit openapi generate`
   does. With `--write`, they replaced the committed `openapi.json` with any JSON,
   such as the body of a health endpoint
   ([#717](https://github.com/gombit-dev/gombit/issues/717)).
+- `gombit make resource` refuses a resource whose table is another model's
+  many-to-many join table (`CarTag` next to `Car` with
+  `tags:many_to_many:Tag`), and a `many_to_many` field whose join table is
+  taken. It wrote the resource, and then its migration and every later one
+  failed ([#729](https://github.com/gombit-dev/gombit/issues/729)).
 - The commands that `gombit upgrade` prints for the required migration steps, and
   that `gombit upgrade contract` prints to regenerate the artifacts, quote a path
   with a space or another character that a shell acts on. Copied as printed, they

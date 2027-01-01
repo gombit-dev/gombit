@@ -142,11 +142,7 @@ func CheckDeprecated(ctx context.Context, workDir string) (*DeprecatedReport, er
 	if indexErr != nil {
 		return nil, indexErr
 	}
-	root, err := filepath.Abs(workDir)
-	if err != nil {
-		return nil, fmt.Errorf("upgrade: %w", err)
-	}
-	s := &scan{root: root, idx: idx, seen: map[string]bool{}}
+	s := &scan{root: cfg.Dir, idx: idx, seen: map[string]bool{}}
 	for _, p := range pkgs {
 		if p.Module != nil && p.Module.Path == FrameworkModulePath {
 			continue // the framework's own packages
@@ -361,10 +357,18 @@ func importsOf(f *ast.File) map[string][]string {
 // scanConfig is the load configuration for the app in workDir. Every
 // package is type-checked from source (loadMode), so no export data, and no
 // file name it records (which -trimpath would change), takes part.
+//
+// Its Dir is absolute, and the go command reports the files of the application
+// under it as it is written, through a symlink or not. With a relative one it
+// would report them under the resolved directory.
 func scanConfig(ctx context.Context, workDir string) (*packages.Config, error) {
+	dir, err := filepath.Abs(workDir)
+	if err != nil {
+		return nil, fmt.Errorf("upgrade: %w", err)
+	}
 	return &packages.Config{
 		Context: ctx,
-		Dir:     workDir,
+		Dir:     dir,
 		Mode:    loadMode,
 		Tests:   true,
 	}, nil

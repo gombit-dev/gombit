@@ -7,7 +7,7 @@ import {
   getRefreshToken,
 } from "../auth/session";
 import { rewriteAPIRequest } from "./apiPrefix";
-import { createGombitClient, unwrap } from "./generated/client";
+import { createGombitClient } from "./generated/client";
 import { bufferRetryBody, retryInit } from "./retry";
 
 export type ApiClient = ReturnType<typeof createGombitClient>;
@@ -15,6 +15,14 @@ export type ApiClient = ReturnType<typeof createGombitClient>;
 export const ApiClientContext = createContext<ApiClient | null>(null);
 
 export { apiPath, apiPrefix, DEFAULT_API_PREFIX, rewriteAPIRequest } from "./apiPrefix";
+
+/**
+ * How a refresh ended: the session is "renewed", or it is over ("rejected"),
+ * or the server's answer does not say, such as a 503. The session then stays,
+ * so that the next request can try again, and the one that needed the refresh
+ * gets that answer. With no answer at all, refreshSession throws.
+ */
+type RefreshResult = "renewed" | "rejected" | Response;
 
 /**
  * Wire the generated openapi-fetch client. VITE_API_URL is public; empty
@@ -36,33 +44,33 @@ export function createAppClient(): ApiClient {
     getAccessToken,
   });
 
-  let refreshInFlight: Promise<boolean> | null = null;
+  let refreshInFlight: Promise<RefreshResult> | null = null;
   const retryBodies = new WeakMap<Request, ArrayBuffer>();
 
-  async function refreshSession(): Promise<boolean> {
+  async function refreshSession(): Promise<RefreshResult> {
     if (refreshInFlight) {
       return refreshInFlight;
     }
     const currentRefresh = getRefreshToken();
     if (!currentRefresh) {
-      return false;
+      return "rejected";
     }
     refreshInFlight = (async () => {
       try {
-        const rotated = await unwrap(
-          await client.POST("/api/v1/auth/refresh", {
-            body: { refresh_token: currentRefresh },
-          }),
-        );
-        if (!rotated) {
+        const { data, error, response } = await client.POST("/api/v1/auth/refresh", {
+          body: { refresh_token: currentRefresh },
+        });
+        if (response.status === 401 || (response.ok && !data)) {
           clearSession();
-          return false;
+          return "rejected";
         }
-        applyTokenPair(rotated.data);
-        return true;
-      } catch {
-        clearSession();
-        return false;
+        if (!data) {
+          // The client has read the body, so build the answer again.
+          const body = typeof error === "string" ? error : JSON.stringify(error);
+          return new Response(body, response);
+        }
+        applyTokenPair(data.data);
+        return "renewed";
       } finally {
         refreshInFlight = null;
       }
@@ -80,8 +88,11 @@ export function createAppClient(): ApiClient {
       if (response.status !== 401 || isAuthURL(request.url)) {
         return response;
       }
-      const ok = await refreshSession();
-      if (!ok) {
+      const refreshed = await refreshSession();
+      if (refreshed instanceof Response) {
+        return refreshed.clone(); // concurrent requests share it
+      }
+      if (refreshed === "rejected") {
         return response;
       }
       const headers = new Headers(request.headers);

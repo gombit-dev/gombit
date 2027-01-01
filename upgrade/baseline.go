@@ -316,7 +316,8 @@ gombit:
 // generated before upgrade metadata existed) by appending the metadata block,
 // with scaffold 0, to its gombit.yaml (creating the file if there is none).
 // Nothing else in the file changes: the result must read back as recorded,
-// with every other key meaning what it did, or nothing is written. The file
+// with every other key meaning what it did, or nothing is written. A symlink
+// stays, and the file it points to is written. The file
 // is replaced through a synced temp file and a rename (internal/atomicfile):
 // a reader sees the old file or the new, never a part (on Unix, and on
 // Windows NTFS; a Windows volume without an atomic rename is refused with
@@ -336,6 +337,10 @@ func RecordBaseline(workDir string) (Baseline, bool, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- the app's project file
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return b, false, fmt.Errorf("upgrade: read %s: %w", path, err)
+	}
+	target, err := linkTarget(path)
+	if err != nil {
+		return b, false, fmt.Errorf("upgrade: %s: %w", path, err)
 	}
 	mode := os.FileMode(0o644)
 	if info, err := os.Stat(path); err == nil {
@@ -359,7 +364,7 @@ func RecordBaseline(workDir string) (Baseline, bool, error) {
 			lastErr = errors.New("appending it would change the meaning of the file's last value")
 			continue
 		}
-		err = atomicfile.Write(path, out, mode)
+		err = atomicfile.Write(target, out, mode)
 		if !atomicfile.Committed(err) {
 			return b, false, fmt.Errorf("upgrade: write %s: %w", path, err)
 		}

@@ -12,6 +12,28 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 ### Manual: action required
 
+- **Breaking.** Every GORM write of `auth.User` stores the email lowercase, without surrounding spaces, as registration does. Users stored in another form before still cannot sign in on PostgreSQL and SQLite until you update them. (`user-email-normalized`, behavior, [#719](https://github.com/gombit-dev/gombit/issues/719))
+
+  Only for an app that writes users itself, with an import, the admin or
+  its own code. Registration, `gombit createsuperuser` and the external
+  providers always stored the email in this form.
+
+  - On PostgreSQL and SQLite, look for users stored in another form:
+    `SELECT id, email FROM users WHERE email <> LOWER(TRIM(email));`.
+    They cannot sign in or reset their password. First look for
+    addresses that two accounts share, and decide which one stays:
+    `SELECT LOWER(TRIM(email)), COUNT(*) FROM users GROUP BY 1 HAVING COUNT(*) > 1;`.
+    Then update the rest:
+    `UPDATE users SET email = LOWER(TRIM(email)) WHERE email <> LOWER(TRIM(email));`.
+    SQLite's `LOWER` changes only ASCII letters.
+  - Code that writes `Ada@Example.com` and later looks for exactly that,
+    such as a seed with `FirstOrCreate(&user, auth.User{Email: "Ada@Example.com"})`,
+    no longer finds the row on PostgreSQL and SQLite. Use the lowercase
+    address in the lookup.
+  - Writes that skip GORM's hooks are stored as they are: SQL,
+    `UpdateColumn`, `UpdateColumns` and `Create` from a map. Normalize
+    the email there.
+
 - `gombit upgrade contract --url` and `gombit client check --url` fail on a response that is not a valid OpenAPI 3.1 document. (`contract-url-validated`, cli, [#717](https://github.com/gombit-dev/gombit/issues/717))
 
   They took any JSON, and `--write` replaced the committed document with
@@ -20,15 +42,15 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document`, fix what the error names: `gombit openapi generate` already
   refuses that document.
 
-- **Breaking.** An optional `decimal` (`*types.Decimal`, or one with a default) accepts null in the create request, and the OpenAPI document and the TypeScript client say that it can be null; the request was refused. (`optional-decimal-nullable`, api, [#733](https://github.com/gombit-dev/gombit/issues/733))
+- The generated create request checks a decimal's `min=` and `max=`, and has the right defaults and formats, also when Gombit's `types` package is imported under another name. (`generated-code-import-alias`, scaffold, [#726](https://github.com/gombit-dev/gombit/issues/726))
 
-  Run `gombit upgrade contract --write`: `gombit generate --check`
-  reports the `dto.gen.go` of a resource with such a field as stale
-  until then.
-
-  In the TypeScript client the field is then `string | null`, in the
-  response too when the model's field is a pointer. Code of yours that
-  reads it as a `string` has to handle null, which the API already sent.
+  Only for a resource whose `dto.gen.go` imports
+  `github.com/gombit-dev/gombit/types` as `types1`, or that has a field
+  of an app's own `types.Date`, `types.TimeOfDay` or `types.Duration`, or
+  of a UUID type whose import path does not end in `uuid`, such as
+  `github.com/gofrs/uuid/v5` (it gets `format: uuid`): run `gombit generate`, then regenerate the OpenAPI document and the
+  TypeScript client. A create with a decimal out of its bounds then
+  answers 422; it was a 500 from the database's check.
 
 - `gombit upgrade contract` reports resources it cannot check because of the app's layout as `unchecked`, not `absent`. (`upgrade-contract-other-layout`, cli, [#715](https://github.com/gombit-dev/gombit/issues/715))
 
@@ -39,6 +61,24 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   document and the client are not compared with the `--url` one. Move the
   file back, or run the command without `--strict`.
 
+- **Breaking.** The list query of a generated resource (filters, `ordering`, `aggregate`) names a field as its request and response bodies do; it used the column's name, which `gorm:"column:..."` or an `embeddedPrefix` makes another one. (`list-query-wire-names`, api, [#732](https://github.com/gombit-dev/gombit/issues/732))
+
+  Only a resource with a `filterable`, `sortable` or `aggregatable`
+  field whose column is not named like its JSON field is affected. For
+  `Title` with `gorm:"column:legacy_title"`, `?legacy_title=` becomes
+  `?title=` and `?ordering=legacy_title` becomes `?ordering=title`.
+
+  A Go name with an initialism can be one too, whether you wrote it or
+  `make resource` did before v0.11.0: `URLID` is `urlid` in the
+  body and `url_id` in the database. The foreign key of
+  `plan_b:belongs_to:Plan`, which is filterable by default, is
+  `plan_bid` and `plan_b_id`.
+
+  Run `gombit upgrade contract --write`, which regenerates the handlers,
+  the OpenAPI document and the TypeScript client. If a `handler.gen.go` changed, change the clients
+  that send the old names: an old filter name is ignored, so the list
+  comes back unfiltered, and an old ordering is a 422.
+
 - `gombit upgrade check` also exits 1 for a file that build constraints exclude and that names a deprecated framework API. (`upgrade-check-excluded-files`, cli, [#712](https://github.com/gombit-dev/gombit/issues/712))
 
   A CI job that runs it can fail where it passed. Run it with the tags,
@@ -47,6 +87,13 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   it then reports. For a file with `//go:build ignore`, replace the APIs
   that the list names, without a rerun: Go's standard library has files
   with that tag too, so a build with it fails.
+
+- `gombit db verify` and the deployment manifest classify `ALTER COLUMN ... DROP NOT NULL` and `DROP DEFAULT` as a non-destructive `alter_column`; they reported a dropped column named `NOT` or `DEFAULT`, and asked for a confirmation. (`manifest-drop-not-null`, cli, [#736](https://github.com/gombit-dev/gombit/issues/736))
+
+  Only for an app with such a statement in a migration that has a
+  committed `.manifest.json`: `gombit db verify` fails with `declared
+  operations do not match the SQL` until you write the manifest again
+  with `gombit db verify --write`.
 
 - When `.env` has a variable twice, its last value counts, not its first. (`dotenv-last-value`, config, [#711](https://github.com/gombit-dev/gombit/issues/711))
 
@@ -58,6 +105,37 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
   The app used the first value of each, and now uses the last. Keep the
   line with the value you want, and remove the others.
+
+- **Breaking.** An optional `decimal` (`*types.Decimal`, or one with a default) accepts null in the create request, and the OpenAPI document and the TypeScript client say that it can be null; the request was refused. (`optional-decimal-nullable`, api, [#733](https://github.com/gombit-dev/gombit/issues/733))
+
+  Run `gombit upgrade contract --write`: `gombit generate --check`
+  reports the `dto.gen.go` of a resource with such a field as stale
+  until then.
+
+  In the TypeScript client the field is then `string | null`, in the
+  response too when the model's field is a pointer. Code of yours that
+  reads it as a `string` has to handle null, which the API already sent.
+
+- **Breaking.** Once an app has a migration in `database/migrations`, `gombit createsuperuser` no longer creates or changes the auth tables, and a new app's server no longer runs AutoMigrate: a migration that ran after them failed with `already exists`. (`automigrate-leaves-tables-to-migrations`, cli, [#738](https://github.com/gombit-dev/gombit/issues/738))
+
+  A script that runs `gombit createsuperuser` on a new database now
+  has to run `gombit db migrate` before it. If no migration creates the
+  auth tables, add them with `gombit db makemigrations`, with a
+  `--model` for each auth model in the app's `AutoMigrate`.
+
+  `cmd/server/main.go` is yours, so an existing server still creates
+  tables ahead of their migration. To leave them to `gombit db
+  migrate`, import `github.com/gombit-dev/gombit/migrations` and, in
+  the `app.OnStart` hook, replace `return platform.AutoMigrate(db)`
+  with:
+
+  ```go
+  return migrations.AutoMigrate(ctx, db, migrations.DefaultDir, app.Logger(), platform.AutoMigrate)
+  ```
+
+  From then on a new model or field has no table or column until its
+  migration is applied, so run `gombit db check` first: it lists what
+  no migration has.
 
 - **Breaking.** The `gombit db` commands fail when the migration directory does not exist, instead of treating it as an empty one. (`missing-migration-directory`, cli, [#705](https://github.com/gombit-dev/gombit/issues/705))
 
@@ -72,6 +150,17 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   Code that calls `migrations.ListMigrationFiles` or
   `migrations.ListMigrationFilesWithSkipped` gets an error that wraps
   `os.ErrNotExist`, where it got an empty list.
+
+- A new app's `frontend/vite.config.ts` reads `VITE_API_URL` and any other `VITE_*` variable from the app's root `.env`, where `gombit new` writes them; an app generated before ignores them there. (`vite-reads-root-env`, scaffold, [#739](https://github.com/gombit-dev/gombit/issues/739))
+
+  Only an app that sets a `VITE_*` variable in its root `.env` has to
+  act. Either add `envDir: "..",` to `defineConfig` in
+  `frontend/vite.config.ts`, and move what is in `frontend/.env*` to
+  the root, since Vite then stops reading it, or move the variable to
+  `frontend/.env`.
+
+  With `envDir`, `gombit build --embed` reads the root `.env` too:
+  leave `VITE_API_URL` empty there for a single binary.
 
 - `gombit db reset` on PostgreSQL drops the schema the migrations run in, and the ones they created, instead of always `public`, and keeps the schema's owner and grants. (`db-reset-postgres-current-schema`, cli, [#702](https://github.com/gombit-dev/gombit/issues/702))
 
@@ -90,6 +179,28 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   - If a reset failed because a schema of your migrations already
     exists, drop that schema once and reset again.
 
+- The frontend of a new app signs the user out only when the session refresh is rejected, no longer when it fails with a 5xx or a network error; an app scaffolded before keeps the old behavior until its copy is changed. (`scaffold-refresh-failure-keeps-session`, scaffold, [#580](https://github.com/gombit-dev/gombit/issues/580))
+
+  Only a 401 ends the session, or, in cookie mode, a 403 that comes
+  back after the CSRF token was renewed. After any other failure the
+  tokens stay, the request that needed the refresh fails with that
+  error, and the next one tries again. In cookie mode, `RequireAuth`
+  also sends the user to `/login` only when `GET /me` is a 401, and
+  otherwise offers to try again.
+
+  The upgrade does not touch `frontend/src/api/client.ts` and, in
+  cookie mode, `frontend/src/auth/RequireAuth.tsx`. To change them,
+  scaffold an app with the same `--auth` and `--ui` in another
+  directory (`gombit new`) and copy them over yours, or only the parts that
+  differ if you have edited yours: `refreshSession`, the code after
+  each call of it, and in `RequireAuth.tsx` the `failed` state.
+
+  A refresh whose answer was lost may have succeeded on the server, so
+  the next one can present a refresh token that has already rotated.
+  That is a 401, which signs this browser out; once
+  `GOMBIT_AUTH_REFRESH_REUSE_GRACE` has passed it also counts as reuse
+  and ends every session of the user.
+
 - A job on its last attempt is no longer filed as failed because its ack was lost, or because it outlived the worker's shutdown. (`jobs-unsettled-last-attempt`, behavior, [#701](https://github.com/gombit-dev/gombit/issues/701))
 
   The worker repeats a failing ack, release or move to the failed jobs
@@ -101,7 +212,27 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   did not settle the job before its lease expired" may have succeeded:
   check that before you run `gombit jobs retry` on it.
 
+- An app that embeds its frontend serves `about/index.html` at `/about`, where it served the root `index.html`; check it if the build has an `index.html` in a subdirectory. (`embedded-frontend-directory-index`, behavior, [#858](https://github.com/gombit-dev/gombit/issues/858))
+
+  `gombit build --embed` copies `frontend/dist` into the binary. A plain
+  Vite build has one `index.html`, at its root, and nothing changes. If
+  yours has others (from `frontend/public`, or a multi-page build),
+  their directories' paths now serve them. Where the client's router
+  owns such a path, move or remove the file.
+
 ### Informational
+
+- `gombit upgrade fix` and `gombit upgrade check` work through a symlinked application directory. (`upgrade-through-symlinked-dir`, cli, [#718](https://github.com/gombit-dev/gombit/issues/718))
+
+  From a working directory that is a symlink, `fix` rewrote nothing and
+  `check` printed absolute paths. With a symlink as `--dir`, `fix` did
+  not list the files that build constraints exclude.
+
+- `gombit upgrade` writes a symlinked `gombit.yaml`, `go.mod`, `go.sum` or Go file through its link. (`upgrade-writes-through-symlinks`, cli, [#716](https://github.com/gombit-dev/gombit/issues/716))
+
+  `baseline --write`, `fix --write` and the restore after a failed
+  `--to` replaced the link with a new file, and left the file it points
+  to as it was. The link now stays, and that file changes.
 
 - `gombit upgrade --to` also records the modules and sums the app's packages and tests need with the target. (`upgrade-leaves-app-building`, cli, [#713](https://github.com/gombit-dev/gombit/issues/713))
 
@@ -110,21 +241,38 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
   own packages. When the target no longer has a package the app imports,
   the upgrade is still applied, and its output names the package.
 
+- The input sanitizer no longer rewrites `current_password` and `new_password`. (`sanitizer-password-fields`, security, [#721](https://github.com/gombit-dev/gombit/issues/721))
+
+  This is for an app with `GOMBIT_SECURITY_SANITIZE_INPUT=true`, and
+  covers its own fields with these names too. A user who changed to a
+  password with an HTML tag in it has the text without the tag as their
+  password, and can reset it.
+
 - On MySQL, `gombit db reset` also drops the stored functions, procedures and events of the database; they stayed. (`reset-mysql-routines`, cli, [#710](https://github.com/gombit-dev/gombit/issues/710))
+
+- A password reset also clears the failed logins that the address it was made from has for the account, so the owner signs in with the new password at once instead of getting a 429. (`reset-clears-address-lockout`, security, [#722](https://github.com/gombit-dev/gombit/issues/722))
 
 - `gombit db rollback` runs a down file with `-- atlas:txmode none` outside a transaction, and `PRAGMA foreign_keys = off` in a SQLite down file takes effect: rebuilding a table no longer deletes the rows that reference it with `ON DELETE CASCADE`. (`rollback-without-transaction`, cli, [#709](https://github.com/gombit-dev/gombit/issues/709))
 
+- `gombit make resource` refuses a name whose HTTP path another resource already serves, also one without frontend pages and the scaffolded `product`. The app panicked at startup before. (`make-resource-path-conflict`, cli, [#725](https://github.com/gombit-dev/gombit/issues/725))
+
 - The `gombit db` commands that run Atlas work with a `postgres://` DSN that has several hosts or a parameter only the app's driver knows, such as `default_query_exec_mode`. (`atlas-with-pgx-dsns`, cli, [#706](https://github.com/gombit-dev/gombit/issues/706))
+
+- `gombit make resource` refuses `min=` / `max=` on every column name that SQLite, PostgreSQL or MySQL reserves (`rank`, `rows`, `interval`, `placing`, ...), as it already did for `order`; models that exist are unchanged. (`make-resource-check-reserved-names`, cli, [#731](https://github.com/gombit-dev/gombit/issues/731))
+
+- The form and list pages of `gombit make resource` are typed against the generated client, so a field renamed on the backend is a TypeScript error in them; pages that exist are unchanged. (`generated-pages-typed`, client, [#733](https://github.com/gombit-dev/gombit/issues/733))
 
 - Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL database; all but one failed to create `framework_migrations`. (`concurrent-migrate-on-an-empty-database`, cli, [#703](https://github.com/gombit-dev/gombit/issues/703))
 
-- The form and list pages of `gombit make resource` are typed against the generated client, so a field renamed on the backend is a TypeScript error in them; pages that exist are unchanged. (`generated-pages-typed`, client, [#733](https://github.com/gombit-dev/gombit/issues/733))
+- `gombit make resource` refuses a resource or a `many_to_many` field whose table is already a join table of another model, or the other way round, before it writes anything. (`make-resource-join-table-conflict`, cli, [#729](https://github.com/gombit-dev/gombit/issues/729))
 
 - The commands `gombit upgrade` and `gombit upgrade contract` print quote a path that a shell would split. (`upgrade-steps-quote-paths`, cli, [#714](https://github.com/gombit-dev/gombit/issues/714))
 
   With `--migrations "db migs"`, the steps read
   `gombit db plan --dir "db migs"`. Without the quotes, they failed when
   copied into a shell. Commands with a plain path are as before.
+
+- `framework.WithSPAFallback` answers unknown frontend paths with a 404, and `framework.WithImmutableAssets` lets caches keep hashed files. Static files no longer set the CSRF cookie. (`embedded-frontend-fallback-and-caching`, behavior, [#858](https://github.com/gombit-dev/gombit/issues/858))
 
 ## v0.11.0
 
