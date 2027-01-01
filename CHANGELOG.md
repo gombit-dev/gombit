@@ -43,6 +43,13 @@ version.
   such as `cmd/server/main.go`. It said `absent`, so `--strict` passed with stale
   `*.gen.go` files
   ([#715](https://github.com/gombit-dev/gombit/issues/715)).
+- The code `gombit generate` writes for decimals, clocks, durations and UUIDs
+  no longer depends on the name it imports their package under. In a package
+  named `types`, or next to a field from an app's own `types` package, a
+  decimal's `min=` and `max=` were not checked (a create answered 500, not
+  422), and a default did not build. An app's own `types.Date`, `types.TimeOfDay`
+  or `types.Duration` is no longer documented as Gombit's
+  ([#726](https://github.com/gombit-dev/gombit/issues/726)).
 - `gombit upgrade --to` leaves an app that builds: it also records the modules
   and sums that the app's packages and tests need with the target. An app on
   v0.8.0 that went to v0.10.0 failed to build with `missing go.sum entry` until

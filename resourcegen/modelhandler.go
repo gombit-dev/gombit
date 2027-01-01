@@ -53,7 +53,7 @@ func renderModelHandler(r modelResource) (string, error) {
 	if err := r.checkFilterNames(); err != nil {
 		return "", err
 	}
-	uuidPK := pk.GoType == "uuid.UUID"
+	uuidPK := pk.Type == uuidType
 
 	typ := r.TypeName
 	data := r.dataType()
@@ -339,8 +339,8 @@ func (r modelResource) primaryKey() (modelField, error) {
 	if len(keys) > 1 {
 		return modelField{}, fmt.Errorf("resourcegen: %s has a composite primary key, which is not supported", r.TypeName)
 	}
-	switch keys[0].GoType {
-	case "uint", "uuid.UUID":
+	switch {
+	case keys[0].GoType == "uint", keys[0].Type == uuidType && !strings.HasPrefix(keys[0].GoType, "*"):
 		return keys[0], nil
 	default:
 		return modelField{}, fmt.Errorf("resourcegen: %s primary key type %s is not supported (supported: uint, uuid.UUID)", r.TypeName, keys[0].GoType)
@@ -451,7 +451,7 @@ func columnsOf(fs []modelField) []string {
 // unsigned→FilterUint, bool→FilterBool, uuid→FilterUUID, otherwise string).
 // FilterUUID parses with uuid.Parse and binds the canonical lowercase text.
 func filterKindExpr(f modelField) string {
-	if strings.TrimPrefix(f.GoType, "*") == "uuid.UUID" {
+	if isUUID(f.Type) {
 		return "database.FilterUUID"
 	}
 	switch f.Kind {
