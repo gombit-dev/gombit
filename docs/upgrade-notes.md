@@ -254,6 +254,8 @@ compatibility manifest (see [upgrade.md](upgrade.md)).
 
 - A password reset also clears the failed logins that the address it was made from has for the account, so the owner signs in with the new password at once instead of getting a 429. (`reset-clears-address-lockout`, security, [#722](https://github.com/gombit-dev/gombit/issues/722))
 
+- `gombit generate` writes code that builds for a default on a nullable `uint`, `int64`, float or named-type field. (`pointer-defaults-compile`, scaffold, [#728](https://github.com/gombit-dev/gombit/issues/728))
+
 - `gombit db rollback` runs a down file with `-- atlas:txmode none` outside a transaction, and `PRAGMA foreign_keys = off` in a SQLite down file takes effect: rebuilding a table no longer deletes the rows that reference it with `ON DELETE CASCADE`. (`rollback-without-transaction`, cli, [#709](https://github.com/gombit-dev/gombit/issues/709))
 
 - `gombit make resource` refuses a name whose HTTP path another resource already serves, also one without frontend pages and the scaffolded `product`. The app panicked at startup before. (`make-resource-path-conflict`, cli, [#725](https://github.com/gombit-dev/gombit/issues/725))

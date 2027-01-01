@@ -105,6 +105,11 @@ version.
   events of the database. They stayed, so migrating again failed with
   `already exists` when a migration creates one
   ([#710](https://github.com/gombit-dev/gombit/issues/710)).
+- A default on a nullable field that is not a plain `int`, `string` or `bool`,
+  such as `count:uint:nullable,default=5` or a `*int64` with
+  `validate:"default=100"`, compiles. `gombit make resource` failed, and
+  `gombit generate` wrote code that did not build
+  ([#728](https://github.com/gombit-dev/gombit/issues/728)).
 - With `GOMBIT_SECURITY_SANITIZE_INPUT=true`, `current_password` and
   `new_password` reach the auth routes as the user typed them, as `password` did.
   A password with an HTML tag in it was refused as incorrect, and a new one was
