@@ -1,10 +1,10 @@
-# Bearer JWT auth
+# Authentication and accounts
 
-Gombit's v0.1 API default is **Bearer JWT with refresh rotation** (C3 / D3).
-Cookie/session + CSRF ([M5-3]) is a first-class alternative mode
+Gombit's API default is **Bearer JWT with refresh rotation**.
+Cookie/session + CSRF is a first-class alternative mode
 (`gombit new --auth cookie`) — see [`docs/auth-cookie.md`](auth-cookie.md)
 for its threat model; this page documents the Bearer default.
-`gombit createsuperuser` ([M4-6]) is the CLI admin seed path; see
+`gombit createsuperuser` is the CLI admin seed path; see
 [cli.md](cli.md#gombit-createsuperuser).
 
 Behavior lives in the `auth` runtime package. `framework.New` mounts the
@@ -85,6 +85,17 @@ lists, and `DELETE /auth/sessions/{id}` ends), is the trace it leaves, and
 past the grace the cascade catches it as before. An app with no clients sharing a refresh
 token across tabs can set `GOMBIT_AUTH_REFRESH_REUSE_GRACE=0` for the strict
 rule.
+
+### The stored email
+
+`users.email` is lowercase, with no space around it, and that is how every
+route looks it up: `Ada@Example.com` and `ada@example.com` are one account.
+A write through GORM (the admin's, or the app's own `db.Create` and
+`db.Updates`) puts `auth.User.Email` in that form. A write that skips GORM's
+hooks does not: SQL, `UpdateColumn`, `UpdateColumns` and `Create` from a map.
+Normalize the email there, for example with `LOWER(TRIM(email))` in an import:
+on PostgreSQL and SQLite, a user stored as `Ada@Example.com` cannot sign in or
+reset the password, and the lowercase address can be registered again.
 
 ## Email verification
 
@@ -182,7 +193,10 @@ them:
 mail := &authtest.Mailer{}
 app, _ := framework.New(framework.WithAuthMailer(mail) /* ... */)
 // register ada@example.com, then:
-msg, _ := mail.Last("ada@example.com")
+msg, ok := mail.Last("ada@example.com")
+if !ok || msg.Kind != auth.MessageVerifyEmail {
+    t.Fatalf("last message = %+v", msg)
+}
 // POST msg.Token to /api/v1/auth/verify-email
 ```
 
@@ -761,7 +775,9 @@ bcrypt, the token's transaction):
 - **No bans.** No rule shuts an address out: the per-address limits are
   wide, for the users behind one NAT or proxy, and count failures only; the
   tight one is per address *and* email. A successful login does not count,
-  and clears that address's failures for the email.
+  and clears that address's failures for the email. So does a password reset,
+  for the address it was made from: the owner who forgot the password signs in
+  with the new one at once.
 - **`LoginPerAccount` can be filled by anyone.** It bounds a guessing that
   rotates addresses, but a handful of addresses failing at their own limit
   (five, with the defaults) keep it full for as long as they go on, and
@@ -1148,8 +1164,10 @@ rejects that value.
 once. Concurrent 401s wait on that same refresh and retry instead of failing
 with the stale response. The retry rebuilds the request from buffered body
 bytes so POST/PATCH JSON is resent after silent refresh (buffering is gated
-on method because Firefox's Request.body getter is unimplemented). `RequireAuth`
-sends anonymous users to `/login`.
+on method because Firefox's Request.body getter is unimplemented). Only a 401
+from the refresh ends the session. After a 5xx or a network error the tokens
+stay, the waiting requests fail with that error, and the next one tries again.
+`RequireAuth` sends anonymous users to `/login`.
 Logout clears memory and revokes the refresh token.
 
 Product pages sit behind `RequireAuth`. Register from the login page is a

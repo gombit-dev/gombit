@@ -220,7 +220,7 @@ func TestGenerateWritesFeaturePackageLayout(t *testing.T) {
 	}
 
 	viteConfig := readFile(t, filepath.Join(dest, "frontend", "vite.config.ts"))
-	for _, want := range []string{"/api", "/openapi.json", "/docs", "/admin", "GOMBIT_DEV_FRONTEND_HOST", "GOMBIT_API_PREFIX", "__GOMBIT_API_PREFIX__", "injectAPIPrefix"} {
+	for _, want := range []string{"/api", "/openapi.json", "/docs", "/admin", "GOMBIT_DEV_FRONTEND_HOST", "GOMBIT_API_PREFIX", "__GOMBIT_API_PREFIX__", "injectAPIPrefix", `envDir: ".."`} {
 		if !strings.Contains(viteConfig, want) {
 			t.Fatalf("vite.config.ts missing %q:\n%s", want, viteConfig)
 		}
@@ -1611,6 +1611,34 @@ func TestGeneratePromptAnswersAreNormalizedLikeFlags(t *testing.T) {
 	for _, want := range []string{"postgres", "redis", "cookie", "mui"} {
 		if !strings.Contains(prompted, want) {
 			t.Errorf("gombit.yaml has no %q:\n%s", want, prompted)
+		}
+	}
+}
+
+// TestPostgresAppMigratesFirst is issue #738: gombit new cannot apply the
+// bootstrap migration of a postgres or mysql app, and the README and the note
+// had the server run before it.
+func TestPostgresAppMigratesFirst(t *testing.T) {
+	stubGoModTidy(t, func(context.Context, string) ([]byte, error) { return nil, nil })
+	stubScaffoldLookPath(t, func(string) (string, error) { return "/usr/bin/atlas", nil })
+	stubScaffoldMakeMigrations(t, func(context.Context, migrations.Options) error { return nil })
+	stubScaffoldMigrate(t, func(context.Context, migrations.ApplyOptions) error { return nil })
+	for _, driver := range []string{"sqlite", "postgres", "mysql"} {
+		workDir := t.TempDir()
+		var stdout bytes.Buffer
+		if err := Generate(context.Background(), Options{
+			Name: "demo", Database: driver, FrameworkVersion: "v0.1.0", Tidy: true, WorkDir: workDir, Stdout: &stdout, Stderr: new(bytes.Buffer),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		run, _, _ := strings.Cut(readFile(t, filepath.Join(workDir, "demo", "README.md")), "go run ./cmd/server\n")
+		migrates := strings.Contains(run, "\ngombit db migrate\n")
+		if want := driver != "sqlite"; migrates != want || strings.Contains(stdout.String(), "no tables until you run gombit db migrate") != want {
+			t.Errorf("%s: README migrates before the server = %v, want %v; stdout: %s", driver, migrates, want, stdout.String())
+		}
+		main := readFile(t, filepath.Join(workDir, "demo", "cmd", "server", "main.go"))
+		if !strings.Contains(main, "return migrations.AutoMigrate(ctx, db, migrations.DefaultDir, app.Logger(), platform.AutoMigrate)") {
+			t.Errorf("%s: main.go creates tables whether the app has migrations or not:\n%s", driver, main)
 		}
 	}
 }

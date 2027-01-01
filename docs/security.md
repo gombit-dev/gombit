@@ -147,7 +147,8 @@ untrusted field — you have two opt-ins:
 - **Per app:** set `Security.SanitizeInput` (`GOMBIT_SECURITY_SANITIZE_INPUT=true`).
   This installs the legacy sanitizer middleware: JSON string values
   (POST/PUT/PATCH) and GET query values are stripped to plain text before
-  handlers run, the exact key `password` is exempt, and
+  handlers run, the exact keys `password`, `current_password` and
+  `new_password` are exempt, and
   [`framework.WithRawBodyPaths`](auth-cookie.md#exempting-non-browser-endpoints-webhooks)
   paths (webhooks that verify a signature over the raw body) are skipped
   entirely. See [router.md](router.md#middleware-ordering) for the layer's exact

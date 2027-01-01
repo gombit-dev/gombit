@@ -1,4 +1,4 @@
-# Frontend (minimal React skeleton)
+# React frontend
 
 `gombit new` writes a Vite + React + TypeScript app under `frontend/`.
 The default UI is **minimal/headless** (C4). `--ui mui` scaffolds the
@@ -102,7 +102,9 @@ sed "s|__GOMBIT_API_PREFIX__|${GOMBIT_API_PREFIX:-/api/v1}|g" \
 ```
 
 `createGombitClient` `baseUrl` is `import.meta.env.VITE_API_URL` (public).
-Empty means same-origin so the Vite `/api` proxy used by `gombit dev`
+Vite reads it from the app's root `.env` (`envDir` in `vite.config.ts`), like
+every `VITE_*` variable, or from the environment of the build, which wins; it
+reads no `.env` in `frontend/`. Empty means same-origin so the Vite `/api` proxy used by `gombit dev`
 works. For a split deploy, set the API **origin only** (for example
 `http://127.0.0.1:8080`); OpenAPI path keys stay `/api/v1/...` and
 `rewriteAPIRequest` maps them to the prefix injected (or substituted) in
@@ -128,7 +130,10 @@ Concurrent 401s wait on that refresh and retry instead of returning the
 stale failure. The retry rebuilds the request from buffered body bytes
 (gated on method, not the Request.body getter — unimplemented in Firefox)
 rather than cloning the consumed `Request`, so POST/PATCH JSON survives
-silent refresh. `RequireAuth` sends anonymous users to `/login`. Logout
+silent refresh. A refresh answered with a 401 ends the session. One that fails
+in another way (a 5xx, a network error) keeps the tokens: the waiting requests
+fail with that error, and the next request tries again. `RequireAuth` sends
+anonymous users to `/login`. Logout
 clears memory and revokes the refresh token. Generated source never reads
 `localStorage` or `sessionStorage`. See [auth.md](auth.md).
 

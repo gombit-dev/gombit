@@ -18,7 +18,7 @@ func OpenDatabase(cfg config.DatabaseConfig) (*database.DB, error) {
 // AutoMigrate runs GORM AutoMigrate for the framework's tables (auth, its
 // one-time tokens, and the storage claims that file uploads are owned
 // through) and
-// feature-package models so the example API can serve before Atlas
+// feature-package models. The server calls it only while the app has no Atlas
 // migrations. Framework models must stay in this call: gombit make resource
 // collects every AutoMigrate argument as the entire desired Atlas schema.
 // gombit db makemigrations builds its desired schema from the persisted
