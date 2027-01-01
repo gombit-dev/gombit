@@ -51,7 +51,7 @@ func TestEmbeddedFrontendServesIndexAndAssets(t *testing.T) {
 // on the SPA fallback (root and any unmatched client-side route) must
 // behave like GET minus the body, not 404. It also covers /index.html
 // directly: that path returned 200 for HEAD even before this fix (the
-// bug report's own repro only checked status via curl -I), but serveIndexHTML
+// bug report's own repro only checked status via curl -I), but the handler
 // still wrote the full body on a HEAD request — a body-suppression gap
 // curl -I can't see (libcurl silently discards a HEAD response body), only
 // caught here because serveEmbed drives the handler directly against a

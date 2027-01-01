@@ -26,7 +26,9 @@ tree has only `.keep` (no `index.html`), so the runtime does not install
 SPA fallback. Unknown paths stay 404.
 
 `VITE_API_URL` is public. For a split deploy, set it to the API **origin
-only**. OpenAPI path keys stay `/api/v1/...`; `createAppClient` rewrites
+only**, in the app's root `.env` or the environment of the Vite build. Leave it
+empty for `gombit build --embed`, whose build reads it too: the binary serves
+the API on the frontend's own origin. OpenAPI path keys stay `/api/v1/...`; `createAppClient` rewrites
 them to the prefix from `index.html`. Embed injects that prefix; a CDN
 must replace `__GOMBIT_API_PREFIX__` in `dist/index.html` (or set
 `window.__GOMBIT_API_PREFIX__`) before serving. Do not bake the prefix
@@ -74,13 +76,56 @@ The compiled binary serves:
 | Huma `/api/*`, `/openapi.json`, `/docs` | API / contract (not `index.html`) |
 | `/livez`, `/readyz`, `/metrics` | Probes |
 | GET `/assets/…` when the file exists in the embed FS | That file, with a sane Content-Type |
-| GET `/`, `/login`, `/products/new`, other missing frontend paths | `index.html` (SPA fallback); `__GOMBIT_API_PREFIX__` is replaced with `config.API.Prefix` |
+| GET `/about` when the embed FS has `about/index.html` | That document, as for `/` (see [Pages of their own](#pages-of-their-own)) |
+| GET `/`, `/login`, `/products/new`, other missing frontend paths | `index.html` (SPA fallback); `__GOMBIT_API_PREFIX__` is replaced with `config.API.Prefix`, as in every `index.html` |
 | Non-GET unmatched routes | 404 — not `index.html` |
 
 Path names are cleaned; `..` cannot escape the embed FS. Application
 `NoRoute` does not serve `/admin/` — that prefix is reserved for the
 framework-owned admin SPA (ADMIN-2), which uses explicit Gin routes and
 only mounts in cookie mode. See [admin.md](admin.md).
+
+## Pages of their own
+
+An SPA answers every URL with one `index.html`, and its client draws the page.
+Search engines and link previews that don't run JavaScript then see the same
+page everywhere. A build with a document per URL (prerendered routes, a
+multi-page Vite app, a static site) is served as it is laid out:
+`about/index.html` answers `/about` and `/about/`. Link to assets from the root
+(`/assets/app.js`, Vite's default), since `/about` has no trailing slash for a
+relative URL to start from.
+
+The server can't tell a client-side route from a mistyped URL, so by default
+both are a 200 with `index.html`, which search engines call a soft 404. Name the
+paths the client's router owns, and any other path the build has nothing for
+becomes a 404:
+
+```go
+framework.New(
+	framework.WithEmbeddedFrontend(web.FS()),
+	framework.WithSPAFallback("/login", "/app"), // /app and below, not /apple
+)
+```
+
+The 404's body is the build's `404.html` when it has one, and the JSON error
+envelope when not. `WithSPAFallback()` with no paths falls back for none.
+
+## Caching assets
+
+Name the directories whose file names change with their content, and browsers
+and CDNs keep those files for a year without asking again
+(`Cache-Control: public, max-age=31536000, immutable`):
+
+```go
+framework.WithImmutableAssets("/assets") // Vite's hashed output
+```
+
+It is opt-in because the server can't check it. A file replaced under the same
+name stays stale in every cache that has it, and Vite copies `public/assets/`
+into the same directory without hashing its names. HTML is never marked.
+
+In cookie mode, pages set the CSRF cookie and static files don't, so a CDN can
+store them (a response that sets a cookie is not cached).
 
 ## SPA Content-Security-Policy
 
@@ -131,5 +176,6 @@ internal/web/static/*
 ## Example
 
 [`examples/embed`](../examples/embed) mounts a tiny `embed.FS` with
-`index.html` + `assets/app.js` and a Huma API route, proving API + static +
-index fallback.
+`index.html`, a page of its own (`about/index.html`), a `404.html` and
+`assets/app.js`, next to a Huma API route: API, static files, pages, the
+fallback for `/login`, and a 404 for anything else.
