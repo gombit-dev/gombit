@@ -1,7 +1,10 @@
 package auth
 
 import (
+	"database/sql/driver"
 	"errors"
+	"maps"
+	"reflect"
 	"time"
 
 	"gorm.io/gorm"
@@ -10,7 +13,11 @@ import (
 // User is the auth identity. IsSuperuser bypasses every permission check;
 // regular users receive permissions directly or through groups.
 type User struct {
-	ID           uint   `gorm:"primaryKey"`
+	ID uint `gorm:"primaryKey"`
+	// Email is lowercase, with no space around it: the form that sign-in looks
+	// up. A write through GORM puts it in that form (BeforeSave). One that
+	// skips GORM's hooks (SQL, UpdateColumn, Create from a map) must do it
+	// itself: on PostgreSQL and SQLite such a user could not sign in.
 	Email        string `gorm:"uniqueIndex;size:255;not null"`
 	PasswordHash string `gorm:"not null"`
 	IsSuperuser  bool   `gorm:"not null;default:false"`
@@ -42,6 +49,87 @@ type User struct {
 // a verification exists, and it is for the address the user has now.
 func (u User) EmailVerified() bool {
 	return u.EmailVerifiedAt != nil && u.VerifiedEmail != "" && normalizeEmail(u.VerifiedEmail) == normalizeEmail(u.Email)
+}
+
+// BeforeSave normalizes the email that a GORM create, save or update writes. In
+// an update, the values are in the statement's Dest, which need not be u.
+//
+// The receiver is a value because GORM refuses, for a model with a pointer
+// one, an update whose model is not addressable: db.Updates(User{...}).
+func (u User) BeforeSave(tx *gorm.DB) error {
+	stmt := tx.Statement
+	email := stmt.Schema.LookUpField("Email")
+	if email == nil {
+		return nil
+	}
+	dest := reflect.ValueOf(stmt.Dest)
+	for dest.Kind() == reflect.Pointer {
+		dest = dest.Elem()
+	}
+	if dest.Kind() == reflect.Slice || dest.Kind() == reflect.Array {
+		dest = reflect.Indirect(dest.Index(stmt.CurDestIndex))
+	}
+	switch dest.Kind() {
+	case reflect.Map:
+		values, ok := dest.Interface().(map[string]any)
+		if !ok {
+			return nil
+		}
+		// The caller's map is not changed: it may be shared.
+		values = maps.Clone(values)
+		for name, value := range values {
+			if stmt.Schema.LookUpField(name) == email {
+				if normalized, changed := normalizeEmailValue(value); changed {
+					values[name] = normalized
+				}
+			}
+		}
+		stmt.Dest = values
+	case reflect.Struct:
+		// An update may take its values from another struct type.
+		if dest.Type() != stmt.Schema.ModelType {
+			other := &gorm.Statement{DB: stmt.DB}
+			if err := other.Parse(stmt.Dest); err != nil {
+				return nil // GORM reports it
+			}
+			if email = other.Schema.LookUpField(email.DBName); email == nil {
+				return nil
+			}
+		}
+		value, _ := email.ValueOf(stmt.Context, dest)
+		normalized, changed := normalizeEmailValue(value)
+		if !changed {
+			return nil
+		}
+		if !dest.CanAddr() {
+			writable := reflect.New(dest.Type())
+			writable.Elem().Set(dest)
+			stmt.Dest, dest = writable.Interface(), writable.Elem()
+		}
+		return email.Set(stmt.Context, dest, normalized)
+	}
+	return nil
+}
+
+// normalizeEmailValue normalizes an email in a GORM write, and reports whether
+// that changed it. The email may be of any string type, or in a wrapper such as
+// sql.NullString. Anything else, such as a SQL expression, is left.
+func normalizeEmailValue(value any) (string, bool) {
+	v := reflect.Indirect(reflect.ValueOf(value))
+	if v.IsValid() && v.Kind() != reflect.String {
+		if valuer, ok := v.Interface().(driver.Valuer); ok {
+			stored, err := valuer.Value()
+			if err != nil {
+				return "", false // the write reports it
+			}
+			v = reflect.ValueOf(stored)
+		}
+	}
+	if v.Kind() != reflect.String {
+		return "", false
+	}
+	normalized := normalizeEmail(v.String())
+	return normalized, normalized != v.String()
 }
 
 // Disabled reports whether the account is disabled (DisabledAt).

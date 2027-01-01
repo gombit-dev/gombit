@@ -1,4 +1,4 @@
-# Frontend MUI preset (`--ui mui`)
+# Material UI preset (`--ui mui`)
 
 Default `gombit new` stays **minimal/headless** (C4). `--ui mui` is an
 opt-in generated frontend preset — MUI never appears in the default
