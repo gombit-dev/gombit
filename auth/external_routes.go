@@ -177,7 +177,7 @@ func registerExternalRoutes(api huma.API, svc *Service, prefix, security string,
 		Middlewares: huma.Middlewares{gate},
 	}, svc.listExternalIdentities)
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api, withRequestInfo(huma.Operation{
 		OperationID:   "auth-external-unlink",
 		Method:        http.MethodDelete,
 		Path:          base + "/identities/{id}",
@@ -187,7 +187,7 @@ func registerExternalRoutes(api huma.API, svc *Service, prefix, security string,
 		Security:      []map[string][]string{{security: {}}},
 		Middlewares:   huma.Middlewares{gate},
 		DefaultStatus: http.StatusNoContent,
-	}, svc.unlinkExternalIdentity)
+	}), svc.unlinkExternalIdentity)
 }
 
 func (s *Service) listExternalProviders(_ context.Context, _ *struct{}) (*externalProvidersOutput, error) {

@@ -67,6 +67,9 @@ version.
   the application directory`, and `check` printed absolute paths. With the link as
   `--dir`, the files that build constraints exclude were not listed
   ([#718](https://github.com/gombit-dev/gombit/issues/718)).
+- The audit event of an unlinked external identity (`auth.identity.unlinked`)
+  records the client's IP and User-Agent, as the other account events do. Both
+  were empty ([#723](https://github.com/gombit-dev/gombit/issues/723)).
 - `gombit upgrade baseline --write` and `gombit upgrade fix --write` write
   through a symlink: the link stays, and the file it points to changes. They
   replaced the link with a new file, and so did `gombit upgrade --to` for `go.mod`

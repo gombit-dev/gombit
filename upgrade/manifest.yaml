@@ -2883,6 +2883,12 @@ releases:
           to as it was. The link now stays, and that file changes.
         refs: [716]
 
+      - id: unlink-audit-origin
+        kind: informational
+        area: security
+        summary: "The `auth.identity.unlinked` audit event records the client's IP and User-Agent. Both were empty."
+        refs: [723]
+
       - id: upgrade-leaves-app-building
         kind: informational
         area: cli
