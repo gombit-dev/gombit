@@ -126,6 +126,14 @@ version.
   printed `No pending migrations.` and exited 0, and `gombit db verify --strict`
   and `gombit db lint` passed. See the upgrade notes
   ([#705](https://github.com/gombit-dev/gombit/issues/705)).
+- Only `gombit db migrate` creates tables once a new app has a migration. The
+  server and `gombit createsuperuser` created them with GORM first, and the
+  migration then failed with "already exists": the bootstrap migration in a
+  PostgreSQL or MySQL app, and a resource's when `gombit dev` reloaded the server
+  before `gombit make resource` had written it. The server warns if a migration
+  is not applied, and `createsuperuser` stops if there is no users table. An
+  existing app needs a change in `cmd/server/main.go`: see the upgrade notes
+  ([#738](https://github.com/gombit-dev/gombit/issues/738)).
 - Several `gombit db migrate` can start at once on an empty PostgreSQL or MySQL
   database, as when a deploy starts two replicas that both migrate. All but one
   failed to create `framework_migrations`, with `duplicate key value violates
