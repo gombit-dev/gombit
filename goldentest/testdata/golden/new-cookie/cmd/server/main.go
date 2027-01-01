@@ -6,6 +6,7 @@ import (
 
 	"github.com/gombit-dev/gombit/config"
 	"github.com/gombit-dev/gombit/framework"
+	"github.com/gombit-dev/gombit/migrations"
 
 	"github.com/example/demo/internal/platform"
 	"github.com/example/demo/internal/product"
@@ -34,7 +35,9 @@ func main() {
 	}
 
 	app.OnStart(func(ctx context.Context) error {
-		return platform.AutoMigrate(db)
+		// Creates the tables only while the app has no migrations. With them,
+		// gombit db migrate does.
+		return migrations.AutoMigrate(ctx, db, migrations.DefaultDir, app.Logger(), platform.AutoMigrate)
 	})
 	app.OnStop(func(context.Context) error {
 		return db.Close()

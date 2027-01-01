@@ -7,7 +7,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gombit-dev/gombit/generate"
 )
@@ -189,7 +191,9 @@ func appendLocalReplace(t *testing.T, appDir string) {
 	}
 }
 
-func typecheckFrontend(t *testing.T, appDir string, stubGeneratedSchema bool) {
+// typecheckFrontend returns the frontend directory it checked: a copy, with its
+// dependencies installed.
+func typecheckFrontend(t *testing.T, appDir string, stubGeneratedSchema bool) string {
 	t.Helper()
 	if !hasNode() {
 		t.Skip("npx/npm not available")
@@ -231,6 +235,28 @@ func typecheckFrontend(t *testing.T, appDir string, stubGeneratedSchema bool) {
 		if out, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("npx vite build: %v\n%s", err, out)
 		}
+	}
+	return frontend
+}
+
+// checkRefresh runs the API client in frontend, which typecheckFrontend
+// returned, against a fake server (#580). See testdata/refresh_harness.mjs.
+func checkRefresh(t *testing.T, frontend, auth string) {
+	t.Helper()
+	harness, err := os.ReadFile(filepath.Join("testdata", "refresh_harness.mjs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// #nosec G703 -- next to node_modules, in a temp dir: it imports Vite
+	if err := os.WriteFile(filepath.Join(frontend, "refresh_harness.mjs"), harness, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "refresh_harness.mjs", auth) // #nosec G204 -- fixed arguments
+	cmd.Dir = frontend
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "ok") {
+		t.Fatalf("refresh harness (%s): %v\n%s", auth, err, out)
 	}
 }
 

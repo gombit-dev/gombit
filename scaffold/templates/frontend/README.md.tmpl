@@ -41,9 +41,14 @@ Public API origin:
 VITE_API_URL
 ```
 
-Empty (the `gombit new` / `gombit dev` default) means same-origin so the
-Vite `/api` proxy works. For a split deploy, set the API **origin only**
-(for example `http://127.0.0.1:8080`). OpenAPI path keys stay `/api/v1/...`.
+Set it in the app's `.env`, one directory up, or in the environment of the
+build, which wins. Vite reads no `.env` in `frontend/` (`envDir` in
+`vite.config.ts`).
+
+Empty (the `gombit new` default) means same-origin so the Vite `/api` proxy
+works; `gombit dev` always runs with it empty. For a split deploy, set the API
+**origin only** (for example `http://127.0.0.1:8080`) before the production
+build. OpenAPI path keys stay `/api/v1/...`.
 `gombit dev` and `gombit build --embed` inject `GOMBIT_API_PREFIX` into
 `index.html`. A CDN must replace `__GOMBIT_API_PREFIX__` in `dist/index.html`
 (or set `window.__GOMBIT_API_PREFIX__`) before serving — the placeholder
