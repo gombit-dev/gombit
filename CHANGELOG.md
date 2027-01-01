@@ -88,6 +88,11 @@ version.
   the references have `ON DELETE CASCADE`, deleted the rows of those tables while
   the rollback succeeded
   ([#709](https://github.com/gombit-dev/gombit/issues/709)).
+- After a password reset, the owner can sign in at once from the address they
+  reset it from, also when their failed logins with the old password had
+  reached the limit there. The login answered 429 for up to half an hour, with
+  the new password too
+  ([#722](https://github.com/gombit-dev/gombit/issues/722)).
 - `gombit db migrate`, `status`, `reset` and `check` work with a `postgres://`
   DSN that has several hosts, and with the parameters only the app's driver
   knows, such as `default_query_exec_mode=simple_protocol` for PgBouncer. Atlas
